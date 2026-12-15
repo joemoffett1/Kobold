@@ -1,0 +1,8 @@
+<Bindings>
+  <Binding name="KOBOLDSCANDLE_TOGGLE" header="KOBOLDSCANDLE" category="ADDONS">
+    KoboldsCandle_Toggle()
+  </Binding>
+  <Binding name="KOBOLDSCANDLE_WIKI" category="ADDONS">
+    KoboldsCandle_WikiUnderMouse()
+  </Binding>
+</Bindings>

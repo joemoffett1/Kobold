@@ -1,0 +1,176 @@
+## Interface: 16001
+## Title: Kobold's Candle
+## Notes: A quest reference for WoW Forever: every quest by zone, what it needs, what it gives. /candle
+## Version: 0.0.1
+## X-License: GPL-3.0-or-later
+## IconTexture: Interface\Icons\INV_Misc_Candle_03
+## AddonCompartmentFunc: KoboldsCandle_OnCompartmentClick
+## SavedVariables: KoboldsCandleDB, KeboldsCandleDB
+## Dependencies: KoboldDB, KoboldDB_Quests
+## OptionalDeps: KoboldDB_Maps, KoboldDB_Items, KoboldDB_Crafts, KoboldDB_World, KoboldDB_Text, KoboldDB_Compendium
+
+# Load order (one window since 2026-11-18, notes/standard-window.md; a file listed here that does not exist is an
+# error in game):
+#   1. (the data)          the folders KoboldDB and KoboldDB_Quests, loaded first by the game (Dependencies line)
+#   2. DB.lua              Candle's only reader of the data (a thin layer over KoboldDB)
+#   3. Core.lua            namespace, saved table, readers, /candle, events, start-up
+#   4. Rules.lua .. View.lua  logic, no game calls
+#   4b. Marks.lua          what Candle draws on a map: one model for the game's map and Candle's own (logic)
+#   4c. Travel.lua         "Getting there": the flight to take and the walk, in words (logic; ticket P2-035)
+#   5. Game.lua            env from the client; then Goals, Counts, Collect, Mine, MineIds, Alerts, Chat
+#   5b. Keys.lua           the map and quest log keys open Candle's window when switched on (/candle keys)
+#   5c. TipIndex.lua, Tips.lua  "Needed for" / "Starts" lines in the game's tooltips (the index, logic; the post calls); /candle tips
+#       (5b and 5c need nothing of the drawing files at load time: Keys reaches NS.Window only when a key is pressed)
+#   5d. Names.lua          names in the client's language, one fold for matching (before every view)
+#   6. Skin.lua            the window's kit (faces, colours, marks and symbols, tooltips, items)
+#   6b. Terrain.lua        the detailed map's arithmetic: zoom steps, squares on screen, the piece pool (logic; P2-031)
+#   7. CandleMap.lua, Pins.lua   the map widget the window embeds, and map pins (also on the game's world map)
+#   8. Box.lua             what the quest box says (logic, no game call)
+#   9. State.lua           what a view shows and the commands that change it (logic, no frame, no game call)
+#  10. QuestSheet.lua      the quest sheet painter (the box's blocks on parchment)
+#  11. Panel.lua           the list and quest box column, a component any frame can hold
+#  12. Window.lua          the window: frame, top bar, breadcrumb, zone picker, map, markers, key, status line
+#  13. WindowEntry.lua     the ways in: /candle, /candle look, the minimap button, the key binding
+#  14. WorldMap.lua        the game's own map window through one adapter; its one Compendium button; /candle map
+#  15. WorldMarks.lua      quest marks and objective spots on the game's map (frames of ours on its canvas)
+#  16. People.lua          party and raid members, flight masters, towns, spirit healers on Candle's map (/candle people)
+#  17. MiniMarks.lua       the same marks around the game's minimap, near the character (/candle mini)
+#  18. Dungeon.lua         the dungeon's own map: NS.Dungeon.here(), the art and pieces maps (/candle dungeon turn | hide | show)
+#  19. Filters.lua         the filter bar: chips and menus over Query's filters, a component any list can hold
+#  20. TableView.lua       All quests: every quest in one sortable table, a view of the window (/candle table)
+#  21. SearchView.lua      the Search view: quests, people, items, zones for the top bar's text (/candle find)
+#  22. LevelView.lua       the "At my level" view: zones with something for you now (/candle level)
+#  23. GraphBox.lua        "Needs and opens": a quest's neighbourhood as a picture in the quest box (/candle graph)
+#  24. Settings.lua        the settings panel: every switch of the other files, through their own setters (/candle settings)
+#  24b. WikiList.lua       the Compendium's list widget: sortable columns, a fixed pool of rows (M1-034)
+#  24b1. WikiData.lua      the Compendium's page facts for a creature or an item, gathered in slices (logic; M1-037)
+#  24b2. Wiki.lua         the Compendium's logic: the page stack, the registry of page kinds, the tree (M1-035)
+#  24b3. WikiPage.lua      the Compendium's page drawing on parchment; the link and map seams (M1-035)
+#  24b4. Compendium.lua    the Compendium's window: top bar, Browse tree, page (/candle wiki; M1-035)
+#  24b5. WikiCreature.lua  the creature page and the NPCs and monsters list (logic; M1-039)
+#  24b6. WikiItem.lua      the item page and the Items and gear list (logic; M1-039)
+#  24b7. WikiMap.lua       the Compendium's map: the game's own map with ours around it, the info box thumbnail (M1-036)
+#  24b-rep. WikiFactionData.lua, WikiFaction.lua  the reputation pages: the faction list and a page per faction (logic; M1-047)
+#  24b-dungeon. WikiDungeon.lua  the dungeon and raid pages and the Dungeons and raids landing (logic; M1-046)
+#  24b-quest. WikiQuest.lua  the quest page and the Quests section: the table, progress by zone, endgame chains (logic; M1-044)
+#  24b-pvp. WikiPvpData.lua, WikiPvp.lua  the PvP section and the battleground pages (logic; the game reads in WikiPvp; M1-048)
+#  24b-place. WikiPlaceData.lua, WikiPlace.lua  the place pages: the atlas, a zone, a town (logic; M1-043)
+#  24b-class. WikiClassData.lua, WikiClass.lua  the class and race pages and the Classes and races landing (logic; M1-049)
+#  24b-prof. WikiProfData.lua, WikiProf.lua  the profession pages: the landing, a profession, its recipes, its nodes (logic; M1-045)
+#  24b-home. WikiHome.lua  the Compendium's home page: the nine picture doors and their counts (logic; M1-050)
+#  (21a. SearchKeys.lua, before SearchView.lua: the Compendium search's filter keys, the prototype's grammar; logic; M1-050)
+#  25. The hub: the one window's new layout, off until /candle hub on (notes/hub.md; thirteen files, each a stub
+#      until its slice lands, 2026-12-13; none seen in game). All after Window.lua and WikiHome.lua:
+#  25a. Hub.lua            the switch, the five slots, the layout arithmetic, the one history (logic)
+#  25b. HubBarData.lua     the top bar's model (logic)
+#  25c. HubShelfData.lua   the eight shelf tabs' models (logic)
+#  25d. HubZoneJob.lua     a zone's items and profession lines, worked out in slices (logic)
+#  25e. HubCardsData.lua   the "Your quests" model (logic)
+#  25f. HubBar.lua         the top bar: crumbs, search box (the slot "bar")
+#  25f1. HubTabItemsData.lua, HubTabItems.lua  the Items tab's own body: kinds as chips, one real item a row (logic, then the drawing; notes/hub-tab-items.md)
+#  25f2. HubTabMonstersData.lua, HubTabMonsters.lua  the Monsters tab's own body: picture tiles (logic, then the drawing; notes/hub-tab-monsters.md)
+#  25f3. HubTabProfsData.lua, HubTabProfs.lua  the Professions tab's own body: the icons, recipes and trainers (logic, then the drawing; notes/hub-tab-profs.md)
+#        (the three shelf tabs that draw their own body instead of the table, 2026-12-14; before HubShelf.lua, which shows them)
+#  25g. HubShelf.lua      the shelf under the map: tab strip and one list, or a tab's own body (the slot "shelf")
+#  25h. HubCards.lua       the "Your quests" cards column (the slot "side")
+#  25i. HubMapTools.lua    Marks, Zoom and the legend on the map (the slot "mapTools")
+#  25j. HubPicks.lua       the picked shelf row shown on the map (a map layer)
+#  25k. HubSuggest.lua     suggestions under the search box
+#  25l. HubSidePage.lua    a monster (or any page) shown small in the right column (the slot "sidePage")
+#  25m. WikiView.lua       the wiki pages and the Browse tree as a view of the window
+#  25n. WikiMenu.lua       the right-click menu (Open wiki page, Copy name) and the wiki key (M1-096, 2026-12-15)
+# 90 files (HubGroups.lua, the crowded quest groups folded into one row, logic only, before Hub.lua, M1-094, 2026-12-15; the wiki probe, WikiProbe.lua, removed 2026-12-13; the seven sections' twelve files added the same day;
+#   SearchKeys.lua and WikiHome.lua added by M1-050; the survey, Survey.lua, and the terrain probe, TerrainProbe.lua,
+#   removed by M1-055 the same day: a file gone from this list needs the game restarted, not a /reload; the hub's
+#   thirteen files added 2026-12-13: a file new to this list needs the game restarted too; the three shelf tabs' six
+#   files, 25f1 to 25f3, added 2026-12-14).
+DB.lua
+Core.lua
+Rules.lua
+Xp.lua
+Labels.lua
+Chains.lua
+Graph.lua
+Model.lua
+Where.lua
+Now.lua
+Query.lua
+View.lua
+Marks.lua
+Travel.lua
+Game.lua
+Goals.lua
+Counts.lua
+Collect.lua
+Mine.lua
+MineIds.lua
+Alerts.lua
+Chat.lua
+Keys.lua
+TipIndex.lua
+Tips.lua
+Names.lua
+Skin.lua
+Terrain.lua
+CandleMap.lua
+Pins.lua
+Box.lua
+State.lua
+QuestSheet.lua
+Panel.lua
+Window.lua
+WindowEntry.lua
+WorldMap.lua
+WorldMarks.lua
+People.lua
+MiniMarks.lua
+Dungeon.lua
+Filters.lua
+TableView.lua
+SearchKeys.lua
+SearchView.lua
+LevelView.lua
+GraphBox.lua
+Settings.lua
+WikiList.lua
+WikiData.lua
+Wiki.lua
+WikiPage.lua
+Compendium.lua
+WikiCreature.lua
+WikiItem.lua
+WikiMap.lua
+WikiFactionData.lua
+WikiFaction.lua
+WikiDungeon.lua
+WikiQuest.lua
+WikiPvpData.lua
+WikiPvp.lua
+WikiPlaceData.lua
+WikiPlace.lua
+WikiClassData.lua
+WikiClass.lua
+WikiProfData.lua
+WikiProf.lua
+WikiHome.lua
+HubGroups.lua
+Hub.lua
+HubBarData.lua
+HubShelfData.lua
+HubZoneJob.lua
+HubCardsData.lua
+HubBar.lua
+HubTabItemsData.lua
+HubTabItems.lua
+HubTabMonstersData.lua
+HubTabMonsters.lua
+HubTabProfsData.lua
+HubTabProfs.lua
+HubShelf.lua
+HubCards.lua
+HubMapTools.lua
+HubPicks.lua
+HubSuggest.lua
+HubSidePage.lua
+WikiView.lua
+WikiMenu.lua

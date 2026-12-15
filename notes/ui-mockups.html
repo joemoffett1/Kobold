@@ -1,0 +1,582 @@
+<title>Candle UI Directions</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=Source+Sans+3:wght@400;600;700&display=swap">
+<style>
+/* Layout: one reading column of text, with the mock window breaking out to the full page width. */
+:root {
+  --bg: #f0efec; --surface: #faf9f7; --fg: #1d1b18; --muted: #5f594f; --line: #d8d4cb;
+  --accent: #a85f08; --accent-soft: #f1dfc0; --good: #1f7a3d; --bad: #b3261e;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --game: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #141311; --surface: #1c1a17; --fg: #ebe7df; --muted: #a59e92; --line: #343029;
+    --accent: #f0b24a; --accent-soft: #3a2c14; --good: #6fd08c; --bad: #ff7a6b; color-scheme: dark }
+}
+:root[data-theme="dark"] { --bg: #141311; --surface: #1c1a17; --fg: #ebe7df; --muted: #a59e92; --line: #343029;
+  --accent: #f0b24a; --accent-soft: #3a2c14; --good: #6fd08c; --bad: #ff7a6b; color-scheme: dark }
+
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body); margin: 0; }
+.page { padding-block: 40px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.col { max-width: 720px; margin: 0 auto; }
+.wide { max-width: 1160px; margin: 0 auto; }
+h1 { font: 600 34px/1.15 var(--display); margin: 0 0 12px; text-wrap: balance; letter-spacing: -0.01em; }
+h2 { font: 600 22px/1.25 var(--display); margin: 56px 0 12px; text-wrap: balance; }
+h3 { font: 600 16px/1.3 var(--display); margin: 0 0 6px; }
+p { margin: 0 0 14px; }
+.lead { font-size: 17px; color: var(--muted); }
+.eyebrow { font: 600 12px/1 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-bottom: 14px; }
+ul { margin: 0 0 14px; padding-left: 20px; } li { margin-bottom: 6px; }
+.note { font-size: 13px; color: var(--muted); }
+code { font: 13px ui-monospace, Consolas, monospace; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: 24px auto 12px; }
+.ctl { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg button { font: 500 13px var(--body); color: var(--fg); background: none; border: 0; padding: 7px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.seg button:disabled { color: var(--muted); opacity: .5; cursor: default; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.stage { position: relative; width: 100%; margin: 0 auto; border-radius: 10px; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.28); }
+.cap { margin: 10px auto 0; }
+
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 16px 0; }
+.opt { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.opt .tag { font: 600 11px var(--body); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.opt.rec { border-color: var(--accent); }
+.opt.rec .tag { color: var(--accent); }
+.opt ul { font-size: 14px; margin: 8px 0 0; }
+.pro::marker { content: "+  "; color: var(--good); } .con::marker { content: "–  "; color: var(--bad); }
+.tablewrap { overflow-x: auto; margin: 14px 0; }
+table.plain { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.plain th, table.plain td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.plain th { font: 600 12px var(--body); color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+.ask { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; padding: 14px 18px; margin: 10px 0; }
+.ask b { font-family: var(--display); }
+
+/* before / after strip */
+.ba { display: grid; gap: 14px; margin: 16px 0; }
+.ba .lab { font: 600 11px var(--body); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.old { background: #0c0d12; border: 2px solid #5b5340; border-radius: 3px; padding: 4px 6px; overflow: hidden; }
+.oldrow { display: grid; grid-template-columns: 2fr 30px 34px 46px 1fr 84px 100px 62px; gap: 2px; font: 11px/20px "Times New Roman", serif; color: #fff; white-space: nowrap; }
+.oldrow span { overflow: hidden; text-overflow: clip; }
+.oldrow.h { color: #ffd100; border-bottom: 1px solid #3d3a30; }
+.new { border-radius: 8px; overflow: hidden; }
+
+/* ------------------------------------------------------------------ the mock game window (its own fixed looks) */
+.win { width: 1100px; height: 700px; transform-origin: 0 0; font: 13px/1.35 var(--game); display: flex; flex-direction: column;
+  background: var(--c-bg); color: var(--c-text); }
+.skin-slate { --bar: #1f1c18; --bar-text: #ece6da; --bar-dim: #a0978a; --bar-line: #37322b;
+  --c-bg: #151310; --c-panel: #1b1916; --c-raise: #27231e; --c-line: #37322b; --c-text: #ece6da; --c-dim: #a0978a; --c-acc: #f2b44c; --c-ink: #1a1408;
+  --c-take: #f2b44c; --c-log: #7fb4ff; --c-turn: #6fd08c; --c-bad: #ff7a6b; --c-done: #8a8276;
+  --r-bg: #1b1916; --r-raise: #27231e; --r-line: #37322b; --r-text: #ece6da; --r-dim: #a0978a; --r-acc: #f2b44c; --r-ink: #1a1408;
+  --r-take: #f2b44c; --r-log: #7fb4ff; --r-turn: #6fd08c; --r-bad: #ff7a6b; --r-done: #8a8276; }
+.skin-parch { --bar: #33271c; --bar-text: #f0e6cf; --bar-dim: #bba98a; --bar-line: #4a3a2a;
+  --c-bg: #d9cbaa; --c-panel: #efe5cc; --c-raise: #e2d5b4; --c-line: #cbbb97; --c-text: #2a2017; --c-dim: #6c5c45; --c-acc: #9c4a10; --c-ink: #fff6e6;
+  --c-take: #94540a; --c-log: #1f5fae; --c-turn: #1f7a3d; --c-bad: #b3261e; --c-done: #7b6d57;
+  --r-bg: #f4ecd8; --r-raise: #e6d9b9; --r-line: #d3c4a2; --r-text: #2a2017; --r-dim: #6c5c45; --r-acc: #9c4a10; --r-ink: #fff6e6;
+  --r-take: #94540a; --r-log: #1f5fae; --r-turn: #1f7a3d; --r-bad: #b3261e; --r-done: #7b6d57; }
+.skin-candle { --bar: #1f1c18; --bar-text: #ece6da; --bar-dim: #a0978a; --bar-line: #37322b;
+  --c-bg: #151310; --c-panel: #1b1916; --c-raise: #27231e; --c-line: #37322b; --c-text: #ece6da; --c-dim: #a0978a; --c-acc: #f2b44c; --c-ink: #1a1408;
+  --c-take: #f2b44c; --c-log: #7fb4ff; --c-turn: #6fd08c; --c-bad: #ff7a6b; --c-done: #8a8276;
+  --r-bg: #f1e7cf; --r-raise: #e4d7b6; --r-line: #d3c4a2; --r-text: #2a2017; --r-dim: #6c5c45; --r-acc: #9c4a10; --r-ink: #fff6e6;
+  --r-take: #94540a; --r-log: #1f5fae; --r-turn: #1f7a3d; --r-bad: #b3261e; --r-done: #7b6d57; }
+.sc { --s-bg: var(--c-panel); --s-raise: var(--c-raise); --s-line: var(--c-line); --s-text: var(--c-text); --s-dim: var(--c-dim); --s-acc: var(--c-acc); --s-ink: var(--c-ink);
+  --take: var(--c-take); --log: var(--c-log); --turn: var(--c-turn); --badc: var(--c-bad); --done: var(--c-done); background: var(--s-bg); color: var(--s-text); }
+.sr { --s-bg: var(--r-bg); --s-raise: var(--r-raise); --s-line: var(--r-line); --s-text: var(--r-text); --s-dim: var(--r-dim); --s-acc: var(--r-acc); --s-ink: var(--r-ink);
+  --take: var(--r-take); --log: var(--r-log); --turn: var(--r-turn); --badc: var(--r-bad); --done: var(--r-done); background: var(--s-bg); color: var(--s-text); }
+.win button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+
+.w-head { height: 46px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: var(--bar); color: var(--bar-text); border-bottom: 1px solid var(--bar-line); }
+.w-logo { display: flex; align-items: center; gap: 8px; font: 700 15px var(--game); }
+.w-tabs { display: flex; gap: 2px; }
+.w-tabs span { padding: 6px 12px; border-radius: 6px; color: var(--bar-dim); font-weight: 600; }
+.w-tabs span.on { color: var(--bar-text); background: rgba(255,255,255,.09); }
+.w-crumb { color: var(--bar-dim); white-space: nowrap; } .w-crumb b { color: var(--bar-text); font-weight: 600; }
+.w-search { flex: 1; min-width: 0; height: 28px; border-radius: 6px; border: 1px solid var(--bar-line); background: rgba(0,0,0,.22); color: var(--bar-dim); display: flex; align-items: center; padding: 0 10px; white-space: nowrap; overflow: hidden; }
+.w-seg { display: flex; border: 1px solid var(--bar-line); border-radius: 6px; overflow: hidden; }
+.w-seg span { padding: 5px 12px; color: var(--bar-dim); font-weight: 600; } .w-seg span.on { background: var(--c-acc); color: var(--c-ink); }
+.w-ico { color: var(--bar-dim); font-size: 16px; }
+
+.w-filter { height: 38px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--c-line); }
+.fchip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--s-line); color: var(--s-dim); white-space: nowrap; }
+.fchip.on { color: var(--s-text); background: var(--s-raise); }
+.fchip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.w-filter .sp { flex: 1; }
+.fchip[data-st], .w-seg span[data-lay], .w-table th { cursor: pointer; }
+.w-query { height: 40px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 12px; border-bottom: 1px solid var(--c-line); }
+.qf { display: inline-flex; align-items: center; gap: 6px; color: var(--s-dim); white-space: nowrap; }
+.w-query input { height: 24px; width: 46px; box-sizing: border-box; border: 1px solid var(--s-line); border-radius: 5px; background: var(--s-raise); color: var(--s-text); font: inherit; padding: 0 6px; }
+.qsel { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border: 1px solid var(--s-line); border-radius: 5px; background: var(--s-raise); color: var(--s-text); white-space: nowrap; }
+
+.w-body { flex: 1; min-height: 0; display: grid; }
+.w-body > div { min-width: 0; min-height: 0; overflow: hidden; }
+.w-foot { height: 26px; flex: none; display: flex; align-items: center; padding: 0 12px; gap: 16px; color: var(--c-dim); border-top: 1px solid var(--c-line); font-size: 12px; background: var(--c-bg); }
+
+.w-nav { grid-area: nav; border-right: 1px solid var(--c-line); padding: 8px 0; overflow-y: auto !important; }
+.w-nav h6 { margin: 8px 12px 4px; font: 600 11px var(--game); letter-spacing: .06em; text-transform: uppercase; color: var(--s-dim); }
+.zn { display: block; padding: 6px 12px; }
+.zn.on { background: var(--s-raise); box-shadow: inset 3px 0 0 var(--s-acc); }
+.zn .zt { display: flex; justify-content: space-between; } .zn .zt span { color: var(--s-dim); font-variant-numeric: tabular-nums; }
+.bar { height: 3px; border-radius: 2px; background: var(--s-line); margin-top: 4px; } .bar i { display: block; height: 100%; border-radius: 2px; background: var(--s-acc); }
+
+.w-map { grid-area: map; position: relative; background: #0e1418; }
+.w-map svg { width: 100%; height: 100%; display: block; }
+.mapui { position: absolute; display: flex; gap: 6px; }
+.mbtn { background: rgba(18,16,13,.82); color: #ece6da; border: 1px solid #4a443b; border-radius: 6px; padding: 4px 9px; font-weight: 600; }
+.legend { left: 10px; bottom: 10px; background: rgba(18,16,13,.82); border: 1px solid #4a443b; border-radius: 8px; padding: 6px 10px; color: #ece6da; gap: 12px; font-size: 12px; }
+.legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+.hub { cursor: pointer; } .hub text { font: 700 13px var(--game); fill: #1a1408; text-anchor: middle; pointer-events: none; }
+.plabel { font: 600 13px var(--game); fill: #fff; paint-order: stroke; stroke: rgba(10,10,10,.75); stroke-width: 3px; }
+.place { font: italic 600 15px var(--game); fill: #fff6dc; paint-order: stroke; stroke: rgba(30,24,10,.6); stroke-width: 3px; text-anchor: middle; letter-spacing: .04em; }
+
+.w-list { grid-area: side; display: flex; flex-direction: column; border-left: 1px solid var(--c-line); }
+.zh { padding: 12px 14px 10px; border-bottom: 1px solid var(--s-line); flex: none; }
+.zh h4 { margin: 0; font: 700 18px var(--game); } .zh p { margin: 2px 0 6px; color: var(--s-dim); }
+.scroll { overflow-y: auto; flex: 1; min-height: 0; }
+.gh { display: flex; justify-content: space-between; padding: 10px 14px 4px; font: 600 11px var(--game); letter-spacing: .06em; text-transform: uppercase; color: var(--s-dim); }
+.gh button { color: var(--s-acc); text-transform: none; letter-spacing: 0; font-size: 12px; }
+.q { display: grid !important; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; width: 100%; padding: 7px 14px; border-top: 1px solid transparent; }
+.q:hover { background: var(--s-raise); } .q.on { background: var(--s-raise); box-shadow: inset 3px 0 0 var(--s-acc); }
+.lv { width: 30px; height: 30px; border-radius: 6px; background: var(--s-raise); border: 1px solid var(--s-line); display: grid; place-items: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.qn { display: block; font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qs { display: block; color: var(--s-dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q.st-done .qn { color: var(--s-dim); text-decoration: line-through; text-decoration-color: var(--s-line); }
+.tilde { color: var(--s-dim); font-weight: 400; margin-left: 3px; }
+.chip { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--k); background: color-mix(in srgb, var(--k) 15%, transparent); border: 1px solid color-mix(in srgb, var(--k) 38%, transparent); }
+.k-take { --k: var(--take); } .k-log { --k: var(--log); } .k-turn { --k: var(--turn); } .k-lock { --k: var(--s-dim); } .k-level { --k: var(--badc); } .k-done { --k: var(--done); }
+.tag2 { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; border: 1px solid var(--s-line); color: var(--s-dim); margin-right: 4px; }
+
+.w-table { grid-area: table; overflow-y: auto !important; }
+.w-table table { width: 100%; border-collapse: collapse; }
+.w-table th { position: sticky; top: 0; background: var(--s-bg); text-align: left; font: 600 11px var(--game); letter-spacing: .06em; text-transform: uppercase; color: var(--s-dim); padding: 9px 10px; border-bottom: 1px solid var(--s-line); white-space: nowrap; }
+.w-table td { padding: 0 10px; height: 28px; border-bottom: 1px solid color-mix(in srgb, var(--s-line) 55%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+.w-table td.n { text-align: right; font-variant-numeric: tabular-nums; } .w-table th.n { text-align: right; }
+.w-table tr { cursor: pointer; } .w-table tbody tr:hover td, .w-table tr.on td { background: var(--s-raise); }
+.w-table td.dim { color: var(--s-dim); }
+
+.w-read { grid-area: read; border-left: 1px solid var(--c-line); display: flex; flex-direction: column; }
+.rtop { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--s-line); color: var(--s-dim); }
+.rtop button { color: var(--s-acc); font-weight: 600; } .rtop .sp { flex: 1; }
+.rbody { padding: 16px 22px 24px; overflow-y: auto; flex: 1; min-height: 0; }
+.rbody > * { max-width: 520px; }
+.rbody h4 { margin: 0 0 6px; font: 700 21px/1.2 var(--game); }
+.rmeta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
+.steps { display: flex; align-items: center; gap: 4px; margin: 4px 0 14px; color: var(--s-dim); font-size: 12px; }
+.steps i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--s-line); display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 700; }
+.steps i.d { background: var(--s-raise); } .steps i.me { background: var(--s-acc); color: var(--s-ink); border-color: var(--s-acc); }
+.steps b { margin-left: 6px; font-weight: 600; color: var(--s-text); white-space: nowrap; }
+.steps button { white-space: nowrap; }
+.why { border: 1px solid color-mix(in srgb, var(--badc) 40%, transparent); background: color-mix(in srgb, var(--badc) 9%, transparent); border-radius: 8px; padding: 9px 12px; margin-bottom: 14px; }
+.rsec { margin-top: 16px; } .rsec h5 { margin: 0 0 5px; font: 600 11px var(--game); letter-spacing: .07em; text-transform: uppercase; color: var(--s-dim); }
+.rsec p { margin: 0 0 6px; font-size: 14px; line-height: 1.5; }
+.facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.fact { background: var(--s-raise); border-radius: 8px; padding: 7px 10px; } .fact span { display: block; font-size: 11px; color: var(--s-dim); } .fact b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.xp { display: flex; align-items: flex-end; gap: 4px; height: 62px; }
+.xp div { flex: 1; text-align: center; font-size: 11px; color: var(--s-dim); display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+.xp div i { display: block; background: var(--s-acc); border-radius: 3px 3px 0 0; opacity: .85; } .xp div b { color: var(--s-text); font-weight: 600; }
+.req { display: flex; gap: 8px; align-items: baseline; font-size: 14px; padding: 2px 0; } .req.no { color: var(--badc); } .req s { text-decoration: none; width: 14px; font-weight: 700; } .req.ok s { color: var(--turn); }
+.where { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--s-line); font-size: 14px; } .where:first-of-type { border-top: 0; }
+.where small { display: block; color: var(--s-dim); font-size: 12px; }
+.pinb { border: 1px solid var(--s-line) !important; border-radius: 6px; padding: 3px 9px !important; color: var(--s-acc) !important; font-weight: 600; white-space: nowrap; }
+.lnk { color: var(--s-acc); font-weight: 600; }
+.src { margin-top: 18px; color: var(--s-dim); font-size: 12px; border-top: 1px solid var(--s-line); padding-top: 8px; }
+.empty { padding: 60px 30px; text-align: center; color: var(--s-dim); }
+</style>
+
+<div class="page">
+<div class="col">
+  <div class="eyebrow">Kobold's Candle · UI proposal · 16 November 2026</div>
+  <h1>A window built for reading quests, with the map at its centre</h1>
+  <p class="lead">The first build borrowed Kobold's Shiny's window. That kit was made for short rows of prices. A quest database is mostly words and places, so it needs its own look. Below: one clickable mockup with three views and three looks, and the choices I need from you.</p>
+
+  <h2>Why the first build is hard to read</h2>
+  <ul>
+    <li><b>Too much frame, too little room.</b> The window is 1060 wide. The page rail takes 132, the zone column or map about 146, the details pane 390. The quest list gets what is left and has to fit eight columns in it.</li>
+    <li><b>Small game fonts everywhere.</b> Lists use the game's own small and normal fonts in 20 to 28 pixel rows. That works for "12g 54s". It does not work for "Do one of: The Defias Brotherhood".</li>
+    <li><b>Everything is a table line.</b> Quest text, requirements and rewards are all drawn as rows of a table, so a paragraph never looks like a paragraph.</li>
+    <li><b>The map is a side view.</b> It shares one column with the list, so it is small and feels like an extra.</li>
+  </ul>
+
+  <div class="ba">
+    <div>
+      <div class="lab">One quest today: eight cells, most of them cut</div>
+      <div class="old">
+        <div class="oldrow h"><span>Quest</span><span>Level</span><span>Needs</span><span>XP</span><span>Rewards</span><span>Labels</span><span>Starts at</span><span>State</span></div>
+        <div class="oldrow"><span>The Defias Brotherhood ~</span><span>18</span><span>14</span><span>1,700</span><span>+150 Stormwind</span><span>Chain 6 of 7, ~Esc</span><span>The Defias Traitor (n</span><span>Do one of:</span></div>
+      </div>
+    </div>
+    <div>
+      <div class="lab">The same quest as a two-line row</div>
+      <div class="new win skin-slate" style="width:auto;height:auto"><div class="sc"><div class="q" style="cursor:default"><span class="lv">18</span><span><span class="qn">The Defias Brotherhood<span class="tilde">~</span></span><span class="qs">The Defias Traitor · near Gryan Stoutmantle · 1,700 XP · step 6 of 7 · Escort</span></span><span class="chip k-lock">Locked: finish step 5</span></div></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="wide">
+  <h2 style="max-width:720px;margin-left:auto;margin-right:auto">Try the options</h2>
+  <div class="controls">
+    <div class="ctl">View <div class="seg" id="segLay"><button data-v="atlas">Map (Atlas)</button><button data-v="journal">Table (Journal)</button><button data-v="bench">Both (Workbench)</button></div></div>
+    <div class="ctl">Look <div class="seg" id="segSkin"><button data-v="slate">Slate</button><button data-v="parch">Parchment</button><button data-v="candle">Candlelight</button></div></div>
+  </div>
+  <div class="stage" id="stage">
+    <div class="win skin-slate" id="win">
+      <div class="w-head">
+        <span class="w-logo"><svg width="18" height="22" viewBox="-11 -18 22 32" aria-hidden="true"><path d="M0,-16 C6,-8 9,-3 9,3 A9,9 0 1 1 -9,3 C-9,-3 -6,-8 0,-16 Z" fill="#f2b44c"/><circle cx="0" cy="4" r="4" fill="#fff3d6"/></svg>Candle</span>
+        <span class="w-tabs"><span class="on">Atlas</span><span>Now</span><span>Goals</span></span>
+        <span class="w-crumb">World › Eastern Kingdoms › <b>Westfall</b></span>
+        <span class="w-search">Search quests, people, items, zones</span>
+        <span class="w-seg" id="wseg"><span data-lay="atlas">Map</span><span data-lay="journal">Table</span><span data-lay="bench">Both</span><span>Chains</span></span>
+        <span class="w-ico">⚙</span><span class="w-ico">✕</span>
+      </div>
+      <div class="w-filter sc" id="wfilter"></div>
+      <div class="w-query sc" id="wquery" hidden>
+        <span class="qf">Zone <span class="qsel">Westfall ▾</span></span>
+        <span class="qf">Level <input id="qLo" type="number" value="1" min="1" max="60" aria-label="Lowest level"> to <input id="qHi" type="number" value="60" min="1" max="60" aria-label="Highest level"></span>
+        <span class="qf">XP at least <input id="qXp" type="number" value="0" min="0" step="100" style="width:64px" aria-label="Least XP"></span>
+        <span class="qf">Type <span class="qsel">Any ▾</span></span>
+        <span class="qf">Reward <span class="qsel">Any ▾</span></span>
+        <span class="qf" style="flex:1;min-width:0"><input id="qFind" type="text" placeholder="Find in name or giver" style="width:100%" aria-label="Find text"></span>
+        <span class="qsel">Columns ▾</span>
+      </div>
+      <div class="w-body" id="wbody">
+        <div class="w-nav sc" id="wnav"></div>
+        <div class="w-map" id="wmap"></div>
+        <div class="w-table sc" id="wtable"></div>
+        <div class="w-list sc" id="wlist"></div>
+        <div class="w-read sr" id="wread"></div>
+      </div>
+      <div class="w-foot"><span>Thrain · level 14 Human Warrior</span><span>Westfall 2 / 50 done</span><span>~ = not yet seen in Forever</span></div>
+    </div>
+  </div>
+  <p class="note cap col">Click a quest, a row or a numbered circle on the map. In the Table view the level, XP and Find boxes, the state chips and the column heads all work. Westfall's quests, givers and their positions come from Candle's own data. The character, the quest states and the other zones' counts are made up for the picture, and the terrain is a placeholder drawing: in game it is the game's own map art, fully explored. Best viewed on a wide screen.</p>
+</div>
+
+<div class="col">
+  <h2>Three views of one window</h2>
+  <p>All three can ship, because they are three arrangements of the same four parts: the map, the quest table, the quest list and the quest's page. Each part is built once, and a switch in the top bar arranges them.</p>
+  <div class="grid3">
+    <div class="opt"><div class="tag">Map view</div><h3>Atlas</h3>
+      <p>The map is the page. A panel on the right holds the zone's quests, and turns into the quest's page when you pick one.</p>
+      <ul><li class="pro">The map is big and always the context.</li><li class="pro">Same shape as the game's own map with its quest log beside it, so it feels native.</li><li class="pro">One list and one page to learn; no rail.</li><li class="con">The reading panel is narrow (about 380). A Widen button takes it to 560 over the map.</li><li class="con">Leans on the map drawing well in game.</li></ul></div>
+    <div class="opt"><div class="tag">Table view</div><h3>Journal</h3>
+      <p>A query table. Filter by zone, level, XP, state, type and reward, find text, sort any column, choose the columns. Over one zone or every quest in the data. The quest's page opens wide on the right.</p>
+      <ul><li class="pro">Answers what the map cannot, such as every elite quest from level 30 to 35 that gives Stormwind reputation.</li><li class="pro">The widest reading page of the three.</li><li class="pro">Works where a zone has no map, and does not wait on the map drawing in game.</li><li class="con">The query bar is new work: about a dozen filters over the existing rules.</li><li class="con">Filtering all 5,535 quests at once has to be spread over a few frames, as the counters are.</li></ul></div>
+    <div class="opt"><div class="tag">Both view</div><h3>Workbench</h3>
+      <p>Map on top, table underneath, quest page on the right, all at once and linked: pick a row and the map answers.</p>
+      <ul><li class="pro">Map and table together, no switching.</li><li class="pro">Good for sorting and scanning many quests.</li><li class="con">Three areas in one window: each is small. This is the cramped feeling again unless the window grows to about 1280 by 800.</li><li class="con">Most work to get right at small sizes.</li></ul></div>
+  </div>
+  <p><b>Is that scope creep?</b> Not as views of one window. It would be if each were its own window with its own list, its own quest page and its own tuning. With shared parts the extra cost is three things: the query bar, the divider between map and table in the Both view, and one more round of your screenshots for each view. The Both view is built last so it can be dropped without touching the other two.</p>
+  <p>What I would keep out for now: saved queries, a typed query language and exporting results. Each is a feature of its own and can follow once the table has been used.</p>
+  <p>The rail still goes away: Now and Goals become tabs in the top bar, Search the box that is always there, Settings a gear, and the Web page the Chains view.</p>
+
+  <h2>Three looks</h2>
+  <div class="grid3">
+    <div class="opt rec"><div class="tag">Recommended</div><h3>Slate</h3><p>Flat warm-dark panels, thin lines, one candle-amber accent. What most current addons look like. Text is high contrast and the map's colours stand out against it.</p></div>
+    <div class="opt"><div class="tag">Alternative</div><h3>Parchment</h3><p>Paper surfaces with dark ink, a dark leather top bar. Long text reads very well on it and it keeps a Warcraft feel without the stone borders. A bright window can glare at night.</p></div>
+    <div class="opt"><div class="tag">Alternative</div><h3>Candlelight</h3><p>Slate for the frame and lists, paper only for the quest's page, like a page lit by a candle. The most character of the three; two surfaces to tune.</p></div>
+  </div>
+  <p>All three drop Blizzard's frame art, red buttons and gold headings. The switch above changes only colours, so the look can be chosen late, or shipped as a setting.</p>
+
+  <h2>Reading rules, whichever is chosen</h2>
+  <ul>
+    <li><b>Bigger type with a scale.</b> Quest title 20, names 14, body 13 to 14, small print 12, set by us instead of taken from the game's font objects.</li>
+    <li><b>A plainer body font.</b> The game's heading font is decorative. Body text moves to a plain face: either the plain font the game already ships, or a bundled open-licence font (the mock uses Source Sans 3).</li>
+    <li><b>Two-line rows.</b> Name and state on the first line; giver, hub, XP and chain step on the second, in dim text. Nothing is cut at normal widths.</li>
+    <li><b>State is a word in a coloured chip</b> (Can take, In your log, Turn in, Locked, Needs level 40, Done), never colour alone. Red still means you cannot take it, grey still means no XP.</li>
+    <li><b>The quest page reads top to bottom:</b> title, why it is locked if it is, four key facts, the chain as numbered steps, objectives as a paragraph, XP by level as bars, requirements as ticks and crosses, where it starts and ends with Pin on map, rewards, what it opens, and the data's sources folded at the bottom.</li>
+    <li><b>Lines stay under about 70 characters,</b> even when the panel is wide.</li>
+    <li><b>The table view keeps columns</b> for people who sort: fewer by default (Quest, Level, XP, State, Giver, Hub, Chain), a column picker for the rest, 28 pixel rows.</li>
+  </ul>
+
+  <h2>The map</h2>
+  <ul>
+    <li><b>Big, with drag and wheel zoom,</b> and a breadcrumb (World › Eastern Kingdoms › Westfall) in place of the Up button.</li>
+    <li><b>Hubs as numbered circles.</b> Sentinel Hill has eight givers within a few steps of each other. One circle saying 20 is readable; eight dots are not. Zoom in or click and it opens into its givers.</li>
+    <li><b>Map and list are linked.</b> Click a circle and the list shows that hub. Pick a quest and the map shows where it starts and ends as candle pins while the rest fades. No lines between them and no arrows.</li>
+    <li><b>The legend is the filter.</b> Click "Locked" in the legend or in the chip bar and both the map and the list follow.</li>
+    <li><b>Hover cards</b> on a circle: its quests, levels and states, in the new type.</li>
+    <li><b>On a continent,</b> each zone carries its done / total and a tint for how well it fits your level, so the continent map answers "where should I go".</li>
+    <li><b>Your position</b> as a small marker, when the game reports it.</li>
+    <li>The art stays the game's own, fully explored, slightly darkened at the edges so pins read clearly. Pins on the game's world map stay as they are: by request only.</li>
+  </ul>
+
+  <h2>What the game lets an addon draw</h2>
+  <div class="tablewrap"><table class="plain">
+    <tr><th>Wanted</th><th>How</th><th>Known to work on Forever?</th></tr>
+    <tr><td>Flat panels, thin lines, tints</td><td>Plain coloured textures. The kit already draws its fallback skin this way.</td><td>The current build uses it; tell me if the window drew.</td></tr>
+    <tr><td>Rounded corners, soft shadow, chips</td><td>Small art files of our own, stretched (the tool that makes the pin art can make them).</td><td>Depends on our art files loading. If your pins showed as flames and not green squares, yes.</td></tr>
+    <tr><td>A plain body font at any size</td><td>Set a font file and size on each text.</td><td>Not confirmed. Falls back to the game's font.</td></tr>
+    <tr><td>Wrapped paragraphs with line spacing</td><td>The game wraps text and reports its height.</td><td>Not confirmed. The kit avoids reading sizes back today; the quest page would start to.</td></tr>
+    <tr><td>Map zoom and drag</td><td>The map sits in a clipped frame and is scaled and moved.</td><td>Not confirmed (the Web page's drag and zoom use the same trick).</td></tr>
+    <tr><td>The map art itself, no fog</td><td>As built: the game's map pieces plus the reveal table.</td><td><b>Not confirmed. This is the one I most need from you.</b></td></tr>
+    <tr><td>Blur, real drop shadows, web-style layout</td><td>Not available to addons.</td><td>Designed without them.</td></tr>
+  </table></div>
+
+  <h2>What it costs</h2>
+  <p>The redesign replaces how things are drawn, not what is known. About 8,800 lines of rules, data access and collection stay as they are, with their tests. About 10,900 lines of window code are re-dressed; the pages already hand the window plain row tables, and those stay too.</p>
+  <div class="tablewrap"><table class="plain">
+    <tr><th>Step</th><th>What</th><th>You see</th></tr>
+    <tr><td>1 · Look test</td><td>A new kit (type scale, panels, chips, rows, buttons) and one real page in it: the quest list and quest page for one zone. Nothing else changes.</td><td>One screenshot decides fonts, sizes and colours before anything else is converted.</td></tr>
+    <tr><td>2 · Frame and map</td><td>Top bar, breadcrumb, search box, the side panel; map zoom, hub circles, linked selection, hover cards.</td><td>The Atlas in Map view.</td></tr>
+    <tr><td>3 · Table and quest page</td><td>The query table (filters, sort, column picker) over one zone or all quests; the full quest page with chain steps and XP bars.</td><td>Map and Table views complete.</td></tr>
+    <tr><td>4 · The rest</td><td>Now, Goals, Chains (the web), Search results, Settings in the new kit; the old kit removed.</td><td>Everything in one look.</td></tr>
+    <tr><td>5 · Both view</td><td>Map over table with a divider and linked selection. Last, so it can be cut.</td><td>All three views.</td></tr>
+  </table></div>
+  <p>Step 1 is one session. Steps 2 to 5 can run as parallel sessions with file ownership, as the three waves did. Each step needs a look in game before the next, because the off-game tests read rows, never pixels.</p>
+
+  <h2>What I need from you</h2>
+  <div class="ask"><b>1 · Views.</b> All three as views of one window, built in the order Map, Table, Both? And which should the window open on? I suggest Map.</div>
+  <div class="ask"><b>1b · Query fields.</b> Zone, level, needs level, XP, state, type labels, side, giver, reward (item, money, reputation by faction), chain, and "not yet seen in Forever". Is anything missing?</div>
+  <div class="ask"><b>2 · Look.</b> Slate, Parchment or Candlelight? I recommend Slate, with the others possible later as a setting.</div>
+  <div class="ask"><b>3 · Font.</b> May I bundle one open-licence font (a new file in the addon, credited in NOTICE)? If not, I use the plainest font the game ships.</div>
+  <div class="ask"><b>4 · Window size.</b> 1100 by 700 to start, resizable? The Both view is only comfortable from about 1280 by 800.</div>
+  <div class="ask"><b>5 · What the first build did in game.</b> Did Candle's map draw the zone art? Were the pins flames or green squares? Any error text? This decides how much the map can carry.</div>
+  <div class="ask"><b>6 · The old look.</b> Drop it entirely, rather than keep two looks alive? I recommend dropping it.</div>
+</div>
+</div>
+
+<script>
+(function () {
+  var Q = [
+    { h: 0, lv: 10, n: "A Swift Message", g: "Quartermaster Lewis", x: 57.0, y: 47.2, xp: "210", st: "take", ch: [1, 4], t: 1 },
+    { h: 0, lv: 12, n: "The People's Militia", g: "Gryan Stoutmantle", x: 56.3, y: 47.5, xp: "910", st: "log", ch: [1, 3], t: 1 },
+    { h: 0, lv: 12, n: "Testing the Wells", g: "Alba Fairmoon", x: 52.5, y: 53.0, xp: "455", st: "take", ch: [1, 9], tags: ["New"] },
+    { h: 0, lv: 12, n: "Murloc Gills", g: "Alba Fairmoon", x: 52.5, y: 53.0, xp: "455", st: "take", tags: ["New"] },
+    { h: 0, lv: 14, n: "Patrolling Westfall", g: "Captain Danuvin", x: 56.4, y: 47.6, xp: "980", st: "done", t: 1 },
+    { h: 0, lv: 14, n: "The State of the Mines", g: "Alba Fairmoon", x: 52.5, y: 53.0, xp: "490", st: "lock", why: "Do first: Testing the Wells", ch: [2, 9], tags: ["New"] },
+    { h: 0, lv: 15, n: "Red Leather Bandanas", g: "Scout Galiaan", x: 54.0, y: 53.0, xp: "1,050", st: "turn", t: 1 },
+    { h: 0, lv: 18, n: "The Defias Brotherhood", g: "Gryan Stoutmantle", x: 56.3, y: 47.5, xp: "1,350", st: "take", ch: [1, 7], t: 1, full: "a" },
+    { h: 0, lv: 18, n: "The Defias Brotherhood", g: "The Defias Traitor", x: 55.7, y: 47.5, xp: "1,700", st: "lock", why: "Do first: The Defias Brotherhood (step 5 of 7)", ch: [6, 7], tags: ["Escort"], t: 1, full: "b" },
+    { h: 1, lv: 12, n: "Goretusk Liver Pie", g: "Salma Saldean", x: 56.4, y: 30.5, xp: "910", st: "take", t: 1 },
+    { h: 1, lv: 13, n: "Westfall Stew", g: "Salma Saldean", x: 56.4, y: 30.5, xp: "910", st: "lock", why: "Do first: Westfall Stew (step 1 of 2)", ch: [2, 2], t: 1 },
+    { h: 1, lv: 15, n: "The Killing Fields", g: "Farmer Saldean", x: 56.0, y: 31.2, xp: "1,050", st: "take", t: 1 },
+    { h: 1, lv: 15, n: "Harvesting the Harvesters", g: "Ozwin Ironsprocket", x: 51.5, y: 32.3, xp: "800", st: "take", tags: ["New"] },
+    { h: 2, lv: 10, n: "Westfall Stew", g: "Verna Furlbrow", x: 59.9, y: 19.4, xp: "420", st: "take", ch: [1, 2], t: 1 },
+    { h: 2, lv: 12, n: "The Forgotten Heirloom", g: "Farmer Furlbrow", x: 60.0, y: 19.4, xp: "910", st: "take", t: 1 },
+    { h: 2, lv: 14, n: "Poor Old Blanchy", g: "Verna Furlbrow", x: 59.9, y: 19.4, xp: "1,250", st: "take", t: 1 },
+    { h: 3, lv: 16, n: "Keeper of the Flame", g: "Captain Grayson", x: 30.0, y: 86.0, xp: "1,150", st: "take", t: 1 },
+    { h: 3, lv: 19, n: "The Coast Isn't Clear", g: "Captain Grayson", x: 30.0, y: 86.0, xp: "1,450", st: "take", tags: ["Hard"], t: 1 },
+    { h: 4, lv: 44, n: "Sweet Amber", g: "Grimbooze Thunderbrew", x: 44.6, y: 80.3, xp: "3,750", st: "level", why: "Needs level 40", ch: [1, 5], t: 1 }
+  ];
+  var H = [
+    { n: "near Gryan Stoutmantle", x: 55.6, y: 49.5, c: 20, k: "take" }, { n: "near Farmer Saldean", x: 54.7, y: 31.4, c: 6, k: "take" },
+    { n: "near Farmer Furlbrow", x: 59.9, y: 19.4, c: 4, k: "take" }, { n: "near Captain Grayson", x: 30.0, y: 86.0, c: 3, k: "take" },
+    { n: "near Grimbooze Thunderbrew", x: 44.6, y: 80.3, c: 6, k: "lock" }, { n: "near Odd Child", x: 43.2, y: 70.0, c: 4, k: "lock" },
+    { n: "near Broken Barrel", x: 38.4, y: 49.8, c: 3, k: "take" }, { n: "near Daphne Stilwell", x: 41.7, y: 89.2, c: 2, k: "lock" },
+    { n: "near Alba Fairmoon", x: 38.7, y: 83.7, c: 1, k: "lock" }, { n: "near Chicken", x: 48.7, y: 21.3, c: 1, k: "take" },
+    { n: "near Agent Kearnen", x: 68.5, y: 70.1, c: 1, k: "lock" }, { n: "near Old Jug", x: 40.6, y: 17.0, c: 1, k: "lock" },
+    { n: "near Captain's Footlocker", x: 25.9, y: 47.8, c: 1, k: "lock" }, { n: "near Forgotten Shrine", x: 45.6, y: 59.9, c: 1, k: "take" }
+  ];
+  var ST = { take: "Can take", log: "In your log", turn: "Turn in", lock: "Locked", level: "Needs level 40", done: "Done" };
+  var FULL = {
+    a: { needs: 14, obj: "Gryan Stoutmantle wants you to talk to Wiley in Lakeshire.", end: "Wiley the Black", endAt: "Redridge Mountains 21.4, 45.4", endOther: true,
+      rep: "+100 Stormwind", opens: ["The Defias Brotherhood (step 2 of 7)"], xp: [["14–23", 1350], ["24", 1100], ["25", 800], ["26", 550], ["27", 270], ["28+", 140]],
+      req: [["ok", "Alliance only"], ["ok", "Level 14"]] },
+    b: { needs: 14, obj: "Escort the Defias Traitor to the secret hideout of the Defias Brotherhood. Once the Defias Traitor shows you where VanCleef and his men are hiding out, return to Gryan Stoutmantle with the information.",
+      end: "Gryan Stoutmantle", endAt: "Westfall 56.3, 47.5", ex: 56.3, ey: 47.5, rep: "+150 Stormwind", opens: ["The Defias Brotherhood (step 7 of 7)", "Red Silk Bandanas"],
+      xp: [["14–23", 1700], ["24", 1350], ["25", 1000], ["26", 675], ["27", 340], ["28+", 170]],
+      req: [["ok", "Alliance only"], ["ok", "Level 14"], ["no", "Finish The Defias Brotherhood (step 5 of 7)"]] }
+  };
+  var S = { lay: "atlas", skin: "slate", sel: null, hub: null, wide: false, st: { take: true, log: true, turn: true, lock: true, done: true }, lo: 1, hi: 60, xp: 0, find: "", sort: null, desc: false };
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); };
+  var num = function (q) { return +q.xp.replace(",", ""); };
+  var grp = function (q) { return q.st === "level" ? "lock" : q.st; };
+  function vis(q) {
+    if (!S.st[grp(q)] || q.lv < S.lo || q.lv > S.hi || num(q) < S.xp) return false;
+    var f = S.find.toLowerCase();
+    return !f || q.n.toLowerCase().indexOf(f) >= 0 || q.g.toLowerCase().indexOf(f) >= 0;
+  }
+  function filterHTML() {
+    var names = [["take", "Can take", "var(--take)"], ["log", "In your log", "var(--log)"], ["turn", "Turn in", "var(--turn)"], ["lock", "Locked", "var(--s-dim)"], ["done", "Done", "var(--done)"]];
+    return names.map(function (a) {
+      var c = Q.filter(function (q) { return grp(q) === a[0]; }).length;
+      return '<span class="fchip' + (S.st[a[0]] ? " on" : "") + '" data-st="' + a[0] + '"><i style="background:' + a[2] + '"></i>' + a[1] + " " + c + "</span>";
+    }).join("") + '<span class="sp"></span><span style="color:var(--s-dim)">' + Q.filter(vis).length + " of " + Q.length + ' in this sample</span><span class="fchip on">My faction</span><span class="fchip on">Group: by hub</span>';
+  }
+
+  function sub(q) {
+    var a = [q.g, q.xp + " XP"];
+    if (q.ch) a.push("step " + q.ch[0] + " of " + q.ch[1]);
+    (q.tags || []).forEach(function (t) { a.push(t); });
+    return a.join(" · ");
+  }
+  function chip(q) { return '<span class="chip k-' + q.st + '">' + ST[q.st] + "</span>"; }
+  function qrow(q, i) {
+    return '<button class="q st-' + q.st + (S.sel === i ? " on" : "") + '" data-q="' + i + '"><span class="lv">' + q.lv + '</span><span style="min-width:0"><span class="qn">' +
+      esc(q.n) + (q.t ? '<span class="tilde">~</span>' : "") + '</span><span class="qs">' + esc(sub(q)) + "</span></span>" + chip(q) + "</button>";
+  }
+  function listHTML() {
+    var out = '<div class="zh"><h4>Westfall</h4><p>50 quests · 14 hubs · 2 done</p><div class="bar"><i style="width:4%"></i></div></div><div class="scroll">';
+    H.forEach(function (h, hi) {
+      if (S.hub !== null && S.hub !== hi) return;
+      var rows = Q.map(function (q, i) { return (q.h === hi && vis(q)) ? qrow(q, i) : ""; }).join("");
+      if (!rows && S.hub === null) return;
+      out += '<div class="gh"><span>' + esc(h.n) + " · " + h.c + " quests</span>" + (S.hub === hi ? '<button data-hub="-1">Show all hubs</button>' : "") + "</div>" +
+        (rows || '<div class="empty" style="padding:24px">Not in this picture’s sample.</div>');
+    });
+    return out + "</div>";
+  }
+  function tableHTML() {
+    var cols = [["n", "Quest"], ["lv", "Level", 1], ["xp", "XP", 1], ["st", "State"], ["g", "Giver"], ["h", "Hub"], ["ch", "Chain"]];
+    var idx = Q.map(function (q, i) { return i; }).filter(function (i) { return vis(Q[i]); });
+    var key = function (q) { return S.sort === "xp" ? num(q) : S.sort === "lv" ? q.lv : S.sort === "h" ? H[q.h].n : S.sort === "ch" ? (q.ch ? q.ch[0] : 99) : S.sort === "st" ? ST[q.st] : String(q[S.sort]); };
+    if (S.sort) idx.sort(function (a, b) { var x = key(Q[a]), y = key(Q[b]); return (x < y ? -1 : x > y ? 1 : a - b) * (S.desc ? -1 : 1); });
+    var out = "<table><thead><tr>" + cols.map(function (c) {
+      return '<th data-sort="' + c[0] + '"' + (c[2] ? ' class="n"' : "") + ">" + c[1] + (S.sort === c[0] ? (S.desc ? " ▾" : " ▴") : "") + "</th>"; }).join("") + "</tr></thead><tbody>";
+    if (!idx.length) out += '<tr><td colspan="7" class="dim" style="height:80px;text-align:center;max-width:none">No quest matches. Loosen a filter.</td></tr>';
+    idx.forEach(function (i) { var q = Q[i];
+      out += '<tr data-q="' + i + '"' + (S.sel === i ? ' class="on"' : "") + "><td><b>" + esc(q.n) + "</b>" + (q.t ? '<span class="tilde">~</span>' : "") + '</td><td class="n">' + q.lv +
+        '</td><td class="n">' + q.xp + "</td><td>" + chip(q) + '</td><td class="dim">' + esc(q.g) + '</td><td class="dim">' + esc(H[q.h].n) + '</td><td class="dim">' +
+        (q.ch ? q.ch[0] + " of " + q.ch[1] : "") + "</td></tr>";
+    });
+    return out + "</tbody></table>";
+  }
+  function navHTML() {
+    var z = [["Elwynn Forest", 31, 46], ["Westfall", 2, 50, 1], ["Loch Modan", 0, 38], ["Darkshore", 0, 55], ["Redridge Mountains", 0, 41], ["Duskwood", 0, 62], ["Wetlands", 0, 49]];
+    var out = "<h6>Eastern Kingdoms and nearby</h6>";
+    z.forEach(function (r) {
+      out += '<div class="zn' + (r[3] ? " on" : "") + '"><div class="zt"><b style="font-weight:600">' + r[0] + "</b><span>" + r[1] + " / " + r[2] + '</span></div><div class="bar"><i style="width:' +
+        Math.round(100 * r[1] / r[2]) + '%"></i></div></div>';
+    });
+    return out + "<h6>Dungeons</h6><div class=\"zn\"><div class=\"zt\"><b style=\"font-weight:600\">The Deadmines</b><span>0 / 9</span></div><div class=\"bar\"><i style=\"width:0\"></i></div></div>";
+  }
+  function readHTML() {
+    var back = S.lay === "journal" ? "Close" : "‹ Westfall";
+    if (S.sel === null) return '<div class="empty"><b>Pick a quest</b><br>Its page opens here.</div>';
+    var q = Q[S.sel], f = q.full ? FULL[q.full] : null, o = "";
+    o += '<div class="rtop">' + '<button data-back="1">' + back + "</button>" + '<span class="sp"></span>' +
+      (S.lay === "atlas" ? '<button data-wide="1">' + (S.wide ? "Narrow" : "Widen") + "</button>" : "") + "<button>Set as goal</button><button>Mark done</button></div>";
+    o += '<div class="rbody"><h4>' + esc(q.n) + (q.t ? '<span class="tilde">~</span>' : "") + '</h4><div class="rmeta">' + chip(q) +
+      (q.tags || []).map(function (t) { return '<span class="tag2">' + t + "</span>"; }).join("") + "</div>";
+    if (q.ch) {
+      o += '<div class="steps">';
+      for (var i = 1; i <= q.ch[1]; i++) o += '<i class="' + (i === q.ch[0] ? "me" : (i < q.ch[0] && q.st === "done" ? "d" : "")) + '">' + i + "</i>";
+      o += "<b>Step " + q.ch[0] + " of " + q.ch[1] + '</b> <button class="lnk" style="margin-left:8px">See the chain</button></div>';
+    }
+    if (q.why) o += '<div class="why"><b>You cannot take this yet.</b> ' + esc(q.why) + ".</div>";
+    o += '<div class="facts"><div class="fact"><span>Level</span><b>' + q.lv + '</b></div><div class="fact"><span>Needs level</span><b>' + (f ? f.needs : "·") +
+      '</b></div><div class="fact"><span>XP at 14</span><b>' + q.xp + '</b></div><div class="fact"><span>Side</span><b>Alliance</b></div></div>';
+    if (f) {
+      o += '<div class="rsec"><h5>Objectives</h5><p>' + esc(f.obj) + "</p></div>";
+      var mx = f.xp[0][1];
+      o += '<div class="rsec"><h5>XP by your level</h5><div class="xp">' + f.xp.map(function (b, i) {
+        return "<div><b>" + (i ? "~" : "") + b[1].toLocaleString("en-US") + '</b><i style="height:' + Math.max(3, Math.round(34 * b[1] / mx)) + 'px"></i>' + b[0] + "</div>"; }).join("") + "</div></div>";
+      o += '<div class="rsec"><h5>Requirements</h5>' + f.req.map(function (r) { return '<div class="req ' + r[0] + '"><s>' + (r[0] === "ok" ? "✓" : "✕") + "</s>" + esc(r[1]) + "</div>"; }).join("") + "</div>";
+    }
+    o += '<div class="rsec"><h5>Where</h5><div class="where"><span>Starts at <b>' + esc(q.g) + "</b><small>Westfall " + q.x.toFixed(1) + ", " + q.y.toFixed(1) +
+      '</small></span><button class="pinb">Pin on map</button></div>';
+    if (f) o += '<div class="where"><span>Ends at <b>' + esc(f.end) + "</b><small>" + f.endAt + '</small></span><button class="pinb">' + (f.endOther ? "Open that zone" : "Pin on map") + "</button></div>";
+    o += "</div>";
+    if (f) {
+      o += '<div class="rsec"><h5>Rewards</h5><p>' + q.xp + " XP · " + f.rep + " reputation</p></div>";
+      o += '<div class="rsec"><h5>Opens</h5>' + f.opens.map(function (t) { return '<p><button class="lnk">' + esc(t) + "</button></p>"; }).join("") + "</div>";
+      o += '<div class="src">Sources ▸ level, needs level, rewards: Wowhead (Forever) · XP: players’ readings · name, giver, chain: the original game ~</div>';
+    } else {
+      o += '<div class="src">This picture carries the full page for the two Defias Brotherhood quests only. Every quest gets the same sections in game.</div>';
+    }
+    return o + "</div>";
+  }
+  function mapHTML() {
+    var P = function (x, y) { return (x * 10).toFixed(0) + "," + (y * 6.67).toFixed(0); };
+    var o = '<svg viewBox="0 0 1000 667" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Placeholder map of Westfall with quest hubs">' +
+      '<defs><radialGradient id="vg" cx="50%" cy="50%" r="70%"><stop offset="60%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".45"/></radialGradient></defs>' +
+      '<rect width="1000" height="667" fill="#27485a"/>' +
+      '<path d="M790,0 L1000,0 L1000,667 L760,667 L800,500 L770,330 L800,160 Z" fill="#3f5b3c"/>' +
+      '<path d="M340,60 L690,45 L750,130 L735,300 L760,450 L715,585 L560,625 L430,618 L330,600 L262,612 L250,540 L262,470 L222,380 L232,290 L262,190 L296,110 Z" fill="#d9c98f" stroke="#d9c98f" stroke-width="46" stroke-linejoin="round"/>' +
+      '<path d="M340,60 L690,45 L750,130 L735,300 L760,450 L715,585 L560,625 L430,618 L330,600 L262,612 L250,540 L262,470 L222,380 L232,290 L262,190 L296,110 Z" fill="#b59a57" stroke="#b59a57" stroke-width="20" stroke-linejoin="round"/>' +
+      '<path d="M790,0 C770,120 800,220 772,330 C760,430 800,520 765,667" fill="none" stroke="#3d6a80" stroke-width="12"/>';
+    [[520, 90, 90, 50, -8], [600, 160, 70, 44, 6], [470, 190, 80, 46, 10], [600, 250, 86, 50, -5], [380, 270, 80, 52, 4], [470, 360, 70, 40, -12], [640, 390, 80, 56, 8], [340, 420, 70, 44, 9], [560, 500, 90, 50, -4], [400, 520, 70, 40, 12]].forEach(function (r, i) {
+      o += '<rect x="' + r[0] + '" y="' + r[1] + '" width="' + r[2] + '" height="' + r[3] + '" rx="4" transform="rotate(' + r[4] + " " + r[0] + " " + r[1] + ')" fill="' + (i % 2 ? "#c8ad64" : "#a48a4a") + '" opacity=".75"/>';
+    });
+    o += '<path d="M600,130 C580,220 570,270 563,317 C520,380 470,420 432,467 C390,520 340,550 300,574" fill="none" stroke="#ead9a6" stroke-width="5" stroke-linecap="round" opacity=".8"/>' +
+      '<path d="M563,317 C640,330 700,350 770,345" fill="none" stroke="#ead9a6" stroke-width="5" stroke-linecap="round" opacity=".8"/>' +
+      '<rect width="1000" height="667" fill="url(#vg)"/>';
+    [["Sentinel Hill", 620, 300], ["Saldean's Farm", 470, 178], ["Furlbrow's Pumpkin Farm", 640, 96], ["Moonbrook", 500, 452], ["Westfall Lighthouse", 250, 640]].forEach(function (p) {
+      o += '<text class="place" x="' + p[1] + '" y="' + p[2] + '">' + p[0] + "</text>";
+    });
+    var q = S.sel !== null ? Q[S.sel] : null;
+    H.forEach(function (h, i) {
+      var r = 9 + Math.sqrt(h.c) * 3.2, on = S.hub === i, fill = h.k === "take" ? "#f2b44c" : "#b9b2a6";
+      o += '<g class="hub" data-hub="' + i + '" transform="translate(' + P(h.x, h.y) + ')" opacity="' + (q ? ".3" : "1") + '">' +
+        (on ? '<circle r="' + (r + 6) + '" fill="none" stroke="#fff" stroke-width="2.5"/>' : "") +
+        '<circle r="' + r + '" fill="' + fill + '" stroke="#1a1408" stroke-width="2"/><text y="4.5">' + h.c + "</text></g>";
+    });
+    var flame = function (x, y, c, l, name, dy) {
+      return '<g transform="translate(' + P(x, y) + ') scale(1.5)"><path d="M0,-16 C6,-8 9,-3 9,3 A9,9 0 1 1 -9,3 C-9,-3 -6,-8 0,-16 Z" fill="' + c + '" stroke="#1a1408" stroke-width="1.5"/>' +
+        '<text y="7" text-anchor="middle" style="font:700 10px sans-serif" fill="#1a1408">' + l + '</text></g><text class="plabel" x="' + (x * 10 + 22) + '" y="' + (y * 6.67 + dy) + '">' + esc(name) + "</text>";
+    };
+    if (q) {
+      var f = q.full ? FULL[q.full] : null;
+      if (f && f.ex) o += flame(f.ex + 2.2, f.ey, "#5ae05a", "E", "Ends: " + f.end, 24);
+      o += flame(q.x - (f && f.ex ? 1.2 : 0), q.y, "#ffd100", "S", "Starts: " + q.g, -12);
+    }
+    o += '<g transform="translate(520,270)"><circle r="7" fill="#fff" stroke="#1f5fae" stroke-width="4"/></g><text class="plabel" x="532" y="266" style="font-size:11px">You</text></svg>';
+    o += '<div class="mapui" style="right:10px;top:10px"><span class="mbtn">+</span><span class="mbtn">−</span><span class="mbtn">Fit</span></div>' +
+      '<div class="mapui legend"><span><i style="background:#f2b44c"></i>Has quests you can take</span><span><i style="background:#b9b2a6"></i>Locked for now</span><span><i style="background:#ffd100"></i>Start</span><span><i style="background:#5ae05a"></i>End</span></div>';
+    return o;
+  }
+
+  function press(seg, v) { [].forEach.call($(seg).children, function (b) { b.setAttribute("aria-pressed", b.dataset.v === v ? "true" : "false"); }); }
+  function show(el, on) { $(el).hidden = !on; }
+  function apply() {
+    var w = $("win"), b = $("wbody"), lay = S.lay;
+    w.className = "win skin-" + S.skin;
+    press("segLay", lay); press("segSkin", S.skin);
+    $("wfilter").innerHTML = filterHTML(); show("wquery", lay === "journal");
+    [].forEach.call($("wseg").children, function (x) { x.className = x.dataset.lay === lay ? "on" : ""; });
+    var sel = S.sel !== null, cols, rows = "1fr", areas, nav = false, map = false, table = false, list = false, read = false;
+    if (lay === "atlas") {
+      cols = "1fr " + (S.wide && sel ? "560px" : "384px"); map = true; read = sel; list = !sel; areas = '"map side"';
+    } else if (lay === "journal") {
+      cols = sel ? "1fr 450px" : "1fr"; table = true; read = sel; areas = sel ? '"table side"' : '"table"';
+    } else {
+      cols = "1fr 372px"; rows = "1fr 236px"; map = true; table = true; read = sel; list = !sel; areas = '"map side" "table side"';
+    }
+    b.style.gridTemplateColumns = cols; b.style.gridTemplateRows = rows; b.style.gridTemplateAreas = areas;
+    show("wnav", nav); show("wmap", map); show("wtable", table); show("wlist", list); show("wread", read);
+    $("wlist").style.gridArea = "side"; $("wread").style.gridArea = "side";
+    $("wtable").style.borderTop = lay === "bench" ? "1px solid var(--c-line)" : "0";
+    if (nav) $("wnav").innerHTML = navHTML();
+    if (map) $("wmap").innerHTML = mapHTML();
+    if (table) $("wtable").innerHTML = tableHTML();
+    if (list) $("wlist").innerHTML = listHTML();
+    if (read) $("wread").innerHTML = readHTML();
+  }
+  function fit() {
+    var st = $("stage"), k = st.clientWidth / 1100;
+    $("win").style.transform = "scale(" + k + ")"; st.style.height = Math.round(700 * k) + "px";
+  }
+  function seg(id, key) {
+    $(id).addEventListener("click", function (e) {
+      var v = e.target.dataset && e.target.dataset.v; if (!v || e.target.disabled) return;
+      S[key] = v;
+      if (key === "lay") { S.wide = false; S.hub = null; S.sel = (v === "atlas") ? null : 8; }
+      apply();
+    });
+  }
+  seg("segLay", "lay"); seg("segSkin", "skin");
+  $("wquery").addEventListener("input", function () {
+    S.lo = +$("qLo").value || 1; S.hi = +$("qHi").value || 60; S.xp = +$("qXp").value || 0; S.find = $("qFind").value;
+    $("wtable").innerHTML = tableHTML(); $("wfilter").innerHTML = filterHTML();
+  });
+  $("win").addEventListener("click", function (e) {
+    var t = e.target.closest("[data-q],[data-hub],[data-back],[data-wide],[data-lay],[data-st],[data-sort]"); if (!t) return;
+    if (t.dataset.lay) { S.lay = t.dataset.lay; S.wide = false; S.hub = null; S.sel = (S.lay === "atlas") ? null : 8; }
+    else if (t.dataset.st) { S.st[t.dataset.st] = !S.st[t.dataset.st]; }
+    else if (t.dataset.sort) { S.desc = S.sort === t.dataset.sort ? !S.desc : false; S.sort = t.dataset.sort; }
+    else if (t.dataset.q !== undefined) { S.sel = +t.dataset.q; }
+    else if (t.dataset.hub !== undefined) { var h = +t.dataset.hub; S.hub = (h < 0 || S.hub === h) ? null : h; S.sel = null; }
+    else if (t.dataset.back) { S.sel = null; S.wide = false; }
+    else if (t.dataset.wide) { S.wide = !S.wide; }
+    apply();
+  });
+  apply(); fit();
+  if (window.ResizeObserver) new ResizeObserver(fit).observe($("stage")); else window.addEventListener("resize", fit);
+})();
+</script>
