@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Kobold DB
+## Notes: Shared game data for the Kobold addons: zones, maps, flight points, factions. Other addons load it; it shows nothing.
+## Version: 0.0.1
+## X-License: GPL-3.0-or-later
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+
+# Load order: the generated data first, then the API that reads it (KoboldDB.lua decodes nothing it does not need).
+DataVersion.lua
+DataWorld.lua
+DataMaps.lua
+DataFlight.lua
+KoboldDB.lua

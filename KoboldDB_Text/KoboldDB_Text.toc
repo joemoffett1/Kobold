@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Kobold DB: Text
+## Notes: Quest text and NPC dialogue of the Kobold database (descriptions, progress and completion text, greetings, gossip, books, what NPCs say), for Kobold's Candle. The game's own wording where it has been recorded; the original game's text fills gaps until then. It shows nothing.
+## Version: 0.0.1
+## X-License: GPL-3.0-or-later
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## Dependencies: KoboldDB
+
+# Load order: the generated data first, then its reader (Text.lua registers KoboldDB.Text).
+DataVersion.lua
+DataQuestText.lua
+DataNpcText.lua
+Text.lua

@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: Kobold DB: World
+## Notes: World data of the Kobold database: what drops each item. One of its data files (DataDropsShared.lua) is share-alike, CC BY-SA 4.0, from Drop Tables contributors. It shows nothing.
+## Version: 0.0.1
+## X-License: GPL-3.0-or-later
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## Dependencies: KoboldDB
+
+# Load order: the generated data first, then its reader (World.lua registers KoboldDB.World; KoboldDB.drops reads it).
+# DataDropsShared.lua is a file of its own on purpose: its head carries its own licence and credits.
+DataVersion.lua
+DataDrops.lua
+DataDropsShared.lua
+World.lua

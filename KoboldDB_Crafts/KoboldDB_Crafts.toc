@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: Kobold DB: Crafts
+## Notes: Crafting data of the Kobold database (recipes, materials, recipe items, disenchant bands, who sells what, trainers and what they teach), for Kobold's Shiny. It shows nothing.
+## Version: 0.0.1
+## X-License: GPL-3.0-or-later
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## Dependencies: KoboldDB
+
+# Load order: the generated data first, then its reader (Crafts.lua registers KoboldDB.Crafts; KoboldDB.recipe,
+# KoboldDB.sellers and KoboldDB.teachers read it).
+DataVersion.lua
+DataRecipes.lua
+DataSellers.lua
+DataTrainers.lua
+Crafts.lua

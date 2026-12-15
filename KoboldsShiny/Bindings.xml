@@ -1,0 +1,5 @@
+<Bindings>
+  <Binding name="KEBOLDSSHINY_TOGGLE" header="KOBOLDSSHINY" category="ADDONS">
+    KoboldsShiny_Toggle()
+  </Binding>
+</Bindings>

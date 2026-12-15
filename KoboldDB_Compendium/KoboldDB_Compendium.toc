@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: Kobold DB: Compendium
+## Notes: Compendium data of the Kobold database: creatures the quest data lacks, creature numbers measured in WoW Forever (EG Link, CC BY 4.0), the original game's creature facts (marked), talents, races, factions, PvP tables, nodes, world-drop bands, the left-out lists and ready-made reverse lists. It shows nothing.
+## Version: 0.0.1
+## X-License: GPL-3.0-or-later
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## Dependencies: KoboldDB
+## OptionalDeps: KoboldDB_World
+
+# Load order: the generated data first, then its reader (Compendium.lua registers KoboldDB.Compendium and
+# KoboldDB.hidden). KoboldDB_World is optional: with it, dropsBy also gives Drop Tables' share-alike lines.
+DataVersion.lua
+DataHidden.lua
+DataCreatures.lua
+DataMeasured.lua
+DataOriginal.lua
+DataGame.lua
+DataWorld.lua
+DataIndex.lua
+DataSearch.lua
+Compendium.lua

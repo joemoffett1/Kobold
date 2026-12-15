@@ -1,0 +1,19 @@
+## Interface: 16001
+## Title: Kobold DB: Quests
+## Notes: Quest, NPC, object and item data of the Kobold database, for Kobold's Candle. It shows nothing.
+## Version: 0.0.1
+## X-License: GPL-3.0-or-later
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## Dependencies: KoboldDB
+
+# Load order: the generated data first, then its reader (Quests.lua registers KoboldDB.Quests).
+DataVersion.lua
+DataQuests.lua
+DataNpcs.lua
+DataObjects.lua
+DataItems.lua
+DataQuestZones.lua
+DataChains.lua
+DataEscorts.lua
+DataPresence.lua
+Quests.lua
