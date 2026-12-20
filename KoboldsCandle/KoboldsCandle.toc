@@ -18,7 +18,7 @@
 #   4b. Marks.lua          what Candle draws on a map: one model for the game's map and Candle's own (logic)
 #   4c. Travel.lua         "Getting there": the flight to take and the walk, in words (logic; ticket P2-035)
 #   5. Game.lua            env from the client; then Goals, Counts, Collect, Mine, Alerts, Chat
-#   5b. Keys.lua           the map and quest log keys open Candle's window when switched on (/candle keys)
+#   5b. Keys.lua           the map and quest log keys open Candle's window, on from the start (/candle keys)
 #   5c. TipIndex.lua, Tips.lua  "Needed for" / "Starts" lines in the game's tooltips (the index, logic; the post calls); /candle tips
 #       (5b and 5c need nothing of the drawing files at load time: Keys reaches NS.Window only when a key is pressed)
 #   5d. Names.lua          names in the client's language, one fold for matching (before every view)

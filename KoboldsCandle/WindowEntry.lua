@@ -1,8 +1,8 @@
 -- Kobold's Candle: the ways into the window (notes/window.md section 11): /candle and /candle look ..., /candle marks,
 -- the key binding and the addon compartment. Moved out of Window.lua on 2026-11-19 (W1, the
--- review's seam 5); the behaviour is unchanged. The game's map and quest log keys are a way in too when the player
--- switches them on: Keys.lua (/candle keys). The icon sheet (/candle icons) and /candle look parts were removed on
--- 2026-12-13 (M1-055).
+-- review's seam 5); the behaviour is unchanged. The game's map and quest log keys are a way in too, on from the start
+-- (M1-245) until the player switches them off: Keys.lua (/candle keys). The icon sheet (/candle icons) and /candle
+-- look parts were removed on 2026-12-13 (M1-055).
 --
 --   NS.Window.command(rest)         /candle look ...
 --   NS.Window.marksCommand(rest)    /candle marks art | glyph
@@ -84,8 +84,8 @@ end
 
 ---------------------------------------------------------------------------------------------------------------
 -- The ways in: /candle (Core.lua calls NS.toggleWindow), the key binding (Bindings.xml), the game's map and quest
--- log keys when switched on (Keys.lua: Window.openHere to open, NS.toggleWindow to close), the addon compartment
--- (the .toc's AddonCompartmentFunc). The game looks the globals below up by name.
+-- log keys while switched on, the default (Keys.lua: Window.openHere to open, NS.toggleWindow to close), the addon
+-- compartment (the .toc's AddonCompartmentFunc). The game looks the globals below up by name.
 ---------------------------------------------------------------------------------------------------------------
 
 NS.toggleWindow = function() return Win.toggle() end

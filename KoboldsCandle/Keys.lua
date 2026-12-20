@@ -1,6 +1,9 @@
 -- Kobold's Candle: the map key and the quest log key (notes/own-window-plan.md section 6, item KEYS of 4.2).
 --
--- When the player switches it on (/candle keys quest | map | both), each key the player has on the game's
+-- On from the first login for a player with nothing saved (M1-245, the owner's ruling M1-081-D1 of 2026-12-15: "Yes,
+-- on from the start; the game's map gets its own key"; Keys.ON_BY_DEFAULT), and whenever the player switches it on
+-- (/candle keys quest | map | both, or Settings); /candle keys off or a switch off in Settings is saved as false and
+-- stays off. Each key the player has on the game's
 -- "toggle quest log" and "toggle world map" commands gets an OVERRIDE binding of ours that clicks a plain hidden
 -- button of ours, and that button opens or closes Candle's window. The player's own saved bindings are never
 -- changed: ClearOverrideBindings(button) gives every key back at once. The same key with a modifier is bound (by
@@ -8,6 +11,16 @@
 -- Alt, Ctrl + Shift, Alt + Shift (Keys.WAYS), the first combination that has no action on the player's client
 -- (wave B, WAYBACK: in game 2026-11-20 Shift + M was the game's TOGGLEBATTLEFIELDMINIMAP, so the map key had no
 -- way back). Keys.wayBack(which) names it. Candle calls nothing of the game's to open or close the game's windows.
+--
+-- The default (M1-245). A switch with nothing saved is on, on a client that has every needed call (Keys.cannot());
+-- a saved true or false always wins; asking writes nothing. On that default path a key is taken only when its way
+-- back to the game's own window can be set too (a free key + modifier, as above, never one that does something):
+-- otherwise that key stays the game's, so a new player always keeps a key for the game's map and quest log. Once
+-- the keys are set that way and the bindings have been quiet for Keys.TELL seconds, one chat line names Candle's
+-- keys, the game's keys and /candle keys off, and settings.keys.told = true is saved so it is said once only.
+-- A file of an earlier build never saved an off: one switch saved true beside one missing reads the missing one as
+-- off, as it was (Keys.saved); the first switch this build writes marks the table (v = Keys.FORM) after writing
+-- that reading out, and in a marked table a missing value is the default.
 --
 -- Every binding call below is from the API documentation, not seen on Forever: GetBindingKey, GetBindingAction,
 -- SetOverrideBindingClick, SetOverrideBinding, ClearOverrideBindings, InCombatLockdown, IsInInstance. Each is
@@ -30,13 +43,18 @@
 -- addons' overrides on other keys cause nothing; an exchange that keeps changing the bindings is stopped after
 -- LOOP_MAX applies in LOOP_SPAN seconds and the keys are left with whoever has them (review LK6).
 --
---   NS.Keys.settings() -> quest, map       the two switches (settings.keys, typed readers, both off by default)
+--   NS.Keys.settings() -> quest, map       the two switches (settings.keys, typed readers; nothing saved: on, M1-245)
+--   NS.Keys.saved() -> quest, map          as saved: true / false, nil when nothing is saved (an earlier build's
+--                                          missing off read as false)
+--   NS.Keys.byDefault() -> { quest, map }  which switches are on only because nothing is saved
+--   NS.Keys.ON_BY_DEFAULT                  true: the shipped default (the test client sets it false, client.SHIPPED_KEYS)
 --   NS.Keys.set(which, on)                 which = "quest" | "map"; saves and applies; -> ok, why
 --   NS.Keys.apply(reason)                  set or clear the overrides now (or hold them until combat ends)
 --   NS.Keys.press(which, down)             what the hidden button's click does (the binding's mouse button name)
 --   NS.Keys.open(which)                    opens Candle's window at the character's zone, or closes it
 --   NS.Keys.wayBack(which) -> key or nil, why   the key that opens the game's own window now ("CTRL-M", or the
 --                                          plain key while it is the game's)
+--   NS.Keys.tellLine() -> text or nil      the first-time line for what is set by default now (M1-245)
 --   NS.Keys.statusLines() -> { text, ... } what the keys did (read by the tests; /candle keys status, and the saved
 --                                          copy of the last press, collect.survey.keys, were removed 2026-12-13)
 --
@@ -74,6 +92,11 @@ Keys.LOOK = 0.2           -- seconds after UPDATE_BINDINGS before the bindings a
 Keys.LOOP_MAX = 5         -- re-applies for changed bindings within LOOP_SPAN seconds before Candle stops answering
 Keys.LOOP_SPAN = 30
 Keys.RETRY = 2            -- seconds before one more try after ClearOverrideBindings failed
+-- (M1-245, M1-081-D1) the switches with nothing saved: on. The test client sets it false right after this file runs
+-- for the tests written for the old default (tests/lua/client.lua, client.SHIPPED_KEYS); nothing in the addon sets it.
+Keys.ON_BY_DEFAULT = true
+Keys.TELL = 5             -- seconds of quiet bindings (no apply, no look waiting) before the first-time line is said
+Keys.TELL_TRIES = 6       -- times the line waits again for quiet before it is said all the same
 -- the modifiers tried, in this order, for the way back to the game's own window (the brief of 2026-11-20: Shift,
 -- then Ctrl, Alt, Ctrl + Shift, Alt + Shift); the first combination with no action is taken
 Keys.WAYS = { { "SHIFT" }, { "CTRL" }, { "ALT" }, { "CTRL", "SHIFT" }, { "ALT", "SHIFT" } }
@@ -109,6 +132,9 @@ local view = {
   shift = {},           -- key -> sentence: which key + modifier opens the game's window (the way back), or why none
   way = {},             -- key -> { combo = "CTRL-M" or false, tried = { sentences }, which }
   notSet = {},          -- key -> why the override was not set
+  left = {},            -- key -> which: on by default, left to the game because its way back could not be set (M1-245)
+  leftHow = {},         -- key -> "none free" (no combination was free) | "refused" (the game refused the call)
+  told = false,         -- the first-time line as said this session (M1-245), else false
   why = false,          -- why nothing at all was set (false: something was, or nothing was asked)
   held = false,         -- a change is waiting for combat to end
   aside = false,        -- instance type while stepped aside ("pvp", "arena"), else false
@@ -134,9 +160,10 @@ local ownCombat = false       -- from PLAYER_REGEN_DISABLED / _ENABLED, used onl
 local applying = false        -- inside apply: the UPDATE_BINDINGS our own calls fire are ours
 local lastSig = nil           -- what the bindings read right after the last apply
 local recent = {}             -- times of the re-applies for changed bindings (LK6)
+local lookPending = false     -- a look at the bindings is waiting (UPDATE_BINDINGS, below)
 
 ---------------------------------------------------------------------------------------------------------------
--- Settings: settings.keys = { quest = bool, map = bool }, both off by default
+-- Settings: settings.keys = { quest = bool, map = bool, told = true }; nothing saved: on (M1-245)
 ---------------------------------------------------------------------------------------------------------------
 
 local function store()
@@ -145,13 +172,51 @@ local function store()
   if not isTable(s.keys) then s.keys = {} end
   return s.keys
 end
-function Keys.settings()
+-- one value as saved: true / false, nil when nothing is saved (junk is healed by the typed reader)
+local function savedOf(k, name)
+  if isFn(NS.rdBool) then return NS.rdBool(k, name, nil) end
+  local v = k[name]
+  if v == true or v == false then return v end
+  return nil
+end
+-- The switches as saved. A file of a build before M1-245 never wrote an off (off was the missing value): one switch
+-- saved true beside a missing one meant the missing one was off, and it still reads so (nothing written). A table
+-- this build has written a switch to carries v = Keys.FORM, and there a missing value is the default.
+Keys.FORM = 2
+function Keys.saved()
   local k = store()
-  local function b(name)
-    if isFn(NS.rdBool) then return NS.rdBool(k, name, false) end
-    return k[name] == true
+  local q, m = savedOf(k, "quest"), savedOf(k, "map")
+  if k.v ~= Keys.FORM then
+    if q == true and m == nil then m = false elseif m == true and q == nil then q = false end
   end
-  return b("quest"), b("map")
+  return q, m
+end
+-- before a switch is written: an earlier build's file is written out as it reads (its missing off as false), then
+-- marked as this build's, so a switch with nothing saved stays on the default path (never turned into a saved true)
+local function own(k)
+  if k.v == Keys.FORM then return end
+  local q, m = Keys.saved()
+  k.quest, k.map, k.v = q, m, Keys.FORM
+end
+-- a switch with nothing saved: on, on a client that has every call the keys need (else off, and the status says why)
+local function default()
+  return Keys.ON_BY_DEFAULT == true and Keys.cannot() == nil
+end
+function Keys.settings()
+  local q, m = Keys.saved()
+  if q == nil or m == nil then
+    local d = default()
+    if q == nil then q = d end
+    if m == nil then m = d end
+  end
+  return q, m
+end
+-- which switches are on only because nothing is saved (the default path: the way back is required, the line is said)
+function Keys.byDefault()
+  local q, m = Keys.saved()
+  if q ~= nil and m ~= nil then return { quest = false, map = false } end
+  local d = default()
+  return { quest = q == nil and d, map = m == nil and d }
 end
 local function wanted()
   local q, m = Keys.settings()
@@ -342,7 +407,7 @@ local function giveBack(why)
   local q, m = Keys.settings()
   if not (q or m) then return end                  -- already given back (or off): said once
   local k = store()
-  k.quest, k.map = nil, nil
+  k.quest, k.map, k.v = false, false, Keys.FORM    -- saved off (M1-245: a missing value would read as on again)
   view.gaveBack = why
   Keys.apply("gave back")
   local words, cmd = keyWords(q, m)
@@ -533,6 +598,26 @@ local function clear()
   return true
 end
 
+-- (M1-245) Can `key` + a modifier be given the game's own command, read before anything of this key is set? The
+-- same test as the way back below (Keys.WAYS in order; not a key Candle took in this apply; GetBindingAction with
+-- overrides answers nothing, so neither a saved binding nor another addon's override is ever taken). -> the
+-- combination, or nil and why. Reads only.
+local function freeWay(key, taken)
+  if not has("SetOverrideBinding") then return nil, "this client has no SetOverrideBinding" end
+  if not has("GetBindingAction") then return nil, "this client has no GetBindingAction" end
+  local used = {}
+  for _, add in ipairs(Keys.WAYS) do
+    local sk = combo(key, add)
+    if sk and not taken[sk] then
+      local a, okA = actionOf(sk)
+      if okA and not (type(a) == "string" and a ~= "") then return sk end
+      if okA then used[#used + 1] = sk .. " does " .. a end
+    end
+  end
+  return nil, "no key + modifier was free" .. (#used > 0 and (" (" .. concat(used, "; ") .. ")") or "")
+end
+Keys.freeWay = freeWay
+
 local retryPending = false
 local function applyNow(reason)
   view.reason = reason or "asked"
@@ -581,14 +666,34 @@ local function applyNow(reason)
     return "done"
   end
   if not any then view.why = "both switches are off" return "done" end
-  local taken = {}
+  local taken
+  local dflt = Keys.byDefault()
+  -- (M1-245, review) key -> why: on by default, the game refused the call that sets its way back after the key itself
+  -- was taken; the next pass leaves that key to the game
+  local refusedWay = {}
+  local function take()
+  taken = {}
+  view.found, view.shift, view.notSet, view.refused = {}, {}, {}, false
+  view.left, view.leftHow = {}, {}
   for _, which in ipairs(Keys.ORDER) do
     local keys = keysOf(Keys.COMMAND[which])
     view.found[which] = keys
     if want[which] then
       for _, key in ipairs(keys) do
+        local wayOk, wayWhy = true, nil
+        if dflt[which] and not taken[key] then wayOk, wayWhy = freeWay(key, taken) end
         if taken[key] then
           view.notSet[key] = "already taken for the " .. Keys.WORD[taken[key]]
+        elseif refusedWay[key] then
+          -- (M1-245, review) the game refused the way back last pass: the key goes back to the game
+          view.notSet[key] = "left to the game (on by default, and the game refused a key + modifier for "
+            .. Keys.GAME[which] .. ": " .. refusedWay[key] .. ")"
+          view.left[key], view.leftHow[key] = which, "refused"
+        elseif not wayOk then
+          -- (M1-245) on by default only: the key stays the game's, so the game's window keeps a key of its own
+          view.notSet[key] = "left to the game (on by default, Candle takes it only when " .. Keys.GAME[which]
+            .. " can have a key + modifier of its own: " .. tostring(wayWhy) .. ")"
+          view.left[key], view.leftHow[key] = which, "none free"
         else
           local okS, errS = pcall(SetOverrideBindingClick, button, false, key, Keys.BUTTON, which)
           if okS then
@@ -658,6 +763,29 @@ local function applyNow(reason)
       end
     end
   end
+  end   -- take()
+  take()
+  -- (M1-245, review) On the default path a key of Candle's must not stay without its way back: when the game refused
+  -- every way-back call after the key was taken (freeWay saw a free one beforehand), everything is cleared and taken
+  -- again with that key left to the game. A saved true keeps the key as before. A few passes at most (each leaves at
+  -- least one more key); a failed clear stops and is said as every failed clear is.
+  for _ = 1, 4 do
+    local again = false
+    for key, w in pairs(view.way) do
+      if w.combo == false and dflt[w.which] and not refusedWay[key] then
+        refusedWay[key] = #w.tried > 0 and concat(w.tried, "; ") or "no way back could be set"
+        again = true
+      end
+    end
+    if not again then break end
+    local okC, errC = clear()
+    if not okC then
+      view.clearFailed = errC
+      view.why = "ClearOverrideBindings failed: " .. errC
+      return "done"
+    end
+    take()
+  end
   local n, mine = 0, false
   for _ in pairs(taken) do n = n + 1 end
   for _, s in ipairs(view.set) do if s.how == "candle" then mine = true end end
@@ -668,6 +796,8 @@ local function applyNow(reason)
       if want[which] and #(view.found[which] or {}) == 0 then none[#none + 1] = Keys.COMMAND[which] end
     end
     if #none > 0 then view.why = "no key is bound to " .. concat(none, " or ")
+    elseif next(view.left) ~= nil then
+      view.why = "on by default, but no key + modifier was free for the game's own window, so the keys stay the game's"
     else view.why = "no override could be set" end
   end
   return "done"
@@ -693,7 +823,99 @@ function Keys.apply(reason)
   end
   -- what the bindings read now, ours set: the next UPDATE_BINDINGS re-applies only when this changes (LK3, LK6)
   if res == "done" or res == "cannot" then lastSig = readSig() end
+  if res == "done" and isFn(Keys.tellSoon) then pcall(Keys.tellSoon) end
   return view
+end
+
+---------------------------------------------------------------------------------------------------------------
+-- (M1-245) The first-time line: what a player with nothing saved is told once, when the keys were set by default
+---------------------------------------------------------------------------------------------------------------
+
+local function listWords(list)
+  if #list <= 1 then return list[1] or "" end
+  return concat(list, ", ", 1, #list - 1) .. " and " .. list[#list]
+end
+
+-- why a key on by default was left to the game, in words
+function Keys.leftWords(key)
+  if view.leftHow[key] == "refused" then return "the game refused a key + modifier for it" end
+  return "no key + modifier was free to give it one"
+end
+-- (M1-245, review) The switch of `which` is on by default but none of its keys is Candle's: each was left to the game
+-- (no way back free, or refused). -> "M stays the game's map: no key + modifier was free to give it one", else nil.
+-- Settings shows such a switch as off, and /candle keys quest | map with no word turns it ON (a saved true takes the
+-- key even with no way back, as a typed on always did).
+function Keys.left(which)
+  if which ~= "quest" and which ~= "map" then return nil end
+  local keys = {}
+  for key, w in pairs(view.left) do if w == which then keys[#keys + 1] = key end end
+  if #keys == 0 or not Keys.byDefault()[which] then return nil end
+  for _, s in ipairs(view.set) do if s.which == which and s.how == "candle" then return nil end end
+  table.sort(keys)
+  return listWords(keys) .. " stays " .. Keys.GAME[which] .. ": " .. Keys.leftWords(keys[1])
+end
+
+-- The line for what is set now on the default path, or nil when no key of Candle's is set that way:
+-- "keys: M and L now open Candle's window. The game's map opens with CTRL-M; the game's quest log opens with SHIFT-L.
+-- To give M and L back to the game: /candle keys off (or Candle's Settings)."
+function Keys.tellLine()
+  if not isSet then return nil end
+  local dflt = Keys.byDefault()
+  local mine, back, left = {}, {}, {}
+  for _, which in ipairs({ "map", "quest" }) do     -- the map first: the ruling names its key
+    if dflt[which] then
+      local n, way = #mine, nil
+      for _, s in ipairs(view.set) do
+        if s.which == which and s.how == "candle" then mine[#mine + 1] = s.key end
+        if s.which == which and s.how == "game" and not way then way = s.key end
+      end
+      if #mine > n then back[#back + 1] = Keys.GAME[which] .. " opens with " .. (way or "its micro button") end
+      local mineLeft = {}
+      for key, w in pairs(view.left) do if w == which then mineLeft[#mineLeft + 1] = key end end
+      table.sort(mineLeft)
+      for _, key in ipairs(mineLeft) do
+        left[#left + 1] = key .. " stays " .. Keys.GAME[which] .. " (" .. Keys.leftWords(key) .. ")"
+      end
+    end
+  end
+  if #mine == 0 then return nil end
+  local keys = listWords(mine)
+  local text = "keys: " .. keys .. (#mine == 1 and " now opens" or " now open") .. " Candle's window. "
+    .. (back[1]:gsub("^%l", string.upper)) .. (#back > 1 and ("; " .. concat(back, "; ", 2)) or "") .. "."
+  if #left > 0 then text = text .. " " .. (left[1]:gsub("^%l", string.upper)) .. (#left > 1 and ("; " .. concat(left, "; ", 2)) or "") .. "." end
+  return text .. " To give " .. keys .. " back to the game: /candle keys off (or Candle's Settings)."
+end
+
+local tellPending, tellTries = false, 0
+local function wantTell()
+  if view.told or view.held or view.aside or not isSet then return false end
+  if savedOf(store(), "told") == true then return false end
+  return Keys.tellLine() ~= nil
+end
+local function tellNow()
+  local line = Keys.tellLine()
+  if not line then return false end
+  store().told = true                       -- the smallest record: said once, for this account's saved file
+  view.told = line
+  say(line)
+  return true
+end
+-- said once the bindings have been quiet for Keys.TELL seconds (the first login may still be loading them, and a later
+-- apply may move the way back), at most Keys.TELL_TRIES waits; at once on a client with no timers
+local function tellRun()
+  tellPending = false
+  if not wantTell() then return end
+  if (lookPending or now() - (tonumber(view.at) or 0) < Keys.TELL) and tellTries < Keys.TELL_TRIES then
+    tellTries = tellTries + 1
+    if isFn(NS.after) and NS.after(Keys.TELL, tellRun) then tellPending = true return end
+  end
+  tellNow()
+end
+function Keys.tellSoon()
+  if tellPending or not wantTell() then return false end
+  tellTries = 0
+  if isFn(NS.after) and NS.after(Keys.TELL, tellRun) then tellPending = true return true end
+  return tellNow()
 end
 
 -- The key that opens the game's own window for `which` now: the key + modifier Candle set to the game's command
@@ -716,17 +938,22 @@ function Keys.wayBack(which)
 end
 
 -- The switches. Turning one on when a needed call is missing leaves it off and says why.
+-- (M1-245) The switch is saved as true or false: an off is written (a missing value reads as on). The table is made
+-- this build's first (own: an earlier build's missing off written as false), so the other switch keeps its meaning,
+-- a missing one staying on the default path.
 function Keys.set(which, on)
   if which ~= "quest" and which ~= "map" then return false, "quest or map" end
   local k = store()
   if on then
     local cant = Keys.cannot()
-    if cant then k[which] = nil return false, cant end
+    if cant then return false, cant end   -- nothing written: on such a client the default reads off too
+    own(k)
     k[which] = true
     view.confirmed[which] = false      -- "press the key once to confirm"
     view.gaveBack = false
   else
-    k[which] = nil
+    own(k)
+    k[which] = false
   end
   view.loopStop, recent = false, {}    -- the player acted: answer binding changes again
   Keys.apply("switch")
@@ -760,7 +987,6 @@ local function look()
 end
 Keys.look = look
 
-local lookPending = false
 local function onBindings()
   if applying then return end                       -- fired by our own calls
   if lookPending then return end
@@ -790,6 +1016,7 @@ if isFn(NS.onReset) then
   pcall(NS.onReset, function()
     view.loopStop, recent = false, {}
     view.confirmed.quest, view.confirmed.map = false, false
+    view.told = false                  -- (M1-245) the reset cleared settings.keys.told: the keys are the default again
     Keys.apply("reset")
   end)
 end
@@ -799,6 +1026,11 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 local function onOff(v) return v and "on" or "off" end
+-- (M1-245, review) a switch as the reply and the status say it: on, off, or on but left to the game
+local function stateOf(which, v)
+  if v and Keys.left(which) then return "on, but left to the game" end
+  return onOff(v)
+end
 
 -- what the held change will do when combat ends
 local function heldText()
@@ -813,7 +1045,21 @@ function Keys.statusLines()
   local q, m = Keys.settings()
   local out = {}
   local function add(text) out[#out + 1] = text end
-  add("keys: quest log key -> Candle " .. onOff(q) .. ", map key -> Candle " .. onOff(m) .. ".")
+  add("keys: quest log key -> Candle " .. stateOf("quest", q) .. ", map key -> Candle " .. stateOf("map", m) .. ".")
+  for _, which in ipairs(Keys.ORDER) do
+    local lw = Keys.left(which)
+    if lw then
+      add("  " .. lw .. "; /candle keys " .. which .. " on gives it to Candle anyway (" .. Keys.GAME[which]
+        .. " then has no key of its own).")
+    end
+  end
+  local dflt = Keys.byDefault()
+  if dflt.quest or dflt.map then
+    local w = {}
+    for _, which in ipairs(Keys.ORDER) do if dflt[which] then w[#w + 1] = Keys.WORD[which] end end
+    add("  on by default (nothing saved): " .. concat(w, " and ") .. "; the first-time line "
+      .. ((view.told or savedOf(store(), "told") == true) and "was said" or "not said yet") .. ".")
+  end
   local calls = {}
   for _, n in ipairs(Keys.CALLS) do calls[#calls + 1] = n .. " " .. (has(n) and "yes" or "MISSING") end
   add("  calls (from the API documentation, not seen on Forever): " .. concat(calls, ", ") .. ".")
@@ -930,6 +1176,7 @@ function Keys.statusLines()
 end
 
 local USAGE = "/candle keys quest | map [on | off], both, off: the quest log key and the map key open Candle's window"
+  .. " (on from the start; off gives them back to the game and stays off)"
 Keys.USAGE = USAGE
 
 -- the switch-on line for one key: press it once to confirm, and the way back to the game's window
@@ -962,7 +1209,8 @@ function Keys.command(rest)
   end
   local turnedOn = {}
   if a == "quest" or a == "map" then
-    local cur = select(a == "quest" and 1 or 2, Keys.settings())
+    -- (M1-245, review) a key left to the game counts as off here: typed alone, the word gives it to Candle
+    local cur = select(a == "quest" and 1 or 2, Keys.settings()) and not Keys.left(a)
     local on
     if b == "on" then on = true elseif b == "off" then on = false elseif b == "" then on = not cur
     else say(USAGE) return end
@@ -983,7 +1231,7 @@ function Keys.command(rest)
   end
   local q, m = Keys.settings()
   local stuck = isSet and not (q or m) and not view.held and view.clearFailed
-  say("keys: quest log key -> Candle " .. onOff(q) .. ", map key -> Candle " .. onOff(m)
+  say("keys: quest log key -> Candle " .. stateOf("quest", q) .. ", map key -> Candle " .. stateOf("map", m)
     .. (view.held and (" (when combat ends: " .. heldText() .. ")") or "")
     .. (view.why and (q or m) and not view.held and (" (" .. view.why .. ")") or "")
     .. (stuck and (" (the keys could not be given back: ClearOverrideBindings failed: " .. view.clearFailed
@@ -1003,7 +1251,7 @@ end
 
 if isFn(NS.command) then
   NS.command("keys", function(rest) Keys.command(rest) end,
-    "keys quest | map [on | off], both, off: the quest log and map keys open Candle's window")
+    "keys quest | map [on | off], both, off: the quest log and map keys open Candle's window (on from the start)")
 end
 
 -- (M1-096, 2026-12-15; notes/keys.md "The wiki key") A key the PLAYER sets under the game's Key Bindings, unset at

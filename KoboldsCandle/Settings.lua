@@ -126,7 +126,14 @@ local function keysRow(which, label)
       return true
     end,
     get = function()
-      local q, m = owner("Keys").settings()
+      local K = owner("Keys")
+      -- (M1-245, review) on by default but left to the game (no spare key for the game's window): shown off, so the
+      -- switch says what the key does; switching it on gives the key to Candle anyway (Keys.set: a saved true)
+      if isFn(K.left) then
+        local okL, lw = try(K.left, which)
+        if okL and lw then return false end
+      end
+      local q, m = K.settings()
       if which == "quest" then return q == true end
       return m == true
     end,
@@ -146,7 +153,12 @@ local function keysRow(which, label)
       local K = owner("Keys")
       local game = isTable(K.GAME) and K.GAME[which] or (which == "map" and "the game's map" or "the game's quest log")
       local parts = {}
-      if v then
+      local okL, lw = false, nil
+      if isFn(K.left) then okL, lw = try(K.left, which) end
+      if okL and type(lw) == "string" then
+        -- (M1-245, review) "M stays the game's map: no key + modifier was free to give it one."
+        return cap(lw) .. ". Switch on to give the key to Candle anyway (" .. game .. " then has no key of its own)."
+      elseif v then
         local conf = isTable(K.view) and isTable(K.view.confirmed) and K.view.confirmed[which] == true
         parts[#parts + 1] = conf and "Confirmed: a press reached Candle." or "Not confirmed yet: press the key once."
       else
