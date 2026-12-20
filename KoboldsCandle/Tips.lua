@@ -240,12 +240,21 @@ local function objectivesOf(qid)
   return hit or nil
 end
 
+-- The item effect does not depend on a quest refresh. Reserve one of the four lines when a rate is known.
+local function linesForId(kind, id)
+  local WI, TI = NS.WikiItem, NS.TipIndex
+  local effect = kind == "item" and isTable(WI) and isFn(WI.procTip) and WI.procTip(id)
+  if not index or not envNow or not isTable(TI) then return effect and { effect } or nil end
+  local lines, info = TI.lines(index, kind, id, envNow, objectivesOf, effect and TI.MAX - 1 or nil)
+  if effect then lines[#lines + 1] = effect end
+  return lines, info
+end
+
 -- the lines for one id, nothing added to any tooltip (tests and the status)
 function Tips.linesFor(kind, id)
   if not index then Tips.refresh() end
-  local TI = NS.TipIndex
-  if not index or not envNow or not isTable(TI) then return {} end
-  return TI.lines(index, kind, id, envNow, objectivesOf)
+  local lines, info = linesForId(kind, id)
+  return lines or {}, info
 end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -452,7 +461,9 @@ local function addLines(tooltip, kind, id, name, top)
   end
   local TI = NS.TipIndex
   if not isTable(TI) then return "noindex" end
-  if not index or not envNow then
+  local lines, info, ids
+  if id then lines, info = linesForId(kind, id) end
+  if not lines and (not index or not envNow) then
     -- no refresh has run yet, or the last one found no character data (review K9: told apart by `noEnv`): one is
     -- asked for, nothing is read here
     local why = noEnv and "noenv" or "noindex"
@@ -461,10 +472,7 @@ local function addLines(tooltip, kind, id, name, top)
     Tips.request()
     return why
   end
-  local lines, info, ids
-  if id then
-    lines, info = TI.lines(index, kind, id, envNow, objectivesOf)
-  else
+  if not id then
     lines, info, ids = TI.linesByName(index, name, envNow, objectivesOf)
     if ids then st.byName.matched = st.byName.matched + 1 end
   end
@@ -676,12 +684,12 @@ function Tips.command(rest)
   local say = isFn(NS.print) and NS.print or function() end
   if rest == "on" or rest == "off" then
     Tips.set(rest == "on")
-    say("tooltip lines (\"Needed for\", \"Starts\"): " .. rest .. ".")
+    say("tooltip lines (quests and item effects): " .. rest .. ".")
     return
   end
   if rest == "" then
     -- the switch only (the status lines, /candle tips status, and their saved copy went on 2026-12-13, M1-055)
-    say("tooltip lines (\"Needed for\", \"Starts\"): " .. (Tips.on() and "on" or "off") .. ". /candle tips on | off.")
+    say("tooltip lines (quests and item effects): " .. (Tips.on() and "on" or "off") .. ". /candle tips on | off.")
     return
   end
   say("/candle tips: on | off.")
@@ -689,7 +697,7 @@ end
 
 if isFn(NS.command) then
   NS.command("tips", function(rest) Tips.command(rest) end,
-    "tips [on|off]: \"Needed for\" and \"Starts\" lines in the game's tooltips")
+    "tips [on|off]: quests and item effects in the game's tooltips")
 end
 
 -- The counts change with the log's progress and the bags; the index with the log, the level, skills, reputation

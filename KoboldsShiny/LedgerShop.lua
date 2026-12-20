@@ -131,7 +131,15 @@ function NS.shopEntries()
   return store().entries
 end
 
--- Adds a want. Returns the entry's index, or nil and why not.
+function NS.shopLearnWarning(blocked)
+  if not next(blocked) then return end
+  local names = {}
+  for _, name in pairs(blocked) do names[#names + 1] = name end
+  table.sort(names)
+  return "Learn " .. table.concat(names, ", ") .. " first"
+end
+
+-- Returns the last successful entry's index and any warning about skipped recipes.
 --   { kind = "recipe", id = <spell id>, n = }            (prof is filled in)
 --   { kind = "step", id = <spell id>, n = , from = , to = }
 --   { kind = "route", prof = , from = , to = }           (prof: the one on screen; range: the plan's, when left out)
@@ -146,6 +154,7 @@ function NS.shopAdd(e)
   if e.kind == "recipe" or e.kind == "step" then
     local r = db.byId[tonumber(e.id) or 0]
     if not r then return nil, "no recipe with the id " .. tostring(e.id) end
+    if r.requiresKnown and not NS.state(r.prof).ctx.eligible(r) then return nil, "learn this recipe first" end
     if not n then return nil, "the quantity is not a number" end
     local from, to = tonumber(e.from), tonumber(e.to)
     for i, x in ipairs(list) do
@@ -177,12 +186,15 @@ function NS.shopAdd(e)
   elseif e.kind == "favs" then
     if not n then return nil, "the quantity is not a number" end
     if e.split then   -- each favourite as its own recipe entry
-      local S, last = NS.settings(), nil
+      local S, last, blocked = NS.settings(), nil, {}
       for _, r in ipairs(db.recipes) do
-        if S.fav[r.id] then last = NS.shopAdd({ kind = "recipe", id = r.id, n = n }) end
+        if S.fav[r.id] then
+          local index = NS.shopAdd({ kind = "recipe", id = r.id, n = n })
+          if index then last = index else blocked[r.id] = r.name end
+        end
       end
-      if not last then return nil, "no favourites yet" end
-      return last
+      if not last and not next(blocked) then return nil, "no favourites yet" end
+      return last, NS.shopLearnWarning(blocked)
     end
     for i, x in ipairs(list) do
       if x.kind == "favs" then
@@ -351,6 +363,7 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
     end
   end
   local function addCrafts(r, n, ctx, by)
+    if ctx and not ctx.eligible(r) then return end
     for _, reg in ipairs(r.regs) do addNeed(reg[1], reg[2] * n, ctx, by) end
   end
   -- Parts made ahead (a route step marked stock): the step makes `units` of an item that later steps use. Its
@@ -369,6 +382,15 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
     return c and c.ctx or nil
   end
 
+  -- Keep saved entries intact so the next profession update can restore them.
+  local blocked = {}
+  local function available(w, r, ctx)
+    if not r.requiresKnown or (ctx and ctx.eligible(r)) then return true end
+    w.blocked = w.blocked or {}
+    w.blocked[r.id], blocked[r.id] = r.name, r.name
+    return false
+  end
+
   for i, e in ipairs(sh.entries) do
     local w = { index = i, entry = e, kind = e.kind, n = e.n }
     wants[i] = w
@@ -380,11 +402,13 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
         w.recipe, w.item = r.id, r.made > 0 and r.made or nil
         w.label = r.name .. (e.kind == "step" and e.from and e.to and ("  (step " .. e.from .. "-" .. e.to .. ")") or "")
         local ctx = ctxOf(r.prof)
-        if e.kind == "step" and e.stock and r.made > 0 and ctx then
-          w.stock = true
-          addStock(r.made, (e.n or 1) * max(1e-9, ctx.makes(r)), ctx, { i })
-        else
-          addCrafts(r, e.n or 1, ctx, { i })
+        if available(w, r, ctx) then
+          if e.kind == "step" and e.stock and r.made > 0 and ctx then
+            w.stock = true
+            addStock(r.made, (e.n or 1) * max(1e-9, ctx.makes(r)), ctx, { i })
+          else
+            addCrafts(r, e.n or 1, ctx, { i })
+          end
         end
       end
     elseif e.kind == "route" then
@@ -412,7 +436,9 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
         end
         local crafts, gaps = 0, 0
         for _, s in ipairs(x.steps) do
-          if s.stock and s.r.made > 0 and x.ctx then
+          if not available(w, s.r, x.ctx) then
+            gaps = gaps + max(0, s.to - max(s.from, x.from))
+          elseif s.stock and s.r.made > 0 and x.ctx then
             addStock(s.r.made, s.n * max(1e-9, x.ctx.makes(s.r)), x.ctx, { i })
           else
             addCrafts(s.r, s.n, x.ctx, { i })
@@ -460,8 +486,11 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
       local k = 0
       for _, r in ipairs(db.recipes) do
         if S.fav[r.id] then
-          k = k + 1
-          addCrafts(r, e.n or 1, ctxOf(r.prof), { i })
+          local ctx = ctxOf(r.prof)
+          if available(w, r, ctx) then
+            k = k + 1
+            addCrafts(r, e.n or 1, ctx, { i })
+          end
         end
       end
       w.recipes = k
@@ -474,6 +503,7 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
     else
       w.label, w.problem = tostring(e.kind), "an entry this version does not know"
     end
+    if w.blocked then w.problem = NS.shopLearnWarning(w.blocked) end
   end
 
   -- Open the parts up. A part's crafts follow its total need less what is in the bags, so the pass is repeated
@@ -511,7 +541,7 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
     end
   end
 
-  local out = { wants = wants, buy = {}, make = {}, have = {}, cost = 0, vendorCost = 0, ahCost = 0, left = 0,
+  local out = { wants = wants, warning = NS.shopLearnWarning(blocked), buy = {}, make = {}, have = {}, cost = 0, vendorCost = 0, ahCost = 0, left = 0,
     nBuy = 0, nLeft = 0, nShort = 0, nNoPrice = 0, nMake = 0, nMakeLeft = 0 }
   for _, item in ipairs(order) do
     local rec = need[item]
@@ -611,7 +641,7 @@ function NS.shopScanIDs()
   local list, db, S = NS.shopList(), NS.data(), NS.settings()
   local ids, seen = {}, {}
   local function add(id)
-    if type(id) == "number" and id > 0 and not seen[id] and S.pick[id] ~= "have" then
+    if NS.E.scannable(id) and not seen[id] and S.pick[id] ~= "have" then
       seen[id] = true
       ids[#ids + 1] = id
       return true
@@ -637,7 +667,7 @@ function NS.shopScanIDs()
   end
   for _, w in ipairs(list.wants) do
     local r = w.recipe and db.byId[w.recipe] or nil
-    if r then open(r, 0) end
+    if r and not w.problem then open(r, 0) end
   end
   return ids
 end
@@ -655,6 +685,9 @@ function NS.shopSummary()
   else
     s.text = s.left .. (s.left == 1 and " item" or " items") .. " to buy, " .. NS.money(s.leftCost)
       .. ((s.short + s.noPrice) > 0 and (", " .. (s.short + s.noPrice) .. " not fully priced") or "")
+  end
+  if list.warning then
+    s.text = (s.items == 0 and "Incomplete list. " or "Partial list, " .. s.text .. ". ") .. list.warning
   end
   return s
 end
@@ -681,7 +714,7 @@ function NS.shopStatus()
     text = text .. ", oldest price " .. (age == 0 and "today" or (age == 1 and "yesterday" or (age .. " days ago")))
   end
   if s.make > 0 then text = text .. ", " .. s.make .. (s.make == 1 and " part to make" or " parts to make") end
-  local bad = unscanned > 0 or (s.short + s.noPrice) > 0
+  local bad = list.warning or unscanned > 0 or (s.short + s.noPrice) > 0
   return (bad and RED() or DIM()) .. text .. "|r"
 end
 
@@ -807,6 +840,7 @@ function NS.shopRows()
         or "A route step as it was planned when you added it.")
       or (e.kind == "favs" and "Every favourite recipe, this many crafts of each." or (e.kind == "item" and "This many of one item." or "This many crafts of one recipe."))),
       gold .. "Right-click|r to change the quantity or remove it." }
+    if w.blocked then tip[#tip + 1] = red .. w.problem .. "|r" end
     local shown = w.item and e.kind ~= "favs" and itemText(w.item, w.label) or w.label
     local icon = nil
     if e.kind == "route" and type(NS.profIcon) == "function" then
@@ -940,12 +974,12 @@ function NS.shopRows()
 
   -- totals
   out[#out + 1] = { left = "" }
-  local notes = ""
+  local notes = list.warning and (red .. "  (partial list)|r") or ""
   if list.nNoPrice > 0 then notes = notes .. red .. "  " .. list.nNoPrice .. " without a price|r" end
   if list.nShort > 0 then notes = notes .. red .. "  " .. list.nShort .. " with too few listed|r" end
   out[#out + 1] = { left = gold .. "Materials still to buy|r" .. notes, c2 = gold .. money(list.left) .. "|r", shopSection = "total", shopTotal = "left",
     tip = { "Everything on the Buy list that is not ticked off, at the prices of the last scan.",
-      (list.nNoPrice + list.nShort) > 0 and (red .. "Short: items without a price, or with fewer listed than needed, are not counted in full.|r") or "Every line is priced in full." } }
+      (list.nNoPrice + list.nShort) > 0 and (red .. "Short: items without a price, or with fewer listed than needed, are not counted in full.|r") or list.warning or "Every line is priced in full." } }
   out[#out + 1] = { left = dim .. "   of the whole list: at vendors|r", c2 = money(list.vendorCost), shopSection = "total", shopTotal = "vendor" }
   out[#out + 1] = { left = dim .. "   of the whole list: at the auction house|r", c2 = money(list.ahCost), shopSection = "total", shopTotal = "ah" }
   if list.cost ~= list.left then
@@ -1407,6 +1441,7 @@ SlashCmdList["KOBOLDSSHINYSHOP"] = function(msg)
     ok, err = NS.shopAdd({ kind = "route", prof = prof })
   elseif a == "favs" or a == "fav" or a == "favourites" or a == "favorites" then
     ok, err = NS.shopAdd({ kind = "favs", n = tonumber(b) or 1, split = c == "split" })
+    if ok and err then say("Skipped some favourites. " .. err .. ".") end
   elseif cmd == "clear" then
     NS.shopClear()
     say("Shopping list cleared.")

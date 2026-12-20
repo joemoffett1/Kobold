@@ -7,7 +7,7 @@
 -- A BODY of the shelf (notes/hub-shelf.md "Bodies"): registered at load in NS.HubShelfBodies.item (a plain table:
 -- nothing is made, shown or listened to before the shelf calls build, so with the hub off nothing of this exists).
 --   top     the category chips with their counts (All first; a kind with nothing is not shown); a press filters
---   rows    one item a row, 22 high: its icon (a plain square in its quality's colour until the game has it), its name
+--   rows    one item a row, 18 high: its icon (a plain square in its quality's colour until the game has it), its name
 --           in its quality's colour, its kind (wide shelf only), a SOLD / DROP / SKIN / PICK box with who sells or
 --           drops it here and "+N" other sources, the price or the chance, what a vendor pays (wide shelf only)
 --   foot    the hint line, then "left out:" and the five groups off until pressed (each with its count; World drops
@@ -46,8 +46,9 @@ local function guarded(what, fn, ...)
   if not ok then caught(what, err) end
 end
 
-HubTabItems.SIZE = { row = 22, bar = 24, foot = 18, pad = 6, icon = 18, chipH = 18, chipPadX = 6, chipGap = 4,
-  kind = 112, num = 78, extra = 86, numNarrow = 74, gap = 8, srcPadX = 3, track = 3, wheel = 3, boxSq = 7 }
+-- Compact rows keep five items in the small window and eight at the default size, including the heading.
+HubTabItems.SIZE = { row = 18, head = 18, bar = 24, foot = 18, pad = 6, icon = 16, chipH = 18, chipPadX = 6, chipGap = 4,
+  kind = 112, num = 96, extra = 114, numNarrow = 91, gap = 8, nameGap = 6, srcPadX = 3, track = 3, wheel = 3, boxSq = 7 }
 -- faces: the shelf's (the name in body, Friz 13, as the table's names; the rest Arial Narrow)
 HubTabItems.FONT = { name = { "body", 13 }, cell = { "pgBody", 13 }, chip = { "small", 11 }, src = { "badge", 9 },
   foot = { "pgNote", 11 }, line = { "pgBody", 13 } }
@@ -207,7 +208,7 @@ local function newRow(o)
     local pb = w.personBox.b
     -- (review M1) only a plain left click picks the person; the right button and a shift-click are the row's (one line)
     if isFn(pb.SetScript) then
-      pb:SetScript("OnClick", function(_, button) if button == "RightButton" then guarded("the Items tab: a row's menu", HubTabItems.menuRow, o, w) elseif NS.HubShelf.linkHeld() then guarded("the Items tab: a row", HubTabItems.pressRow, o, w, "LeftButton") elseif button == nil or button == "LeftButton" then guarded("the Items tab: a person's name", HubTabItems.pressPerson, o, w) end end)
+      pb:SetScript("OnClick", function(_, button) if button == "RightButton" then guarded("the Items tab: a row's menu", HubTabItems.menuRow, o, w) elseif button == "LeftButton" and NS.HubShelf.linkHeld() then guarded("the Items tab: a row", HubTabItems.pressRow, o, w, "LeftButton") elseif button == nil or button == "LeftButton" then guarded("the Items tab: a person's name", HubTabItems.pressPerson, o, w) end end)
     end
   end
   w.tail = text(b, F.cell, C.hubFaint)
@@ -228,7 +229,8 @@ local function newRow(o)
   local WM = NS.WikiMenu
   if isTable(WM) and isFn(WM.spot) then
     local function subject() return w.shown ~= false and HubTabItems.subjectOf(w) or nil end
-    w.spot = WM.spot(b, w.icon, subject)
+    -- Use the gap before the name and the one pixel below the icon. Only 3 x 8 of the 9 px button covers the icon.
+    w.spot = WM.spot(b, w.icon, subject, nil, Z.nameGap, (Z.row - Z.icon) / 2)
     WM.tag(b, subject)
   end
   return w
@@ -398,6 +400,12 @@ function HubTabItems.build(parent, host)
   local o = { frame = f, host = host, made = 1, w = 900, h = 218, first = 0, rows = {}, chips = {}, offs = {},
     view = { rows = {}, chips = {}, offs = {}, paints = 0, iconAsks = 0 } }
   views[f] = o
+  o.header = NS.WikiList.headingStrip(f, function()
+    NS.HubShelf.dropEvery("an item heading")
+    o.first = 0
+    HubTabItems.drawTable(o)
+    HubTabItems.refreshTip(o)
+  end)
   o.ground = rect(f, C.hubWin, "BACKGROUND")
   call(o.ground, "SetAllPoints", f)
   -- the rows' box: clipped, the wheel
@@ -447,7 +455,7 @@ end
 local function columns(w)
   local Z = HubTabItems.SIZE
   local wide = w >= D().WIDE
-  local x0 = Z.pad + Z.icon + 6
+  local x0 = Z.pad + Z.icon + Z.nameGap
   local right = w - Z.pad - Z.track - 2
   local L = { wide = wide, rowW = w - Z.track - 2, nameX = x0 }
   if wide then
@@ -471,11 +479,46 @@ local function columns(w)
 end
 HubTabItems.columns = columns
 
+-- The last two columns each carry two different units. Compare prices in copper, chances in percent and stacks by
+-- count, keeping like units together. Missing numbers (including "not known") go last either way.
+local function sourceGroup(row) return row.src and row.src.how == "sell" and 1 or 2 end
+local function amount(row)
+  if not row.src then return nil end
+  if row.src.how ~= "sell" then return tonumber(row.src.chance) end
+  local price = tonumber(row.buy)
+  return price and price > 0 and price or nil
+end
+local function extra(row)
+  if not row.src then return nil end
+  if row.src.how == "sell" then
+    local count = tonumber(row.buyCount)
+    return amount(row) and count and count > 1 and count or nil
+  end
+  local price = tonumber(row.sell)
+  return price and price > 0 and price or nil
+end
+local function headings(L)
+  local out = { { key = "name", title = "ITEM", x = L.nameX - 5, w = L.nameW + 5 } }
+  if L.wide then
+    out[#out + 1] = { key = "kind", title = "KIND", x = L.kindX - 5, w = L.kindW + 5, sort = D().kindWord }
+  end
+  out[#out + 1] = { key = "who", title = "FROM", x = L.srcX - 5, w = L.srcW + 5,
+    sort = function(row) return D().show(row).who end }
+  out[#out + 1] = { key = "amount", title = "PRICE / %", x = L.numX, w = L.numW + 5, align = "RIGHT",
+    sort = amount, sortGroup = sourceGroup }
+  if L.wide then
+    out[#out + 1] = { key = "extra", title = "SALE / QTY", x = L.extraX, w = L.extraW + 5, align = "RIGHT",
+      sort = extra, sortGroup = sourceGroup }
+  end
+  return out
+end
+
 function HubTabItems.layout(frame, w, h)
   local o = views[frame]
   if not o then return end
   o.w, o.h = max(1, tonumber(w) or o.w), max(1, tonumber(h) or o.h)
   o.cols = columns(o.w)
+  o.heads = headings(o.cols)
   o.laid = true
 end
 
@@ -606,9 +649,35 @@ local function drawFoot(o, m)
   Sk.ink(o.hint, Sk.C.hubDim)
 end
 
+-- The action hangs from the text's own edge. Keep both out of the scrolling rows and the Include controls.
+local function drawNotice(o, found)
+  local w, Z, Sk = o.notice, HubTabItems.SIZE, K()
+  if not (found and found.summary) then
+    if w then call(w.bg, "Hide") call(w.fs, "Hide") call(w.b, "Hide") end
+    o.view.notice = nil
+    return
+  end
+  if not w then
+    w = { bg = rect(o.frame, Sk.C.hubPanel2, "BACKGROUND"), fs = text(o.frame, HubTabItems.FONT.cell, Sk.C.hubText) }
+    w.b, w.action = Sk.link(o.frame, "small", Sk.C.hubGold, function(_, button)
+      if button == nil or button == "LeftButton" then HubTabItems.pressMatches(o) end
+    end)
+    call(w.fs, "SetPoint", "LEFT", w.bg, "LEFT", Z.pad + 4, 0)
+    call(w.action, "SetPoint", "LEFT", w.fs, "RIGHT", 22, 0)
+    o.made, o.notice = o.made + 1, w
+  end
+  call(w.bg, "ClearAllPoints")
+  call(w.bg, "SetPoint", "TOPLEFT", o.frame, "TOPLEFT", 0, -o.barH)
+  call(w.bg, "SetSize", o.w, Z.row)
+  call(w.fs, "SetText", found.summary)
+  call(w.action, "SetText", found.action)
+  call(w.bg, "Show") call(w.fs, "Show") call(w.b, "Show")
+  o.view.notice = { text = found.summary, action = found.action, b = w.b }
+end
+
 local function drawRows(o, m)
   local Z = HubTabItems.SIZE
-  local top, bottom = o.barH, o.h - Z.foot
+  local top, bottom = o.barH + (o.view.notice and Z.row or 0), o.h - Z.foot
   local rh = max(0, bottom - top)
   call(o.rowsBox, "ClearAllPoints")
   call(o.rowsBox, "SetPoint", "TOPLEFT", o.frame, "TOPLEFT", 0, -top)
@@ -636,7 +705,7 @@ local function drawRows(o, m)
     end
   elseif total == 0 then
     message = m.empty or D().WORDS.none
-    if o.found then message = "" end                    -- (M1-088) the shelf's own "nothing matches" line stands there
+    if m.found then message = "" end                    -- the filter notice or the shelf's "nothing matches" line
   end
   if message then
     call(o.message, "SetText", message)
@@ -678,20 +747,42 @@ local function drawRows(o, m)
   end
 end
 
+function HubTabItems.drawTable(o)
+  local m = o.filtered
+  local h = m.ready and HubTabItems.SIZE.head or 0
+  o.header:Layout(o.heads, o.chipH, h)
+  o.barH = o.chipH + h
+  drawNotice(o, m.found)
+  if m.ready and o.header.sortKey then
+    m = setmetatable({ rows = o.header:ordered(m.rows) }, { __index = m })
+  end
+  o.m = m
+  drawRows(o, m)
+end
+
 -- the model of the zone shown: the zone job's Items-tab part (the shelf's data starts and steps that job while this
 -- tab shows; a running one is only read here)
-local function modelOf(ctx)
+local function modelOf(o, ctx)
   local T, HZ = D(), NS.HubZoneJob
   local zone = isTable(ctx) and ctx.zone or nil
   local map, hidden = T.zoneOf(zone)
-  if zone == nil then return T.model(nil, { zone = zone }), nil end
   local job = nil
   if map and not hidden and isTable(HZ) and isFn(HZ.start) and not HZ.STUB then
     local ok, j = pcall(HZ.start, map)
     job = ok and isTable(j) and j or nil
   end
-  if not hidden and map == nil then job = { ready = true } end         -- a place with no map: no items
-  return T.model(job, { hidden = hidden, zone = zone, failed = isTable(job) and job.tabFailed ~= nil }), job
+  if zone and not hidden and map == nil then job = { ready = true } end  -- a place with no map: no items
+  local key = T.viewKey()
+  local char = isTable(ctx.env) and ctx.env.key or nil
+  -- A reveal lives on this body, never in a kept zone job, chip or Include setting. Even edits batched into
+  -- one frame end it when the final text happens to be the same as before.
+  if job ~= o.job or zone ~= o.zone or key ~= o.viewKey or char ~= o.char or ctx.find ~= o.find
+      or ctx.findRevision ~= o.findRevision then
+    o.first, o.reveal = 0, false
+  end
+  o.job, o.zone, o.viewKey, o.char, o.find, o.findRevision = job, zone, key, char, ctx.find, ctx.findRevision
+  return T.model(job, { hidden = hidden, zone = zone, failed = ctx.jobFailed or (map and not job),
+    find = ctx.find, reveal = o.reveal })
 end
 
 function HubTabItems.paint(frame, ctx)
@@ -699,52 +790,46 @@ function HubTabItems.paint(frame, ctx)
   if not o then return end
   if not o.laid then HubTabItems.layout(frame, o.w, o.h) end
   o.live = true
-  local m, job = modelOf(ctx)
-  o.m, o.job = m, job
-  -- a new zone or another view starts at the top; a repaint keeps the place
-  local zone = isTable(ctx) and ctx.zone or nil
-  local key = D().viewKey()
-  if zone ~= o.zone or key ~= o.viewKey then o.first = 0 end
-  o.zone, o.viewKey = zone, key
-  -- (M1-088) the shelf's search for this tab: the chip's rows narrowed by name and by every source's name
+  local m = modelOf(o, isTable(ctx) and ctx or {})
+  o.filtered, o.reveal = m, m.found and m.found.revealed or false
   o.findW = isTable(ctx) and tonumber(ctx.findW) or 0
-  o.found = nil
-  local find = isTable(ctx) and type(ctx.find) == "string" and ctx.find or nil
-  if find and m.ready and isTable(m.rows) then
-    local H = NS.HubShelfData
-    local out, n, of = H.narrow(m.rows, find, HubTabItems.findTest, "body:item", key)
-    o.found = { n = n, of = of }
-    m = setmetatable({ rows = out }, { __index = m })
-    o.m = m
-  end
-  HubTabItems.lastFound = o.found
-  o.barH = drawChips(o, m)
+  o.chipH = drawChips(o, m)
   drawFoot(o, m)
-  drawRows(o, m)
+  HubTabItems.drawTable(o)
   o.view.paints = o.view.paints + 1
   o.view.live = true
   HubTabItems.refreshTip(o)
+end
+
+-- (M1-236) the small face taken late: the chips (long or short labels, one line or two), the foot's groups and hint
+-- and the headings were chosen and placed by the fall back's widths. Every body that shows draws ITSELF again from
+-- the model it last drew (nothing read again): its host may never paint it again. Once for the file, over its bodies.
+do
+  local Sk = K()
+  if isTable(Sk) and isFn(Sk.onSmallFace) then
+    Sk.onSmallFace(function()
+      for _, o in pairs(views) do
+        if o.live and isTable(o.filtered) then
+          o.chipH = drawChips(o, o.filtered)
+          drawFoot(o, o.filtered)
+          HubTabItems.drawTable(o)
+        end
+      end
+    end)
+  end
 end
 
 function HubTabItems.hide(frame)
   local o = views[frame]
   if not o then return end
   o.live, o.view.live = false, false
+  if o.reveal then o.reveal, o.first = false, 0 end
   if o.hover then call(o.hover.hoverFill, "Hide") end
   o.hover = nil
   hideGameTip(o)
 end
 
--- (M1-088) the search's test: the item's name, then the name of every source (the creature that drops it, the vendor)
-function HubTabItems.findTest(row, needle)
-  local H = NS.HubShelfData
-  if not isTable(row) then return false end
-  if H.holds(needle, row.name) then return true end
-  for _, f in ipairs(isTable(row.from) and row.from or {}) do
-    if isTable(f) and H.holds(needle, f.name) then return true end
-  end
-  return false
-end
+function HubTabItems.findTest(row, needle) return D().findTest(row, needle) end
 -- (M1-088) the shelf's search box sits on the chips' first line (y, h); the rows start under the bar
 function HubTabItems.findSpot(frame)
   local o = views[frame]
@@ -755,9 +840,12 @@ end
 
 -- the tab's label: All's number once the zone job is done (nil while it runs: the shelf's own count stays)
 -- (M1-088) while the tab's search is on: the matches of the chip's rows, of those rows (the last paint's)
-function HubTabItems.count(ctx)
-  if isTable(ctx) and type(ctx.find) == "string" and HubTabItems.lastFound then
-    return HubTabItems.lastFound.n, HubTabItems.lastFound.of
+function HubTabItems.count(ctx, frame)
+  if isTable(ctx) and type(ctx.find) == "string" then
+    local o = views[frame]
+    local found = o and o.live and o.zone == ctx.zone and o.find == ctx.find and o.m and o.m.found
+    if not found then return nil, nil, true end
+    return found.n, found.of, found.hidden > 0
   end
   local T, HZ = D(), NS.HubZoneJob
   local map, hidden = T.zoneOf(isTable(ctx) and ctx.zone or nil)
@@ -768,6 +856,7 @@ function HubTabItems.count(ctx)
 end
 
 function HubTabItems.busy(ctx)
+  if isTable(ctx) and ctx.jobFailed then return false end
   local T, HZ = D(), NS.HubZoneJob
   local map, hidden = T.zoneOf(isTable(ctx) and ctx.zone or nil)
   if hidden or not map or not (isTable(HZ) and isFn(HZ.peek)) then return false end
@@ -786,8 +875,19 @@ local function repaintAll(o)
     if not ok then caught("the Items tab's repaint", err) end
     if o.frame and o.view.paintsAt ~= o.view.paints then return end
   end
-  -- no host (or one that did not paint us): paint ourselves with the last zone
-  HubTabItems.paint(o.frame, { zone = o.zone })
+  -- no host (or one that did not paint us): keep the local search too
+  HubTabItems.paint(o.frame, { zone = o.zone, env = { key = o.char }, find = o.find,
+    findW = o.findW, findRevision = o.findRevision })
+end
+
+function HubTabItems.pressMatches(o)
+  if not (o.live and o.view.notice) then return end
+  o.first, o.reveal = 0, not o.reveal
+  local HS = NS.HubShelf
+  if not (isTable(HS) and isFn(HS.bodyChanged) and HS.bodyChanged(o.frame, true)) then
+    o.view.paintsAt = o.view.paints
+    repaintAll(o)
+  end
 end
 
 function HubTabItems.pressChip(o, c)
@@ -822,7 +922,7 @@ function HubTabItems.pressRow(o, w, button)
   if not isTable(row) then return false end
   -- shift-click with the chat box open: the link in the box (Game.chatLink: true only on the game's own true)
   local G = NS.Game
-  if isTable(G) and isFn(G.chatLink) then
+  if button == "LeftButton" and isTable(G) and isFn(G.chatLink) then
     local okC, did, why = pcall(G.chatLink, row.id)
     HubTabItems.chat = okC and (did == true and "inserted" or tostring(why)) or ("raised: " .. tostring(did))
     if okC and did == true then o.view.lastPress = "link " .. tostring(row.id) return true end
@@ -927,7 +1027,7 @@ NS.HubShelfBodies.item = {
   layout = function(frame, w, h) return HubTabItems.layout(frame, w, h) end,
   paint = function(frame, ctx) return HubTabItems.paint(frame, ctx) end,
   hide = function(frame) return HubTabItems.hide(frame) end,
-  count = function(ctx) return HubTabItems.count(ctx) end,
+  count = HubTabItems.count,
   busy = function(ctx) return HubTabItems.busy(ctx) end,
   findSpot = function(frame) return HubTabItems.findSpot(frame) end,
 }

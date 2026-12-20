@@ -1,3 +1,4 @@
+if KoboldsShinyDataError then return end
 -- KoboldsShiny (prototype)
 -- Records, per item, the first price tiers of the auction house with the quantity at each, so one unit posted
 -- at 1 copper can no longer pass for "the price". Written from Blizzard's API documentation only. The first
@@ -653,14 +654,14 @@ local function startScan(lists, label)
   local ids, seen = {}, {}
   for _, list in ipairs(lists) do
     for _, id in ipairs(list) do
-      if type(id) == "number" and id > 0 and not seen[id] then
+      if type(id) == "number" and id > 0 and not seen[id] and (not KoboldsShinyEngine or KoboldsShinyEngine.scannable(id)) then
         seen[id] = true
         ids[#ids + 1] = id
       end
     end
   end
   if #ids == 0 then
-    say("Nothing to scan: the " .. label .. " list is empty. The addon's item list (Items.lua) is missing or damaged: copy the addon's folder again.")
+    say("Nothing to scan: the " .. label .. " list is empty. Check that the shared item and recipe data is up to date.")
     return
   end
   local store = realmStore()
@@ -821,7 +822,7 @@ local function knownItems()
     local items, seen = type(KoboldsShinyScanItems) == "table" and KoboldsShinyScanItems or {}, {}
     for _, list in ipairs({ items.mats or {}, items.parts or {}, items.crafted or {} }) do
       for _, id in ipairs(list) do
-        if type(id) == "number" and id > 0 and not seen[id] then
+        if type(id) == "number" and id > 0 and not seen[id] and (not KoboldsShinyEngine or KoboldsShinyEngine.scannable(id)) then
           seen[id] = true
           ids[#ids + 1] = id
         end
@@ -1182,7 +1183,7 @@ local function readRow(q, i)
   q.rows = q.rows + 1
   if type(buyout) ~= "number" or buyout <= 0 then
     q.noBuyout = q.noBuyout + 1   -- bid only: no price anyone can simply pay
-    if q.known[itemID] and not q.tiers[itemID] then q.tiers[itemID] = {} end
+    -- Leave bid-only items with the empty readings, after all actual buyouts.
     return true
   end
   if q.known[itemID] then

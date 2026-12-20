@@ -2,7 +2,7 @@
 -- off-game tests only: NOT seen in game. The owner, 2026-11-20: "I cant see allies or my dead body on the map so it
 -- doesn't currently function 100% as the game map" (the body is Window.lua's; the allies and the places are here).
 --
--- Four layers, each drawn through the window's layer host (NS.Window.mapLayer, contract of wave B, RULES.md): Candle
+-- Nine layers, each drawn through the window's layer host (NS.Window.mapLayer, contract of wave B, RULES.md): Candle
 -- makes no frame on the map of its own accord. Without the host nothing is drawn and the status says so.
 --   group    party and raid members: a class coloured dot per member, name in the hover text
 --            (C_Map.GetPlayerMapPosition(map, "partyN" / "raidN"); refreshed at most 5 times a second while the
@@ -15,7 +15,9 @@
 --   places   towns and dungeon entrances: the client's area POIs (C_AreaPoiInfo.GetAreaPOIForMap / GetAreaPOIInfo),
 --            drawn with the POI's own atlas or texture index when it gives one; and the data's dungeon and raid
 --            entrances (DB.zone(...).entrance) where the client gave none of the same name
--- It shows; it never acts: no arrow, no line, no click does anything. No frame here takes the mouse (review M12: a
+--   rares    possible rare and rare elite spawns from the Monsters tab, off by default
+--   services innkeepers, bankers, repair and trainers from the NPC tab's shared zone scan, off by default
+-- The canvas asks P.doorsAt on a plain left click. No frame here takes the mouse (review M12: a
 -- frame that takes motion steals the quest mark's hover and the map's zone highlight); the hover text comes from the
 -- cursor's place (P.hoverCheck) and yields to any other tooltip, and a member's name can stand beside the dot
 -- (/candle people names auto|on|off). Nothing is done when nothing changed (M6): the group is re-placed only when a
@@ -29,7 +31,7 @@
 --   NS.People.listen(fn)                fn(key) after a switch changed (a window menu can repaint its ticks)
 --   NS.People.read(key, mapID) -> items { x, y (0..1), name, tip = rows, art = {...}, ... }   what would be drawn
 --   NS.People.place(key, holder, ctx) / build / hide    the layer host's callbacks (contract: RULES.md)
---   NS.People.register() -> ok, why     registers the four layers with NS.Window.mapLayer (once)
+--   NS.People.register() -> ok, why     registers the layers with NS.Window.mapLayer (once)
 --   NS.People.view[key]                 what the last place drew: { map, items = { {name, x, y, px, py, how} }, n }
 --   NS.People.log[key]                  { call, exists, last, drawn, placed }: read by statusLines
 --   NS.People.statusLines() -> lines    the status, one layer a line and a few lines about the host (read by the
@@ -57,7 +59,7 @@ local function say(text) if isFn(NS.print) then NS.print(text) end end
 local function pct(v) return floor(v * 1000 + 0.5) / 10 end
 
 ---------------------------------------------------------------------------------------------------------------
--- The layers and their switches (settings.people = { on, group, graves, flight, places }, typed readers only)
+-- The layers and their switches (settings.people, typed readers only)
 ---------------------------------------------------------------------------------------------------------------
 
 -- level: over the marks' level (contract). The marks are +1 .. +201, the open quest's flags +210, the body +230, the
@@ -69,6 +71,18 @@ P.LAYERS = {
   { key = "flight", label = "Flight masters", def = true, level = 0, cap = 60 },
   { key = "places", label = "Towns and dungeon entrances", def = true, level = 0, cap = 80 },
 }
+-- Flags as in WikiPlaceData.ROLE_FLAGS. Letter and colour both identify a service on the map.
+local creatureLayers = {
+  { key = "innkeepers", label = "Innkeepers", role = "Innkeeper", flag = 128, glyph = "I", colour = { 0.12, 0.64, 0.41 } },
+  { key = "bankers", label = "Bankers", role = "Banker", flag = 256, glyph = "B", colour = { 0.88, 0.60, 0.09 } },
+  { key = "repair", label = "Repair", role = "Repair", flag = 16384, glyph = "R", colour = { 0.82, 0.34, 0.16 } },
+  { key = "trainers", label = "Trainers", role = "Trainer", flag = 16, glyph = "T", colour = { 0.21, 0.50, 0.90 } },
+  { key = "rares", label = "Rares", cap = 32, colour = { 0.95, 0.46, 0.94 } },
+}
+for _, l in ipairs(creatureLayers) do
+  l.def, l.level, l.cap = false, 0, l.cap or 100
+  P.LAYERS[#P.LAYERS + 1] = l
+end
 local LAYER = {}
 for _, l in ipairs(P.LAYERS) do LAYER[l.key] = l end
 P.WORDS = { group = "group", party = "group", raid = "group", members = "group", graves = "graves", grave = "graves",
@@ -78,8 +92,8 @@ P.WORDS = { group = "group", party = "group", raid = "group", members = "group",
 P.EVERY = 0.2                 -- at most 5 placings of the group a second while the window is shown
 P.SIZE = { party = 14, raid = 12, flight = 16, flightOff = 14, places = 18, entrance = 16, graves = 18 }
 P.DOT = "Interface\\AddOns\\KoboldsCandle\\Art\\dot.tga"
--- The client's sheet of small map icons that a POI's textureIndex points into (with GetPOITextureCoords); the same
--- file the body's mark uses (Skin.CORPSE_POI). A file cannot be probed: GetPOITextureCoords missing = not used.
+-- Area POIs and spirit healers only. Use a textureIndex and crop supplied by this client together.
+-- The character's own body uses a standalone headstone (M1-103).
 P.POI_FILE = "Interface\\Minimap\\POIIcons"
 -- Atlases tried for the group's dots and the flight masters, first found wins. NONE of these names is recorded on
 -- Forever (PLAN.md): they are probed through Skin.atlasOk and our own dot is drawn when every one is missing.
@@ -173,6 +187,10 @@ P.log = {
   places = newLog("C_AreaPoiInfo.GetAreaPOIForMap(map) + GetAreaPOIInfo"),
 }
 local log = P.log
+for _, l in ipairs(creatureLayers) do
+  log[l.key] = newLog("WikiPlaceData.scan(map)")
+  P.WORDS[l.key] = l.key
+end
 P.view = {}
 P.probe = { mouse = "no frame made yet", colours = "not asked yet", group = "not asked yet", dead = "not asked yet",
   poiCoords = "not asked yet", side = "not asked yet", factionEnum = "not asked yet", host = "not tried yet" }
@@ -438,7 +456,12 @@ local function poiCoords(index)
       any = true
       local ok, a, b, c, d = pcall(t[1], index)
       a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
-      if ok and a and b and c and d then probe.poiCoords = t[2] return { a, b, c, d } end
+      -- Refuse a collapsed or out-of-bounds rectangle and the entire sheet.
+      if ok and a and b and c and d and 0 <= a and a < b and b <= 1 and 0 <= c and c < d and d <= 1
+        and (b - a < 1 or d - c < 1) then
+        probe.poiCoords = t[2]
+        return { a, b, c, d }
+      end
       probe.poiCoords = t[2] .. " gave nothing for " .. index
     end
   end
@@ -650,9 +673,8 @@ local function readFlight(mapID)
     if it.known then nk = nk + 1 end
     local tip = { { text = it.name } }
     if it.known then tip[#tip + 1] = { text = "Flight master: you know this flight point", colour = P.INK.flight }
-    elseif haveKnown then tip[#tip + 1] = { text = "Flight master: not learned (as far as Candle has seen)", colour = P.INK.dim }
-    else tip[#tip + 1] = { text = "Flight master: open a flight map once so Candle knows which you have learned", colour = P.INK.dim } end
-    tip[#tip + 1] = { text = "Place: " .. it.src, colour = P.INK.dim }
+    elseif haveKnown then tip[#tip + 1] = { text = "Flight master: not learned yet", colour = P.INK.dim }
+    else tip[#tip + 1] = { text = "Flight master: open a flight map once to check learned routes", colour = P.INK.dim } end
     it.tip = tip
   end
   lg.last = "map " .. mapID .. ": the client " .. liveSaid .. ", drawn from it " .. n.live .. ", recorded " .. n.rec
@@ -682,7 +704,8 @@ function P.entrances(mapID)
       local okZ, z = pcall(D.zone, k)
       local e = okZ and isTable(z) and z.entrance or nil
       if isTable(e) and tonumber(e.map) == mapID and tonumber(e.x) and tonumber(e.y)
-          and (z.kind == "dungeon" or z.kind == "raid" or z.kind == "battleground") then
+          and (z.kind == "battleground" or ((z.kind == "dungeon" or z.kind == "raid")
+            and (not NS.WikiDungeon or (isFn(NS.WikiDungeon.keyOf) and NS.WikiDungeon.keyOf(k))))) then
         out[#out + 1] = { name = z.name or k, x = tonumber(e.x) / 100, y = tonumber(e.y) / 100, kind = z.kind, key = k }
       end
     end
@@ -692,28 +715,31 @@ function P.entrances(mapID)
   return out
 end
 
--- Merging (logic): the client's POIs first; a data entrance whose name a POI already has, or within 1.5 % of one,
--- is left out. -> items
+-- Keep the client's art and coordinates for a matching POI. A nearby town can share the same
+-- entrance area. Give only a matching name the page link, never a town found by distance.
+local function placeName(name)
+  return tostring(name):lower():gsub("^the ", "")
+end
 function P.mergePlaces(pois, entrances)
-  local items = {}
-  local names = {}
+  local items, names = {}, {}
   for _, p in ipairs(pois or {}) do
     items[#items + 1] = p
-    if type(p.name) == "string" then names[p.name:lower()] = true end
+    if type(p.name) == "string" then names[placeName(p.name)] = p end
   end
   for _, e in ipairs(entrances or {}) do
-    local near = names[tostring(e.name):lower()] == true
-    if not near then
-      for _, p in ipairs(pois or {}) do
-        local dx, dy = (p.x - e.x), (p.y - e.y)
-        if dx * dx + dy * dy < 0.015 * 0.015 then near = true break end
-      end
-    end
-    if not near then
+    local it = names[placeName(e.name)]
+    local door = e.kind ~= "battleground" and e.key or nil
+    if not it then
       local word = e.kind == "raid" and "Raid entrance"
         or (e.kind == "battleground" and "Battleground entrance" or "Dungeon entrance")
-      items[#items + 1] = { x = e.x, y = e.y, name = e.name, kind = "entrance", raid = e.kind == "raid",
-        tip = { { text = e.name }, { text = word, colour = P.INK.dim }, { text = "Place: Candle's data", colour = P.INK.dim } } }
+      it = { x = e.x, y = e.y, name = e.name, kind = "entrance", raid = e.kind == "raid",
+        tip = { { text = e.name }, { text = word, colour = P.INK.dim } } }
+      items[#items + 1] = it
+    end
+    if door then
+      it.door = door
+      it.tip = it.tip or { { text = it.name } }
+      it.tip[#it.tip + 1] = { text = "Click to open the page.", colour = P.INK.dim }
     end
   end
   return items
@@ -770,6 +796,95 @@ end
 
 local READ = { group = readGroup, graves = readGraves, flight = readFlight, places = readPlaces }
 
+-- Share the NPC tab's scan, including its rules for hidden creatures, hostile NPCs and optional
+-- parts. Advance one slice per frame while waiting, even if the shelf is folded or on another tab.
+local pending
+local function serviceOf(l, row, PD)
+  if floor((tonumber(row.flags) or 0) / l.flag) % 2 == 1 then return true end
+  if l.key == "trainers" then
+    for _, role in ipairs(row.does or {}) do if role == "trainer" then return true end end
+  end
+  return PD.nameRole(row.name) == l.role:lower()
+end
+
+-- The Monsters tab takes the foe rows from this same scan. Ordinary elites and bosses
+-- never qualify. Exact spawn positions come from row.pts, which excludes patrol paths.
+local function creatureLabel(l, row, PD, side)
+  if l.key == "rares" then
+    if (row.rank == 2 or row.rank == 4) and PD.standing(row, side) == "foe" then
+      return (row.rank == 2 and "Rare elite" or "Rare") .. " · Possible spawn"
+    end
+  elseif PD.standing(row, side) == "friend" and serviceOf(l, row, PD) then
+    local role = l.role
+    if row.title and row.title ~= "" and row.title ~= role then
+      return row.title:find(role, 1, true) and row.title or (role .. " · " .. row.title)
+    end
+    return role
+  end
+end
+
+local function readCreatures(l, mapID, side)
+  local PD, lg = NS.WikiPlaceData, log[l.key]
+  if not mapID or not (isTable(PD) and isFn(PD.scan)) then lg.last = "no map or reader" return {} end
+  if l.key == "rares" then
+    local key = "m" .. mapID
+    local zone = PD.zone(key)
+    if not zone or zone.kind ~= "zone" or PD.WORLD[mapID] or PD.hidden(key) then return {} end
+  end
+  local scan = PD.scan(mapID)
+  lg.exists = scan and "yes" or "no"
+  if not scan then return {} end
+  if not scan.ready then pending, lg.last = scan, "reading the zone" return {} end
+  local items = {}
+  for n, row in ipairs(scan.rows) do
+    local role = creatureLabel(l, row, PD, side)
+    if role then
+      local lines = { { text = row.name }, { text = role, colour = l.colour } }
+      for i = 1, #row.pts, 2 do
+        local x, y = row.pts[i], row.pts[i+1]
+        if x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100 and x + y > 0 then
+          items[#items + 1] = { x = x / 100, y = y / 100, name = row.name, kind = l.key, colour = l.colour, tip = lines }
+          if l.key == "rares" then items[#items].order = i * #scan.rows + n end
+        end
+      end
+    end
+  end
+  -- Try a spot for each creature before drawing repeats for any one of them.
+  if l.key == "rares" then table.sort(items, function(a, b) return a.order < b.order end) end
+  lg.last = "map " .. mapID .. ", " .. #items .. " points"
+  return items
+end
+
+for _, l in ipairs(creatureLayers) do
+  READ[l.key] = function(mapID, side) return readCreatures(l, mapID, side) end
+end
+
+local function stepCreatures()
+  local scan = pending
+  local active = false
+  for _, l in ipairs(creatureLayers) do
+    local v = P.view[l.key]
+    if v and v.map == scan.map and P.shows(l.key) then active = true break end
+  end
+  if not active then
+    -- The window may hide the map while the shelf's shared scan is still running.
+    for _, l in ipairs(creatureLayers) do cache[l.key] = nil end
+    pending = nil
+    return
+  end
+  if not scan.ready and not scan.cancelled then
+    local ok, more = pcall(scan.step)
+    if not ok then
+      pending = nil
+      if isFn(NS.caught) then NS.caught("map creatures", more) end
+      return
+    end
+    if more then return end
+  end
+  pending = nil
+  for _, l in ipairs(creatureLayers) do if P.shows(l.key) then dirty(l.key) end end
+end
+
 -- What one layer would draw on a map now (no frame touched). The layers that do not move by themselves are kept
 -- until an event, a switch or another map asks again.
 function P.read(key, mapID)
@@ -782,9 +897,15 @@ function P.read(key, mapID)
     return {}
   end
   local sig = tostring(mapID) .. (key == "graves" and (";" .. tostring(P.isDead())) or "")
+  local side
+  if key == "rares" or LAYER[key].glyph then
+    local faction = mySide()
+    side = faction == "Horde" and "H" or (faction == "Alliance" and "A" or nil)
+    sig = sig .. (side or "?")
+  end
   local c = cache[key]
   if c and c.sig == sig then return c.items end
-  local ok, items = pcall(fn, mapID)
+  local ok, items = pcall(fn, mapID, side)
   if not ok then log[key].last = "failed: " .. tostring(items) items = {} end
   cache[key] = { sig = sig, items = items }
   return items
@@ -897,6 +1018,13 @@ local function setFile(tex, file)
   return ok and r ~= false
 end
 
+-- If applying the crop fails, dress replaces the sheet with a dot.
+local function setPoi(tex, coords)
+  if not coords or not setFile(tex, P.POI_FILE) then return false end
+  local ok, applied = call(tex, "SetTexCoord", coords[1], coords[2], coords[3], coords[4])
+  return ok and applied ~= false
+end
+
 -- Our own dot: a dark rim and a coloured disc (Art/dot.tga), as the character's fallback marker is drawn
 local function ourDot(rec, size, rgb, alpha)
   call(rec.rim, "SetTexCoord", 0, 1, 0, 1)
@@ -929,6 +1057,19 @@ local function dress(rec, it)
     else
       how = ourDot(rec, size, it.colour, 1)
     end
+  elseif it.kind == "rares" then
+    size = 12
+    how = ourDot(rec, size, it.colour, 1)
+  elseif LAYER[it.kind] and LAYER[it.kind].glyph then
+    local glyph = LAYER[it.kind].glyph
+    size = 18
+    ourDot(rec, size, it.colour, 1)
+    if not rec.glyph and isTable(NS.Skin) and isFn(NS.Skin.text) then
+      rec.glyph = NS.Skin.text(f, "num", { 1, 1, 1 }, "OVERLAY")
+      call(rec.glyph, "SetPoint", "CENTER", f, "CENTER", 0, 0)
+      call(rec.glyph, "SetText", glyph)
+    end
+    how = "service:" .. glyph
   elseif it.kind == "flight" then
     local key = it.known and "flight" or "flightOff"
     size = P.SIZE[key]
@@ -949,8 +1090,7 @@ local function dress(rec, it)
       call(tex, "SetSize", size, size)
       call(tex, "SetVertexColor", 1, 1, 1, 1)
       how = "atlas:" .. it.atlas
-    elseif it.coords and setFile(tex, P.POI_FILE) then
-      call(tex, "SetTexCoord", it.coords[1], it.coords[2], it.coords[3], it.coords[4])
+    elseif setPoi(tex, it.coords) then
       call(tex, "SetSize", size, size)
       call(tex, "SetVertexColor", 1, 1, 1, 1)
       how = "poi:" .. tostring(it.index)
@@ -1062,6 +1202,42 @@ local function placeLabel(rec, it, on)
   if not rec.labelOn then call(fs, "Show") rec.labelOn = true end
 end
 
+-- An innkeeper or trainer is often also a quest giver. Keep the quest clickable and put
+-- the service letter at the other end of a short stem. Its foot is the actual spawn point.
+-- Repair suppliers tend to stand among trainers, so hang that letter on the other side.
+local function covered(ctx, x, y)
+  if not ctx.givers then return false end
+  x, y = x + ctx.vx, y + ctx.vy
+  for _, g in ipairs(ctx.givers) do
+    local d = g.size / 2 + 5
+    if g.shown and math.abs(x - g.px) < d and math.abs(y - g.py) < d then return true end
+  end
+  return false
+end
+local function servicePin(rec, key, px, py, ctx)
+  local offset = key == "repair" and 18 or -18
+  if py < 28 then offset = 18
+  elseif py + 28 > ctx.h then offset = -18
+  elseif covered(ctx, px, py + offset) and not covered(ctx, px, py - offset) then offset = -offset end
+  if rec.offset ~= offset and isTable(NS.Skin) and isFn(NS.Skin.rect) then
+    local stem = rec.stem or NS.Skin.rect(rec.frame, { 0.1, 0.08, 0.06 })
+    call(stem, "ClearAllPoints")
+    call(stem, "SetPoint", "CENTER", rec.frame, "CENTER", 0, offset / 2)
+    call(stem, "SetSize", 2, math.abs(offset))
+    rec.stem, rec.offset = stem, offset
+  end
+  return py + (rec.offset or 0)
+end
+
+-- Keep actual spawn points. Recheck spacing after projection so zooming reveals more.
+local function rareFits(out, drawn, x, y)
+  for i = 1, drawn do
+    local mark = out[i]
+    if (mark.px - x)^2 + (mark.py - y)^2 < 14^2 then return false end
+  end
+  return true
+end
+
 local EMPTY = {}
 -- The host's place(holder, ctx): every item of the layer on the map shown, or nothing. M6: a frame is dressed
 -- again only when its look changed, moved only when its place changed, shown only when it was hidden; the view
@@ -1088,12 +1264,13 @@ function P.place(key, holder, ctx)
   for _, it in ipairs(items) do
     if drawn >= l.cap then break end
     local px, py = toPixel(ctx, it.x, it.y)
-    if px then
+    if px and (key ~= "rares" or rareFits(out, drawn, px, py)) then
       local rec = pool.frames[drawn + 1] or newFrame(pool)
       if not rec then break end
       drawn = drawn + 1
       rec.item = it
       if not rec.how or not sameLook(rec, it) then rec.how = dress(rec, it) dressed = true end
+      if l.glyph then py = servicePin(rec, key, px, py, ctx) end
       -- M5: a known flight point above one not learned (frame level, not creation order)
       local lv = base and (base + ((it.kind == "flight" and it.known) and 2 or 1)) or false
       if lv and rec.lv ~= lv then call(rec.frame, "SetFrameLevel", lv) rec.lv = lv end
@@ -1157,8 +1334,9 @@ function P.registered() return registered end
 -- game's tooltip is hidden or already Candle's: a quest mark's own tooltip (its OnEnter) always wins, and Candle
 -- never hides a tooltip that is not its own. Calls: GetCursorPosition, the holder's GetEffectiveScale / GetLeft /
 -- GetTop, GameTooltip:IsShown / GetOwner (each looked up and in pcall; any missing: no hover text, said in the status).
-local HOVER_ORDER = { "group", "graves", "places", "flight" }       -- the layers drawn highest first
-local hoverFrame = nil
+local HOVER_ORDER = { "group", "graves", "places", "flight" }
+for _, l in ipairs(creatureLayers) do HOVER_ORDER[#HOVER_ORDER + 1] = l.key end
+local hoverFrame, hoverItem
 probe.hover = "not tried yet"
 local function getN(o, m)
   if not isTable(o) then return nil end
@@ -1177,6 +1355,27 @@ local function tipState()
   local ok2, o = pcall(T.GetOwner, T)
   return true, ok2 and o or nil
 end
+local function inside(rec, x, y)
+  if not (rec and rec.on and rec.item and rec.px) then return false end
+  local half = (rec.size or 14) / 2 + 1
+  return math.abs(x - rec.px) <= half and math.abs(y - rec.py) <= half
+end
+
+-- Only drawn marks in this viewport may answer. Blackrock Depths and Spire share a door.
+function P.doorsAt(mapID, px, py)
+  local pool, v = pools.places, P.view.places
+  if not (px and py and mapID and pool and v and v.map == mapID and P.shows("places")) then return nil end
+  local doors
+  for i = 1, v.n do
+    local rec = pool.frames[i]
+    if inside(rec, px, py) and rec.item.door then
+      doors = doors or {}
+      doors[#doors + 1] = { id = rec.item.door, name = rec.item.name }
+    end
+  end
+  return doors
+end
+
 function P.hoverCheck(off)
   local shown, owner = tipState()
   local mine = hoverFrame ~= nil and shown == true and owner == hoverFrame
@@ -1205,11 +1404,14 @@ function P.hoverCheck(off)
         local left, top = getN(h, "GetLeft"), getN(h, "GetTop")
         if left and top and scale > 0 then
           local hx, hy = cx / scale - left, top - cy / scale
+          local nearest
           for i = 1, log[key].drawn do
             local rec = pool.frames[i]
-            if rec and rec.on and rec.item and rec.px then
-              local half = (rec.size or 14) / 2 + 1
-              if math.abs(hx - rec.px) <= half and math.abs(hy - rec.py) <= half then hit = rec break end
+            if inside(rec, hx, hy) then
+              if not LAYER[key].glyph then hit = rec break end
+              -- In the crowded trainer districts, use the nearest pin rather than the first in the list.
+              local d = (hx - rec.px)^2 + (hy - rec.py)^2
+              if not nearest or d < nearest then nearest, hit = d, rec end
             end
           end
         end
@@ -1219,10 +1421,10 @@ function P.hoverCheck(off)
     probe.hover = "from the cursor's place (GetCursorPosition)"
   end
   if hit then
-    if mine and owner == hit.frame then return hit end
+    if mine and owner == hit.frame and hoverItem == hit.item then return hit end
     if shown == false or mine then
       tip(hit.frame, hit.item.tip)
-      hoverFrame = hit.frame
+      hoverFrame, hoverItem = hit.frame, hit.item
     else
       hoverFrame = nil                     -- another tooltip is up (a quest mark's): it wins
     end
@@ -1247,6 +1449,7 @@ local function ticking(on)
   if on then
     local since = 0
     call(driver, "SetScript", "OnUpdate", function(_, dt)
+      if pending then stepCreatures() end
       since = since + (tonumber(dt) or 0)
       if since < P.EVERY then return end
       since = 0
@@ -1367,11 +1570,11 @@ local function command(rest)
   if rest == "" then
     -- the switches only (the status lines, /candle people status, were removed on 2026-12-13, M1-055)
     local parts = {}
-    for _, key in ipairs({ "group", "flight", "places", "graves" }) do
-      if LAYER[key] then parts[#parts + 1] = LAYER[key].label .. " " .. onOff(P.layer(key)) end
+    for _, l in ipairs(P.LAYERS) do
+      parts[#parts + 1] = l.label .. " " .. onOff(P.layer(l.key))
     end
     say("people and places on Candle's map: " .. onOff(P.on()) .. " (" .. table.concat(parts, ", ") .. "; names "
-      .. P.names() .. "). /candle people on | off | group|flight|places|graves on|off | names auto|on|off")
+      .. P.names() .. "). /candle people on | off | group|flight|places|graves|innkeepers|bankers|repair|trainers|rares on|off | names auto|on|off")
     return
   end
   if rest == "on" or rest == "off" then
@@ -1393,7 +1596,7 @@ local function command(rest)
     say(LAYER[key].label .. ": " .. onOff(P.layer(key)) .. (P.on() and "" or " (all of /candle people is off: /candle people on)") .. ".")
     return
   end
-  say("/candle people | on | off | group|flight|places|graves on|off | names auto|on|off")
+  say("/candle people | on | off | group|flight|places|graves|innkeepers|bankers|repair|trainers|rares on|off | names auto|on|off")
 end
 
 if isFn(NS.command) then

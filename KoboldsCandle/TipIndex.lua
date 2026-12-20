@@ -25,7 +25,7 @@
 --     Never used for items or creatures (they have ids).
 --   TipIndex.fold(s), TipIndex.nameOf(kind, id, env), TipIndex.samples(index, kind, n, env, objectivesOf): the status
 --   TipIndex.starts(index, itemId, env) -> quest id, state | nil   the quest an item starts when the character has
---     not done it, does not hold it and could take it now or later (View.mark: take / unsure / lock)
+--     not done it, does not hold it and could take it now or later (take / unsure / later)
 --   TipIndex.guidId(guid) -> "npc" | "object", id | nil   PLAN.md 7 (the map probe) records only that a creature's
 --     GUID reads like "Creature-0-...-11901-..." with the NPC id in it. The rest is TAKEN AS the API documentation
 --     (wiki) describes it, not seen on Forever: the id is the sixth dash-separated field; "Vehicle" GUIDs are
@@ -184,6 +184,8 @@ local function countOf(objs, e)
 end
 TI.countOf = countOf
 
+-- A tooltip only needs eligibility. Building a full View.mark here would read difficulty from the client.
+local starterState = { open = "take", unknown = "unsure", locked = "later", soon = "later" }
 function TI.starts(idx, itemId, env)
   if type(idx) ~= "table" then return nil end
   local hit = idx.starts[itemId]
@@ -195,14 +197,14 @@ function TI.starts(idx, itemId, env)
   env = type(env) == "table" and env or {}
   local it = rec("item", itemId, env.side)
   if not it then return nil end
-  local V = NS.View
+  local R = NS.Rules
   for _, qid in ipairs(list(it.startsQuest)) do
     qid = tonumber(qid)
     local q = qid and rec("quest", qid, env.side)
-    if q and type(V) == "table" and type(V.mark) == "function" then
-      local ok, m = pcall(V.mark, q, env)
-      if ok and type(m) == "table" and (m.mark == "take" or m.mark == "lock") then
-        idx.starts[itemId] = { id = qid, state = m.mark == "lock" and "later" or (m.unsure and "unsure" or "take") }
+    if q and type(R) == "table" and type(R.state) == "function" then
+      local ok, state = pcall(R.state, q, env)
+      if ok and starterState[state] then
+        idx.starts[itemId] = { id = qid, state = starterState[state] }
         return qid, idx.starts[itemId].state
       end
     end

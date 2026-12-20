@@ -7,7 +7,7 @@
 -- what a tile needs:
 --   D.layout(w, h) -> L                 the grid in a body box of w x h: cols, rows, tileW, tileH, where the bar ends
 --   D.window(n, L, first, note)         the scroll arithmetic, whole rows only: first, maxFirst, totalRows, noteRow
---   D.order() / D.setOrder(key)         "quest" (first; the default) | "level" | "kind", kept for the session
+--   D.order() / D.setOrder(key)         "quest" (default) | "level" | "kind" | "gold", kept for the session
 --   D.kindOf(id) -> { type, mark, family, key } | nil
 --                                       a creature's kind from the Compendium part (C.kind, through WikiData.cp), read
 --                                       once per creature and session; mark "~" when it is the original game's
@@ -103,19 +103,21 @@ function D.window(n, L, first, note)
 end
 
 ---------------------------------------------------------------------------------------------------------------
--- The three orders
+-- The four orders
 ---------------------------------------------------------------------------------------------------------------
 
-D.ORDERS = { "quest", "level", "kind" }
-D.ORDER_LABEL = { quest = "Your quests first", level = "By level", kind = "By kind" }
-local orderNow = "quest"
+D.ORDERS = { "quest", "level", "kind", "gold" }
+D.ORDER_LABEL = { quest = "Your quests first", level = "By level", kind = "By kind", gold = "Gold/kill" }
+local orderNow, descending = "quest", false
 function D.order() return orderNow end
-function D.setOrder(key)
-  if not D.ORDER_LABEL[key] or key == orderNow then return false end
-  orderNow = key
+function D.descending() return descending end
+function D.setOrder(key, desc)
+  desc = desc == true
+  if not D.ORDER_LABEL[key] or (key == orderNow and desc == descending) then return false end
+  orderNow, descending = key, desc
   return true
 end
-function D.reset() orderNow = "quest" end
+function D.reset() orderNow, descending = "quest", false end
 
 ---------------------------------------------------------------------------------------------------------------
 -- A creature's kind (beast, humanoid, undead ...): the Compendium part's, read once per creature
@@ -364,10 +366,10 @@ local function byKind(a, b)
   return byLevel(a, b)
 end
 
--- rows: the shelf's monster rows, as they are. order: "quest" | "level" | "kind". needs: D.needs' answer.
+-- rows: the shelf's monster rows, as they are. order: "quest" | "level" | "kind" | "gold". D.goldStep finishes gold order.
 -- -> list, info = { n (monsters), needed (with an open quest need), done, order, kinds = { { kind, n } } | nil }
 -- By kind reads every row's kind (D.kindOf: the caller steps D.kindStep first when that must not happen at once).
-function D.tiles(rows, env, order, needs)
+function D.tiles(rows, env, order, needs, desc)
   D.stats.builds = D.stats.builds + 1
   order = D.ORDER_LABEL[order] and order or "quest"
   needs = isTable(needs) and needs or {}
@@ -392,7 +394,15 @@ function D.tiles(rows, env, order, needs)
     end
   end
   info.n = #list
-  sort(list, order == "kind" and byKind or (order == "level" and byLevel or byQuest))
+  local less = order == "kind" and byKind or (order == "level" and byLevel or byQuest)
+  if desc then
+    sort(list, function(a, b)
+      if order == "level" and (a.lo == nil) ~= (b.lo == nil) then return a.lo ~= nil end
+      return less(b, a)
+    end)
+  else
+    sort(list, less)
+  end
   if order == "kind" then
     -- ONE flow, no heading tiles (at 738 x 152 two rows of six: a heading would cost a monster's place); the kinds and
     -- their counts are said on the bar's key line instead (D.kindLine), and each tile's icon / tooltip names its kind
@@ -427,12 +437,12 @@ function D.tilesFor(model, env)
   local needs, sig = D.needs(env, rows)
   local epoch = order == "kind" and kindEpoch or 0
   local k = kept
-  if k and k.rows == rows and k.n == #rows and k.order == order and k.sig == sig and k.level == env.level
+  if k and k.rows == rows and k.n == #rows and k.order == order and k.desc == descending and k.sig == sig and k.level == env.level
     and k.trivial == env.trivial and k.epoch == epoch then
     return k.list, k.info
   end
-  local list, info = D.tiles(rows, env, order, needs)
-  kept = { rows = rows, n = #rows, order = order, sig = sig, level = env.level, trivial = env.trivial,
+  local list, info = D.tiles(rows, env, order, needs, descending)
+  kept = { rows = rows, n = #rows, order = order, desc = descending, sig = sig, level = env.level, trivial = env.trivial,
     epoch = order == "kind" and kindEpoch or 0, list = list, info = info }
   return list, info
 end
@@ -442,9 +452,45 @@ function D.forget() kept, idxKey, idx = nil, nil, nil end
 -- A tile's tooltip, and the one line at the foot
 ---------------------------------------------------------------------------------------------------------------
 
+-- Sort only on request, pricing a few monsters per frame. Unknown amounts stay last
+-- either way. A rare item can never move a monster up this list.
+function D.goldStep(job, desc)
+  local list = job.list
+  local last = min(#list, job.pos + 5)
+  for i = job.pos, last do
+    local t = list[i]
+    t.gold = NS.WikiCreature.killValue(t.id, nil, nil, job.quotes)
+  end
+  job.pos = last + 1
+  if last < #list then return true end
+  sort(list, function(a, b)
+    local av, bv = a.gold.base, b.gold.base
+    if av == bv then return byLevel(a, b) end
+    if not av or not bv then return av ~= nil end
+    if desc then return av > bv end
+    return av < bv
+  end)
+  job.pos, job.quotes = nil, nil
+  return false
+end
+
+-- For the other orders, read only visible tiles. The hover shows the full amount.
+function D.goldText(t, quotes)
+  if quotes then t.gold = NS.WikiCreature.killValue(t.id, nil, nil, quotes) end
+  local c = t.gold.base
+  if not c then return "Unknown" end
+  if c == 0 then return "0c" end
+  if c < 1 then return "<1c" end
+  if c < 100 then return floor(c + .5) .. "c" end
+  if c < 1000 then return string.format("%.1fs", c / 100) end
+  if c < 10000 then return floor(c / 100 + .5) .. "s" end
+  if c < 100000 then return string.format("%.1fg", c / 10000) end
+  return floor(c / 10000 + .5) .. "g"
+end
+
 D.CLICK = "Click: show on the map"
 D.NO_DATA = "no data yet"
-D.GUESS = "~ taken as a monster from its kill records: its side is not in the data"
+D.GUESS = "Side unknown"
 
 -- -> { { text, colour = a colour KEY | nil }, ... } (the drawing turns the keys into colours; the first is the name)
 function D.tip(t)
@@ -459,7 +505,7 @@ function D.tip(t)
   end
   local k = D.kindOf(t.id)
   if k then
-    rows[#rows + 1] = { text = "Kind: " .. (k.mark and (k.mark .. " ") or "") .. k.type .. (k.family and (" (" .. k.family .. ")") or ""),
+    rows[#rows + 1] = { text = "Kind: " .. k.type .. (k.family and (" (" .. k.family .. ")") or ""),
       colour = "text" }
   else
     rows[#rows + 1] = { text = "Kind: " .. D.NO_DATA, colour = "dim" }
@@ -478,6 +524,9 @@ function D.tip(t)
     else
       rows[#rows + 1] = { text = "Needed for " .. q.name .. what .. count, colour = "need" }
     end
+  end
+  if t.gold then
+    for _, line in ipairs(t.gold.tip) do rows[#rows + 1] = { text = line, colour = "text" } end
   end
   if t.guess then rows[#rows + 1] = { text = D.GUESS, colour = "dim" } end
   rows[#rows + 1] = { text = D.CLICK, colour = "dim" }

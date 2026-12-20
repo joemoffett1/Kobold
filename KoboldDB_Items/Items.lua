@@ -12,12 +12,16 @@
 --                     (also KoboldDB.item(id)); nil for an id the client does not have
 --   I.effects(id)     what the item does when used or worn: a list of { slot, effect, trigger, spell, charges,
 --                     cooldown_ms, category_cooldown_ms, category } in slot order; {} for an item with none
+--   I.procRates(id)   list of { item, spell, kind, value, source, seen }, by spell then rate before cooldown.
+--                     kind = chance (percent), ppm (per minute) or icd_ms (hidden cooldown in milliseconds).
+--                     source and seen (client or counted on Forever) are internal. {} when no number is known.
+--   I.enchantProcRates(id)   same list for an enchantment, with enchant in place of item.
 --   I.set(id)         an item set { id, name, items = { item ids }, skill, skill_rank }
 --   I.lock(id)        a lock { id, parts = { { action, index, skill, type }, ... } }
 --   I.enchant(id)     an enchantment { id, name, horde_name, effects, duration, charges, skill, skill_rank,
 --                     min_level, max_level, condition, icon }
 --   I.itemIds()       every item id, ascending (a new table each call)
---   I.counts          { item = n, effects = n, set = n, lock = n, enchant = n }   keys in each table
+--   I.counts          keys in each table, including procRates and enchantProcRates
 --   I.reset()         drop every decoded record of this part
 
 local K = KoboldDB
@@ -62,26 +66,34 @@ function I.set(id) return one("set", "id", id) end
 function I.lock(id) return one("lock", "id", id) end
 function I.enchant(id) return one("enchant", "id", id) end
 
-function I.effects(id)
+local function many(name, id, key)
   id = tonumber(id)
   if not id then return {} end
-  local c = cache.effects
-  if not c then c = {} cache.effects = c end
+  local c = cache[name]
+  if not c then c = {} cache[name] = c end
   local list = c[id]
   if list then return list end
   list = {}
-  local t, f = raw("effects"), (raw("fields") or {}).effects
+  local t, f = raw(name), (raw("fields") or {})[name]
   local v = type(t) == "table" and type(f) == "table" and t[id] and decode(t[id]) or nil
   if type(v) == "table" then
     for n, row in ipairs(v) do
       local rec = {}
       for i, field in ipairs(f) do rec[field] = row[i] end
+      if key then
+        rec[key] = id
+        rec.seen = rec.seen == 1
+      end
       list[n] = rec
     end
   end
   c[id] = list
   return list
 end
+
+function I.effects(id) return many("effects", id) end
+function I.procRates(id) return many("procRates", id, "item") end
+function I.enchantProcRates(id) return many("enchantProcRates", id, "enchant") end
 
 function I.itemIds()
   local out, n = {}, 0

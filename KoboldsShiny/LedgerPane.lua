@@ -11,6 +11,7 @@
 -- the most per hour, unless the player chose Buy or Make for a part. The profit line carries `mode` and says so.
 
 local NS = KoboldsShinyNS
+if not NS then return end
 local UI = KoboldsShinyUI
 local E = NS.E
 local floor, max, min = math.floor, math.max, math.min

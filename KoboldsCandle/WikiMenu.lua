@@ -40,7 +40,7 @@
 --   WikiMenu.copy(subject [, at]) -> ok, why                         the copy box
 --   WikiMenu.closeCopy([why]) / WikiMenu.close([why])
 --   WikiMenu.tag(frame, fn) / WikiMenu.tagOf(frame) -> fn            a frame of ours carrying a subject (for the key)
---   WikiMenu.spot(row, icon, fn [, size]) -> spot                    the corner spot on an item row of ours
+--   WikiMenu.spot(row, icon, fn [, size, outX, outY]) -> spot        the corner spot on an item row of ours
 --   WikiMenu.underMouse() -> ok, what / WikiMenu.subjectUnderMouse() -> subject, how
 --   WikiMenu.view(), WikiMenu.log, WikiMenu.probes, WikiMenu.WORDS, WikiMenu.SIZE
 
@@ -469,6 +469,14 @@ local function buildCopy()
   return c
 end
 
+-- the copy box's size: as tall as its hint's line is measured (asked again when the small face takes late)
+local function sizeCopy(c)
+  local Z = WM.SIZE
+  local okH, hh = pcall(Skin().textHeight, c.hint, "small")
+  local hintH = (okH and type(hh) == "number") and floor(hh + 0.5) or 12
+  call(c.frame, "SetSize", Z.copyW, Z.copyPad + hintH + 6 + Z.boxH + Z.copyPad)
+end
+
 function WM.copy(s, fromMenu)
   local name = WM.nameOf(s)
   if not name then return false, "no name" end
@@ -480,9 +488,7 @@ function WM.copy(s, fromMenu)
   call(c.box, "ClearFocus")
   c.text = name
   call(c.box, "SetText", name)
-  local okH, hh = pcall(Skin().textHeight, c.hint, "small")
-  local hintH = (okH and type(hh) == "number") and floor(hh + 0.5) or 12
-  call(c.frame, "SetSize", Z.copyW, Z.copyPad + hintH + 6 + Z.boxH + Z.copyPad)
+  sizeCopy(c)
   cur = s
   local ok, why = W.popup(c.frame, function()
     call(c.box, "ClearFocus")                           -- however it closes, the keyboard goes back to the game
@@ -510,6 +516,24 @@ function WM.closeCopy(why)
   if W and isFn(W.popupClose) then return W.popupClose(copyBox.frame, why or "asked") end
   call(copyBox.frame, "Hide")
   return true
+end
+
+-- (M1-236) the small face taken late: the menu and the copy box are popups, sized once as they open by the measure
+-- of their lines and painted by nobody after that. One that is open is sized again for the new letters, and put
+-- back at the mouse's place it opened at (the place is kept on the screen by the frame's size); one that is shut is
+-- sized when it next opens, as always.
+if isTable(NS.Skin) and isFn(NS.Skin.onSmallFace) then
+  NS.Skin.onSmallFace(function()
+    local atMouse = isTable(lastAt) and lastAt.how == "cursor"
+    if menu and WM.state.menu and cur then
+      paintMenu(menu, cur)
+      if atMouse then placeAt(menu.frame, nil, true) end
+    end
+    if copyBox and WM.state.copy then
+      sizeCopy(copyBox)
+      if atMouse then placeAt(copyBox.frame, nil, true) end
+    end
+  end)
 end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -546,11 +570,11 @@ local function onRow(row, script, ...)
 end
 
 -- row: our row button; icon: the region whose corner the spot sits in; fn() -> the row's subject (nil: no spot).
--- The spot is WM.SIZE.spot square, hung out of the icon's bottom right corner by spotOutX, spotOutY (4 x 7 px of it on the icon;
--- review M2). It takes ONE thing: a plain left click on itself, the menu. Any other click on it (shift: the
+-- outX and outY are the space to use right of and below the icon. Defaults suit an 18 px icon in a 22 px row.
+-- It takes ONE thing: a plain left click on itself, the menu. Any other click on it (shift: the
 -- chat link, the right button: the row's own) goes to the row's own OnClick as if the spot were not there; the row's
 -- hover (its fill, its tooltip) stays while the pointer is on the spot (review M2).
-function WM.spot(row, icon, fn, size)
+function WM.spot(row, icon, fn, size, outX, outY)
   if not (isTable(row) and isFn(fn)) then return nil end
   local Sk, C, Z = Skin(), Skin().C, WM.SIZE
   local b = make("Button", row)
@@ -558,7 +582,7 @@ function WM.spot(row, icon, fn, size)
   local sp = { b = b, row = row }
   local side = size or Z.spot
   call(b, "SetSize", side, side)
-  call(b, "SetPoint", "BOTTOMRIGHT", isTable(icon) and icon or row, "BOTTOMRIGHT", Z.spotOutX, -Z.spotOutY)
+  call(b, "SetPoint", "BOTTOMRIGHT", isTable(icon) and icon or row, "BOTTOMRIGHT", outX or Z.spotOutX, -(outY or Z.spotOutY))
   sp.bg = Sk.rect(b, C.hubShade, "BACKGROUND", nil, 0.92)
   call(sp.bg, "SetAllPoints", b)
   sp.edge = Sk.edge(b, C.hubGold)

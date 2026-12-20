@@ -1,8 +1,7 @@
 -- Kobold's Candle: the Compendium's PvP pages, their facts and their page models (ticket M1-048, notes/wiki-pvp.md).
 -- LOGIC ONLY: no game call, no frame. WikiPvp.lua registers the page kinds and reads the character's own numbers from
--- the game (its env); this file gathers the database's facts (in slices) and words the pages. The layout is the HTML
--- prototype's (docs/work/kobolds-compendium/prototype/sections/pvp.js; tools/shots/pvp_0.png, pvp_rw.png, pvp_1.png,
--- pvp_2.png), frozen by the owner: the same blocks in the same order with the same words.
+-- the game (its env); this file gathers the database's facts (in slices) and words the pages.
+-- Rewards and seller stock use the same full list and item filters (M1-207).
 --
 --   PD.list() -> { b, ... , others = { { id, name, arena } }, withPart }   the battlegrounds known to be in WoW Forever:
 --        a row of the game's battleground table (the Compendium part's C.battleground) whose name is a shipped zone not
@@ -58,20 +57,17 @@ PD.NONE = "none known"
 PD.SLICE = { quests = 30, items = 1500, kinds = 400, sellers = 120, names = 250, npcs = 1500, creatures = 1500, on = 40 }
 -- here: at most this many creatures standing inside one battleground are kept (Alterac Valley has about 180 in all)
 PD.LIMIT = { goods = 20, quests = 25, rewards = 50, here = 400 }
--- Alliance Forces and Horde Forces: a battleground's factions are their children (the prototype's rule)
-PD.FORCES = { [891] = "A", [892] = "H" }
--- the four marks (the game's item ids; the name is checked against the Items part before one is used)
-PD.MARKS = { ["Warsong Gulch"] = 20558, ["Arathi Basin"] = 20559, ["Alterac Valley"] = 20560,
-  ["Darkspear Islands"] = 274895 }
+local ref = KoboldDB and type(KoboldDB.reference) == "function" and KoboldDB.reference() or {}
+PD.FORCES = ref.forces or {}
+PD.MARKS = ref.marks or {}
 PD.SHORT = { ["Warsong Gulch"] = "WSG", ["Arathi Basin"] = "AB", ["Alterac Valley"] = "AV", ["Darkspear Islands"] = "DSI" }
-PD.CONTINENT = { [0] = "Eastern Kingdoms", [1] = "Kalimdor", [1414] = "Kalimdor", [1415] = "Eastern Kingdoms" }
-PD.STANDING = { [0] = "Hated", [1] = "Hostile", [2] = "Unfriendly", [3] = "Neutral", [4] = "Friendly", [5] = "Honored",
-  [6] = "Revered", [7] = "Exalted" }
--- a reputation value -> its standing: { from, to, standing }
-PD.REP_STEPS = { { -42000, -6000, 0 }, { -6000, -3000, 1 }, { -3000, 0, 2 }, { 0, 3000, 3 }, { 3000, 9000, 4 },
-  { 9000, 21000, 5 }, { 21000, 42000, 6 }, { 42000, 43000, 7 } }
--- the PvP rank titles in the game's title table: mask ids 8 to 35 (Private .. High Warlord, Knight-Captain)
-PD.TITLE_MASK = { 8, 35 }
+PD.CONTINENT = {}
+for _, c in ipairs(ref.continents or {}) do PD.CONTINENT[c.map], PD.CONTINENT[c.instance] = c.name, c.name end
+PD.STANDING = ref.standing or {}
+PD.REP_STEPS = {}
+local edges = ref.boundaries or {}
+for i = 1, #edges - 1 do PD.REP_STEPS[i] = { edges[i], edges[i + 1], i - 1 } end
+PD.TITLE_MASK = ref.titles or {}
 PD.SIDE_WORD = { H = "Horde", A = "Alliance", AH = "both" }
 
 ---------------------------------------------------------------------------------------------------------------
@@ -134,9 +130,10 @@ end
 local kept = {}
 local function fresh()
   local WD = NS.WikiData
-  if WD.stale(kept) then
+  local items = part("Items")
+  if WD.stale(kept) or kept.items ~= items then
     if kept.of ~= nil then PD.reset() end
-    kept = { of = WD.dataOf() }
+    kept = { of = WD.dataOf(), items = items }
   end
 end
 PD.fresh = fresh
@@ -276,8 +273,9 @@ end
 function PD.gather(b)
   if not b then return nil end
   local st = gathered[b.id]
-  if st then return st end
-  st = { b = b, pos = 1, quests = {}, facN = {}, gives = {}, ends = {}, ready = false }
+  local key = NS.Model.questVisibilityKey(env())
+  if st and st.visibility == key then return st end
+  st = { b = b, visibility = key, pos = 1, quests = {}, facN = {}, gives = {}, ends = {}, ready = false }
   gathered[b.id] = st
   return st
 end
@@ -381,14 +379,40 @@ function PD.gatherStep(st)
       if isTable(q) then
         local starts = isTable(q.starts) and q.starts.npc or nil
         local ends = isTable(q.ends) and q.ends.npc or nil
-        st.quests[#st.quests + 1] = { quest = id, name = taggedName(id, q.name) or ("quest " .. id), level = q.level,
-          minLevel = q.minLevel, side = q.side, giver = isTable(starts) and starts[1] or nil, new = q.new and true or nil }
-        addNpc(st.gives, starts)
-        addNpc(st.ends, ends)
+        local giver = isTable(starts) and starts[1]
+        if giver and hidden("creature", giver) then giver = nil end
+        local npc, other
+        if giver then npc, other = npcOf(giver) end
+        local gate = isTable(q.minRep) and q.minRep or nil
+        local requirement
+        if gate and gate[1] and not hidden("faction", gate[1]) then
+          local K = KDB()
+          local name = K and try(K.faction, gate[1])
+          local threshold = PD.repText(gate[2])
+          requirement = (name or "Unknown faction") .. " " .. (threshold and threshold:gsub(", 0 of .*$", "") or "Unknown")
+        end
+        local rewards = {}
+        local K = KDB()
         for _, r in ipairs(isTable(q.repReward) and q.repReward or EMPTY) do
           local fid = isTable(r) and tonumber(r[1])
-          if fid then st.facN[fid] = (st.facN[fid] or 0) + 1 end
+          if fid then
+            st.facN[fid] = (st.facN[fid] or 0) + 1
+            local name = K and not hidden("faction", fid) and try(K.faction, fid)
+            local amount = tonumber(r[2])
+            if name and amount then rewards[#rewards + 1] = string.format("%+d %s", amount, name) end
+          end
         end
+        for _, r in ipairs(q.reward and q.reward.items or EMPTY) do
+          local item = K and isTable(r) and r[1] and not hidden("item", r[1]) and try(K.item, r[1])
+          if item and item.name then rewards[#rewards + 1] = item.name end
+        end
+        st.quests[#st.quests + 1] = { quest = id, name = taggedName(id, q.name) or ("quest " .. id), level = q.level,
+          minLevel = q.minLevel, maxLevel = q.maxLevel, side = q.side, giver = giver,
+          giverName = (npc or other or EMPTY).name, objective = try(NS.WikiQuest.firstObjective, q, env()),
+          goal = q.text, repeatable = NS.Labels.isRepeatable(q), requirement = requirement,
+          xp = NS.Xp.full(q), money = q.reward and q.reward.money, rewards = concat(rewards, DOT) }
+        addNpc(st.gives, starts)
+        addNpc(st.ends, ends)
       end
     end
   end
@@ -657,18 +681,48 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 local goodsKept
+
+-- The item table's buy amount alone is not evidence of a sale. A quest
+-- tabard, for example, can have a buy amount and no known seller.
+local function rewardFields(r, faction)
+  local I, C, WI = part("Items"), part("Compendium"), NS.WikiItem
+  local it = I and try(I.item, r.item) or EMPTY
+  local numbers = C and try(C.itemNumbers, r.item) or EMPTY
+  r.name, r.quality = r.name or it.name, r.quality or it.quality
+  r.reqLevel, r.itemLevel = r.reqLevel or it.required_level, it.item_level
+  r.factionName, r.side = faction and faction.name or r.factionName, faction and faction.side
+  r.rank = r.faction and PD.STANDING[r.standing] or nil
+  r.slotName = WI.SLOT[it.slot]
+  local sub = WI.SUBCLASS[it.class]
+  r.itemType = sub and sub[it.subclass] or WI.CLASS[it.class]
+  if it.slot == 19 then r.category = "Tabards"
+  elseif it.slot == 12 then r.category = "Trinkets"
+  elseif it.class == 2 then r.category = "Weapons"
+  elseif it.class == 4 then r.category = "Armor"
+  elseif it.class then r.category = "Supplies" end
+  if (tonumber(numbers.armor) or 0) > 0 then r.armor = numbers.armor end
+  if (tonumber(numbers.dps) or 0) > 0 then r.dps = numbers.dps end
+  local price = tonumber(r.price or it.buy)
+  r.price = r.sold and price and price > 0 and price or nil
+  r.buyCount = r.price and (r.buyCount or it.buy_count) or nil
+  r.search = NS.Names.fold(concat({ r.name or "", r.item, r.factionName or "", PD.SIDE_WORD[r.side] or "",
+    r.rank or "", r.category or "", r.slotName or "", r.itemType or "" }, " "))
+  return r
+end
+
 -- facs: { [factionId] = { faction row } } of every battleground
 function PD.goods(facs)
   fresh()
-  if goodsKept then return goodsKept end
-  goodsKept = { ready = false, pos = 1, found = {}, facs = facs or {}, rows = {} }
+  local items, crafts = part("Items"), part("Crafts")
+  if goodsKept and goodsKept.items == items and goodsKept.crafts == crafts then return goodsKept end
+  goodsKept = { ready = false, pos = 1, found = {}, facs = facs or {}, rows = {}, items = items, crafts = crafts }
   return goodsKept
 end
 function PD.goodsStep(st)
   if not st or st.ready then return false end
   local K = KDB()
   local raw = K and isTable(K.raw) and isTable(K.raw.items) and K.raw.items.item or nil
-  if not (isTable(raw) and isFn(K.decode)) then st.ready, st.missing = true, true return false end
+  if not (st.items and isTable(raw) and isFn(K.decode)) then st.ready, st.missing = true, true return false end
   if not st.keys then
     local keys, pats = {}, {}
     for id in pairs(raw) do keys[#keys + 1] = id end
@@ -707,11 +761,13 @@ function PD.goodsStep(st)
     local r = st.found[i]
     local s = isFn(K.sellers) and try(K.sellers, r.item) or nil
     r.sold = isTable(s) and #s > 0 or false
+    rewardFields(r, st.facs[r.faction])
   end
   st.pos = stop + 1
   if st.pos <= #st.found then return true end
   local rows = st.found
   sort(rows, function(a, b)
+    if a.side ~= b.side then return (a.side or "") < (b.side or "") end
     if a.faction ~= b.faction then
       local fa, fb = st.facs[a.faction], st.facs[b.faction]
       return (fa and fa.name or "") < (fb and fb.name or "")
@@ -733,7 +789,7 @@ function PD.titles()
   for _, id in ipairs(try(C.titleIds) or EMPTY) do
     local t = try(C.title, id)
     local m = isTable(t) and tonumber(t.mask_id)
-    if m and m >= PD.TITLE_MASK[1] and m <= PD.TITLE_MASK[2] and not hidden("title", id) and type(t.name) == "string" then
+    if m and PD.TITLE_MASK[1] and m >= PD.TITLE_MASK[1] and m <= PD.TITLE_MASK[2] and not hidden("title", id) and type(t.name) == "string" then
       out[#out + 1] = { id = id, mask = m, name = (t.name:gsub("%%s", ""):gsub("^%s+", ""):gsub("%s+$", "")) }
     end
   end
@@ -850,20 +906,34 @@ function PD.withLimit(id, name)
   local l = id and isTable(WDx) and isFn(WDx.itemLimit) and WDx.itemLimit(id) or nil
   return l and (name .. "  " .. l.text) or name
 end
+local function priceText(r)
+  if not r.price then return "" end
+  local count = tonumber(r.buyCount)
+  return W().money(r.price) .. (count and count > 1 and (" for " .. count) or "")
+end
 PD.REWARD_COLUMNS = {
-  { key = "name", title = "Reward", kind = "link", min = 170, flex = 1, quality = true, withIcon = itemIcon,
-    value = function(r) return r.name or ("item " .. r.item) end,
-    text = function(r) return PD.withLimit(r.item, r.name or ("item " .. r.item)) end },
-  { key = "standing", title = "Needs", min = 70, flex = 0.4, value = function(r) return r.standing end,
-    text = function(r) return PD.STANDING[r.standing] or nd() end },
-  { key = "level", title = "Level", kind = "number", width = 50, align = "RIGHT", value = function(r) return r.reqLevel end,
-    text = function(r) return (tonumber(r.reqLevel) or 0) > 0 and tostring(r.reqLevel) or nd() end },
-  { key = "got", title = "Got from", min = 80, flex = 0.4, value = function(r) return r.sold and "a vendor" or nil end,
-    text = function(r) return r.sold and "a vendor" or nd() end },
+  { key = "name", title = "Reward", kind = "link", min = 164, flex = 1, quality = true,
+    text = function(r) return PD.withLimit(r.item, r.name or ("Item " .. r.item)) end },
+  { key = "reqLevel", title = "Lv", kind = "number", width = 34,
+    value = function(r) return r.reqLevel and r.reqLevel > 0 and r.reqLevel or nil end },
+  { key = "itemLevel", title = "iLvl", kind = "number", width = 39, drop = 1 },
+  { key = "slotName", title = "Slot", width = 75, drop = 2,
+    text = function(r) return r.slotName == "Held in off hand" and "Held off hand" or r.slotName end },
+  { key = "itemType", title = "Type", width = 84, drop = 3 },
+  { key = "armor", title = "Armor", width = 53, kind = "number", drop = 4 },
+  { key = "dps", title = "DPS", width = 41, kind = "number", drop = 5,
+    format = function(n) return string.format("%.1f", n) end },
+  { key = "side", title = "Side", width = 59, text = function(r) return PD.SIDE_WORD[r.side] end },
+  { key = "factionName", title = "Faction", kind = "link", min = 151, flex = 0.55 },
+  { key = "standing", title = "Standing", width = 75, text = function(r) return r.rank end },
+  { key = "price", title = "Base price", width = 105, kind = "money", text = priceText },
 }
+PD.GOODS_COLUMNS = {}
+for _, c in ipairs(PD.REWARD_COLUMNS) do
+  if c.key ~= "side" then PD.GOODS_COLUMNS[#PD.GOODS_COLUMNS + 1] = c end
+end
 local function sideOfPerson(r)
-  if not r.known then return nil end
-  return PD.SIDE_WORD[r.side] or "hostile"
+  return PD.SIDE_WORD[r.side] or "Unknown"
 end
 -- the prototype's words: sells, trains, gives / ends N quests, else "quests"
 local function doesOf(r)
@@ -885,43 +955,157 @@ PD.PEOPLE_COLUMNS = {
   { key = "zones", title = "Stands in", min = 100, flex = 0.7, drop = 1, value = function(r) return r.zones end,
     text = function(r) return textOr(r.zones) end },
 }
-local function itemReq(id)
-  local K = KDB()
-  local it = K and try(K.item, id) or nil
-  return isTable(it) and tonumber(it.required_level) or nil
+local CATEGORIES = { "Armor", "Weapons", "Trinkets", "Supplies", "Tabards" }
+local function choice(key, width, options)
+  return { key = key, kind = "choice", width = width, options = options }
 end
-local function needOf(r)
-  if r.faction and r.standing then return PD.STANDING[r.standing] or ("standing " .. tostring(r.standing)) end
-  return "anyone"
-end
-PD.GOODS_COLUMNS = {
-  { key = "name", title = "Item", kind = "link", min = 160, flex = 1, quality = true, withIcon = itemIcon,
-    value = function(r) return r.name or ("item " .. tostring(r.item)) end,
-    text = function(r) return PD.withLimit(r.item, r.name or ("item " .. tostring(r.item))) end },
-  { key = "need", title = "Needs", min = 64, flex = 0.4, value = needOf },
-  { key = "level", title = "Level", kind = "number", width = 50, align = "RIGHT", value = function(r) return itemReq(r.item) end,
-    text = function(r) local l = itemReq(r.item) return (l and l > 0) and tostring(l) or "" end },
-  { key = "price", title = "Price", kind = "money", width = 70, align = "RIGHT", value = function(r) return r.price end,
-    text = function(r) return tonumber(r.price) and W().money(r.price) or nd() end },
-  { key = "mark", title = "", kind = "source", width = 18, sortable = false },
-}
-local function questSide(r) return PD.SIDE_WORD[r.side] or "both" end
-local function giverName(r)
-  if not r.giver then return nil end
-  local q, c = npcOf(r.giver)
-  return (q and q.name) or (c and c.name) or nil
-end
-PD.QUEST_COLUMNS = {
-  { key = "name", title = "Quest", kind = "link", min = 170, flex = 1,
-    value = function(r) return r.name end,
-    text = function(r) return r.name .. (r.new and (" " .. W().faint("new in Forever")) or "") end },
-  { key = "level", title = "Level", kind = "number", width = 64, align = "RIGHT", value = function(r) return r.level end,
-    text = function(r) return W().levels(r.minLevel, r.level) or nd() end },
-  { key = "side", title = "Side", width = 64, value = questSide },
-  { key = "giver", title = "Given by", min = 110, flex = 0.7, drop = 1, value = giverName,
-    text = function(r) return giverName(r) or nd() end },
-}
 
+local function rewardLink(r, key)
+  if key == "factionName" and r.faction then return { kind = "faction", id = r.faction } end
+  return { kind = "item", id = r.item }
+end
+
+local function rewardTip(r)
+  local lines = {}
+  local function line(label, value)
+    if value then lines[#lines + 1] = label .. "  " .. value end
+  end
+  line("Faction", r.factionName)
+  line("Standing", r.rank or (r.faction and "Unknown"))
+  line("Required level", not r.reqLevel and "Unknown" or (r.reqLevel > 0 and r.reqLevel))
+  line("Item level", r.itemLevel)
+  line("Slot", r.slotName)
+  line("Type", r.itemType)
+  line("Armor", r.armor)
+  line("DPS", r.dps and string.format("%.1f", r.dps))
+  if r.price then line("Base price", priceText(r))
+  elseif r.sold then line("Base price", "Unknown")
+  else line("Seller", "Unknown") end
+  return lines
+end
+
+local function optionList(rows, key, label)
+  local seen, names = {}, {}
+  for _, r in ipairs(rows) do
+    local value = r[key]
+    if value and not seen[value] then names[#names + 1], seen[value] = value, true end
+  end
+  sort(names)
+  local out = { { key = "", label = label } }
+  for _, name in ipairs(names) do out[#out + 1] = { key = name, label = name } end
+  return out
+end
+
+-- One uninterrupted list, grouped by side and faction in its default
+-- order. The counts above the table refer to the selected side. Each
+-- seller gets the same filters over just their stock, never every unlock.
+function PD.rewardList(rows, picks, seller, loading, missing)
+  local v = {}
+  for key, value in pairs(isTable(picks.goods) and picks.goods or EMPTY) do v[key] = value end
+  if not seller then v.side = v.side or picks.rside or "all" end
+  local pool, counts, armor, dps = {}, {}, false, false
+  for _, r in ipairs(rows) do
+    if seller or v.side == "all" or v.side == r.side then
+      pool[#pool + 1] = r
+      if r.category then counts[r.category] = (counts[r.category] or 0) + 1 end
+      armor, dps = armor or r.armor, dps or r.dps
+    end
+  end
+  local tabs = { { key = "", label = "All " .. #pool } }
+  for _, name in ipairs(CATEGORIES) do
+    if counts[name] then tabs[#tabs + 1] = { key = name, label = name .. " " .. counts[name] } end
+  end
+  if not counts[v.category] and not loading then v.category = nil end
+  local controls = {}
+  local function add(c) controls[#controls + 1] = c end
+  if #tabs > 1 then add({ kind = "tabs", key = "category", options = tabs }) end
+  add({ key = "q", kind = "edit", hint = "Item, ID or faction", width = 127 })
+  if not seller then
+    add(choice("side", 81, { { key = "all", label = "Both sides" }, { key = "H", label = "Horde" },
+      { key = "A", label = "Alliance" } }))
+  end
+  local function field(key, label, width)
+    local options = optionList(pool, key, label)
+    if v[key] and v[key] ~= "" then
+      local seen = false
+      for _, option in ipairs(options) do if option.key == v[key] then seen = true break end end
+      if not seen then options[#options + 1] = { key = v[key], label = v[key] } end
+    end
+    if #options > 1 then add(choice(key, width, options)) end
+  end
+  if not seller then field("factionName", "All factions", 126) end
+  add({ key = "lo", kind = "edit", hint = "Min Lv", width = 49 })
+  add({ key = "hi", kind = "edit", hint = "Max Lv", width = 49 })
+  field("rank", "All standings", 97)
+  field("slotName", "All slots", 77)
+  field("itemType", "All types", 97)
+  local stats = { { key = "", label = "All stats" } }
+  if armor then stats[#stats + 1] = { key = "Armor", label = "Armor" } end
+  if dps then stats[#stats + 1] = { key = "DPS", label = "DPS" } end
+  if #stats > 1 then
+    add(choice("stat", 74, stats))
+    if not loading and ((v.stat == "Armor" and not armor) or (v.stat == "DPS" and not dps)) then v.stat = nil end
+  elseif not loading then v.stat = nil end
+  add({ kind = "button", key = "reset", label = "Reset" })
+
+  local function change(key, value)
+    local nextValues = {}
+    if key ~= "reset" then
+      for k, x in pairs(v) do nextValues[k] = x end
+      if key == "side" then nextValues.factionName = nil end
+      if key == "category" then nextValues.slotName, nextValues.itemType, nextValues.stat = nil, nil, nil end
+      nextValues[key] = value
+    end
+    W().pick("goods", nextValues)
+  end
+
+  local issue
+  local function level(n)
+    if n == nil or n == "" then return end
+    if not tostring(n):match("^%d+$") then issue = "Enter whole levels." return end
+    return tonumber(n)
+  end
+  local lo, hi = level(v.lo), level(v.hi)
+  if lo and hi and lo > hi then issue = "Minimum exceeds maximum." end
+  local q = NS.Names.fold(v.q or "") or ""
+  local function accepts(key, value) return not v[key] or v[key] == "" or v[key] == value end
+  local filtered, total = {}, 0
+  for _, r in ipairs(pool) do
+    if accepts("category", r.category) then
+      total = total + 1
+      if not issue and (q == "" or find(r.search, q, 1, true))
+          and accepts("factionName", r.factionName) and accepts("rank", r.rank)
+          and accepts("slotName", r.slotName) and accepts("itemType", r.itemType)
+          and (not lo or r.reqLevel and r.reqLevel >= lo) and (not hi or r.reqLevel and r.reqLevel <= hi)
+          and (not v.stat or v.stat == "" or (v.stat == "Armor" and r.armor) or (v.stat == "DPS" and r.dps)) then
+        filtered[#filtered + 1] = r
+      end
+    end
+  end
+  local noun = seller and "goods" or "rewards"
+  return { kind = "list", key = "pvpGoods", rows = filtered, loading = loading, total = #pool,
+    columns = seller and PD.GOODS_COLUMNS or PD.REWARD_COLUMNS,
+    empty = missing and "Reward data unavailable." or issue or (#pool == 0 and ("No known " .. noun .. ".")
+      or ("No matching " .. noun .. ".")),
+    link = rewardLink, itemOf = function(r) return r.item end, tip = rewardTip,
+    toolbar = { values = v, controls = controls, change = change,
+      status = loading and "Loading..." or (#filtered .. " / " .. total) } }
+end
+local function questSide(r) return PD.SIDE_WORD[r.side] or "both" end
+-- (M1-236) the small face is wider: the name's least width 174 (170) with Level 46 wide (50), and Given by's least
+-- width 117 (115) with Requires 78 wide (80). "Darkspear's Standard Care Package" and "Frostwolf Stable Master" were
+-- newly cut by a pixel or three; each pair leaves every other column where it was.
+PD.QUEST_COLUMNS = {
+  { key = "name", title = "Quest", kind = "link", min = 174, flex = 1 },
+  { key = "level", title = "Level", kind = "number", width = 46 },
+  { key = "minLevel", title = "Requires", width = 78, text = function(r)
+      return r.minLevel and W().levels(r.minLevel, r.maxLevel) or "Unknown" end },
+  { key = "side", title = "Side", width = 64, value = questSide },
+  { key = "giverName", title = "Given by", kind = "link", min = 117, flex = 0.65 },
+  { key = "objective", title = "Objective", min = 130, flex = 0.8 },
+  { key = "xp", title = "Base XP", kind = "number", width = 65, drop = 1 },
+  { key = "money", title = "Money", kind = "money", width = 98, drop = 2 },
+}
 ---------------------------------------------------------------------------------------------------------------
 -- The hub: the band, the battlegrounds, the rewards
 ---------------------------------------------------------------------------------------------------------------
@@ -993,7 +1177,7 @@ function PD.bgsSections(L, ctx)
   end
   local others = othersLine(L)
   if others then
-    S[#S + 1] = { kind = "facts", facts = { { { "In the game's table, not known to be open", others } } } }
+    S[#S + 1] = { kind = "facts", facts = { { { "Not known to be open", others } } } }
   end
   local marks = {}
   for _, b in ipairs(L) do
@@ -1012,76 +1196,31 @@ function PD.bgsSections(L, ctx)
     loading = (bm and not bm.ready) or nil,
     expandText = function(t) return "show all " .. num(t) end }
   if bm and bm.ready and not bm.missing and #bm.rows == 0 then bms.empty = PD.NONE end
-  bms.note = "Levels and players a side are the game's battleground table. Battlemasters: the database marks who"
-    .. " offers a battleground, not which one. How to win and scoring: " .. nd() .. ". Marks held are yours."
+  bms.note = "Individual battlemasters' battlegrounds are unknown. How to win and scoring: " .. nd() .. ". Marks held are yours."
   S[#S + 1] = bms
   return S
 end
 
 function PD.rewardsSections(L, ctx)
-  local me = ctx.me or PD.me()
-  local picks = ctx.picks or EMPTY
-  local side = (picks.rside == "A" or picks.rside == "H") and picks.rside or (me.side or "H")
-  local S = {}
-  -- the factions of this side, in the battlegrounds' order
-  local F, seen = {}, {}
-  local ready = true
-  for _, b in ipairs(L) do
-    local st = ctx.sts and ctx.sts[b.id]
-    if st and st.ready then
-      for _, f in ipairs(st.factions) do
-        if f.side == side and not seen[f.id] then seen[f.id] = true F[#F + 1] = { f = f, b = b } end
-      end
-    else ready = false end
-  end
-  local goods = ctx.goods
-  local gready = ready and goods and goods.ready
-  local byF, count = {}, {}
-  for _, r in ipairs(gready and goods.rows or EMPTY) do
-    if seen[r.faction] then
-      byF[r.faction] = byF[r.faction] or {}
-      local t = byF[r.faction]
-      t[#t + 1] = r
-    end
-  end
+  local picks, goods = ctx.picks or EMPTY, ctx.goods
+  local ready = goods and goods.ready
+  local rewards = PD.rewardList(ready and goods.rows or EMPTY, picks, false, not ready, ready and goods.missing)
+  local S = { rewards }
   local gaps = { { { "Rank rewards", nil } }, { { "Mark costs", nil } } }
-  if gready then
-    for _, x in ipairs(F) do
-      if not byF[x.f.id] then gaps[#gaps + 1] = { { x.f.name, nil } } end
-    end
-  end
-  S[#S + 1] = { kind = "facts", facts = gaps,
-    picker = { name = "rside", label = "Side", options = { { key = "H", label = "Horde" }, { key = "A", label = "Alliance" } },
-      selected = side } }
-  if not gready then
-    S[#S + 1] = { title = "Rewards", kind = "list", columns = PD.REWARD_COLUMNS, rows = EMPTY, loading = true }
-  else
-    local all = picks.rewards == "all"
-    local G, shown, total = {}, 0, 0
-    for _, x in ipairs(F) do total = total + #(byF[x.f.id] or EMPTY) end
-    for _, x in ipairs(F) do
-      local rows = byF[x.f.id]
-      if rows then
-        local cut = rows
-        if not all then
-          local room = max(0, PD.LIMIT.rewards - shown)
-          if room < #rows then cut = {} for i = 1, room do cut[i] = rows[i] end end
-        end
-        shown = shown + #cut
-        if #cut > 0 then
-          G[#G + 1] = { title = x.f.name, sub = x.b.name .. " reputation" .. (#cut < #rows and (DOT .. #cut .. " of " .. num(#rows)) or ""),
-            rows = cut }
+  if ready and not goods.missing and L.withPart then
+    local seen, side = {}, rewards.toolbar.values.side
+    for _, r in ipairs(goods.rows) do seen[r.faction] = true end
+    for _, b in ipairs(L) do
+      local st = ctx.sts and ctx.sts[b.id]
+      for _, f in ipairs(st and st.factions or EMPTY) do
+        if (side == "all" or side == f.side) and not seen[f.id] then
+          gaps[#gaps + 1] = { { f.name, nil } }
+          seen[f.id] = true
         end
       end
     end
-    local more
-    if not all and total > shown then more = { text = "show all " .. num(total) .. " rewards", name = "rewards", key = "all" }
-    elseif all and total > PD.LIMIT.rewards then more = { text = "show fewer", name = "rewards", key = "few" } end
-    S[#S + 1] = { title = "Rewards", kind = "list", columns = PD.REWARD_COLUMNS, groups = G, more = more,
-      link = function(r) return { kind = "item", id = r.item } end, itemOf = function(r) return r.item end,
-      empty = (#G == 0) and PD.NONE or nil,
-      note = "Goods are the items each faction's standing opens, from the database. Prices: open a vendor on a battleground page." }
   end
+  S[#S + 1] = { kind = "facts", facts = gaps }
   local T = PD.titles()
   local names
   if T then
@@ -1090,25 +1229,40 @@ function PD.rewardsSections(L, ctx)
     names = concat(n, ", ")
   end
   S[#S + 1] = { title = "Rank titles", kind = "text", text = names,
-    note = "The game's " .. (T and #T or 28) .. " PvP rank titles, as its title table holds them: names only. No rank number or"
-      .. " side is held, so they stand in the table's own order, not split by side." }
+    note = T and (#T .. " PvP titles. Rank numbers and sides are unavailable.") or nil }
   return S
 end
 
 function PD.hub(L, ctx)
   ctx = ctx or {}
   local me = ctx.me or PD.me()
+  local rewards = ctx.tab == "rewards" and PD.rewardsSections(L, ctx) or nil
+  local box, count
+  if rewards then
+    local section = rewards[1]
+    count = not section.loading and section.total or nil
+    local rows = {}
+    for _, b in ipairs(L) do
+      local st = ctx.sts and ctx.sts[b.id]
+      local mine = st and st.ready and myFaction(st.factions, me.side)
+      local side = section.toolbar.values.side
+      local rep = mine and (side == "all" or side == me.side) and repOf(me, mine.id)
+      rows[#rows + 1] = { label = PD.levels(b) or "Levels", value = b.name, link = bgLink(b) }
+      if rep then rows[#rows + 1] = { label = mine.name, value = rep } end
+    end
+    box = { title = "PvP rewards", groups = { { title = "Battlegrounds", rows = rows } } }
+    rewards[#rewards + 1] = { title = "Your character", kind = "facts", facts = PD.band(me, L) }
+  end
   return {
     title = "PvP", tag = PD.SIDE_WORD[me.side],
     sub = "Your rank and honor, the battlegrounds and their factions' goods",
-    facts = PD.band(me, L),
+    bare = rewards ~= nil, infobox = box, facts = not rewards and PD.band(me, L) or nil,
     tabsAt = "body",
     tabs = {
       { key = "bgs", label = "Battlegrounds", count = #L, sections = function() return PD.bgsSections(L, ctx) end },
-      { key = "rewards", label = "Rewards", sections = function() return PD.rewardsSections(L, ctx) end },
+      { key = "rewards", label = "Rewards", count = count, sections = rewards or function() return PD.rewardsSections(L, ctx) end },
     },
-    notes = { "Your rank, kills, honor and marks are read from the game when the page opens; a value the game did not"
-      .. " give says so." },
+    notes = { "Rank, kills, honor and marks refresh when you open this page." },
   }
 end
 
@@ -1137,111 +1291,200 @@ function PD.continent(b, ctx)
   return b.continent or (ctx and ctx.continent) or nil
 end
 
+-- Resolve the visit's side once for both the seller read and all three tables.
+-- A saved seller from another side cannot supply the current table.
+function PD.selection(st, hst, me, picks)
+  local side = picks.side == "H" and "H" or picks.side == "A" and "A" or "all"
+  local ready = st and st.ready and (not hst or hst.ready)
+  local people = {}
+  if ready then
+    for _, p in ipairs(PD.people(st, hst)) do
+      -- An unrestricted quest may have no side. A contact is known to
+      -- serve both sides only when the creature record explicitly says AH.
+      if side == "all" or p.side == side or p.side == "AH" then people[#people + 1] = p end
+    end
+  end
+  local vendors = PD.vendors(st, me.side, hst, people)
+  local seller = vendors[1]
+  for _, v in ipairs(vendors) do if tostring(v.npc) == tostring(picks.seller) then seller = v end end
+  return { side = side, ready = ready, people = people, vendors = vendors, seller = seller }
+end
+
+local function sideControl()
+  return choice("side", 86, { { key = "all", label = "Both sides" }, { key = "H", label = "Horde" },
+    { key = "A", label = "Alliance" } })
+end
+
+local function questTip(r)
+  local lines = { r.goal or r.objective or "Objective unknown" }
+  if r.giverName then lines[#lines + 1] = "Given by  " .. r.giverName end
+  if r.requirement then lines[#lines + 1] = "Requires  " .. r.requirement end
+  if r.repeatable then lines[#lines + 1] = "Repeatable" end
+  if r.rewards and r.rewards ~= "" then lines[#lines + 1] = r.rewards end
+  return lines
+end
+
+local function directory(quests, rows, side, picks, loading)
+  local key = quests and "quests" or "people"
+  local values = picks[key] or EMPTY
+  local q = NS.Names.fold(values.q or "") or ""
+  local role = values.role
+  local filtered = {}
+  for _, r in ipairs(rows) do
+    local matches
+    if quests then
+      matches = not role or role == "" or (role == "repeatable") == r.repeatable
+    else
+      matches = not role or role == "" or role == "seller" and r.sells
+        or role == "giver" and r.gives > 0 or role == "ends" and r.ends > 0
+    end
+    if matches and q ~= "" then
+      local text = quests and { r.name, r.quest, r.giverName or "", r.goal or "", r.objective or "", r.requirement or "" }
+        or { r.name or "", r.npc, r.title or "", r.zones or "", doesOf(r) or "" }
+      matches = find(NS.Names.fold(concat(text, " ")), q, 1, true)
+    end
+    if matches then filtered[#filtered + 1] = r end
+  end
+  local options = quests and { { key = "", label = "All quests" }, { key = "repeatable", label = "Repeatable" },
+    { key = "once", label = "Once" } }
+    or { { key = "", label = "All roles" }, { key = "seller", label = "Vendors" },
+      { key = "giver", label = "Quest givers" }, { key = "ends", label = "Turn-ins" } }
+  return { kind = "list", key = key, title = quests and "Quests" or "People", rows = filtered,
+    loading = loading, columns = quests and PD.QUEST_COLUMNS or PD.PEOPLE_COLUMNS,
+    empty = (#rows == 0 and "No known " or "No matching ") .. key .. ".",
+    rowKey = function(r) return r.quest or r.npc end,
+    tip = quests and questTip or nil,
+    link = function(r, column)
+      if column == "giverName" and r.giver then return { kind = "creature", id = r.giver } end
+      return r.npc and { kind = "creature", id = r.npc } or { kind = "quest", id = r.quest }
+    end,
+    toolbar = { values = { q = values.q, role = role, side = side },
+      controls = { { kind = "edit", key = "q", width = 215, hint = quests and "Quest, giver or objective" or "Name, role or zone" },
+        sideControl(), choice("role", 110, options), { kind = "button", key = "reset", label = "Reset" } },
+      change = function(k, v)
+        if k == "side" then W().pick("side", v) return end
+        local nextValues = { q = values.q, role = role }
+        nextValues[k] = v
+        W().pick(key, k == "reset" and {} or nextValues)
+      end,
+      status = loading and "Loading..." or (#filtered .. " / " .. #rows) } }
+end
+
+local function sellerList(sel, picks, sells)
+  local loading = not sel.ready or sells and sells.loading
+  local missing = not part("Compendium") or sel.seller and (not part("Items") or not sells or sells.missing)
+  local rows = not missing and not loading and sel.seller and sells.rows or EMPTY
+  local stock = PD.rewardList(rows, picks, true, loading, missing)
+  stock.title = "Goods"
+  local bar = stock.toolbar
+  local i = bar.controls[1].kind == "tabs" and 3 or 2
+  table.insert(bar.controls, i, sideControl())
+  bar.values.side = sel.side
+  if sel.seller then
+    local opts = {}
+    for j, v in ipairs(sel.vendors) do opts[j] = { key = tostring(v.npc), label = v.name or ("Creature " .. v.npc) } end
+    bar.values.seller = tostring(sel.seller.npc)
+    if #opts > 1 then table.insert(bar.controls, i + 1, choice("seller", 175, opts)) end
+  elseif sel.ready and not missing then stock.empty = "No known seller for this side." end
+  local change = bar.change
+  bar.change = function(k, v)
+    if k == "side" or k == "seller" then W().pick(k, v) else change(k, v) end
+  end
+  return stock
+end
+
+-- Use a single recorded seller location only. A map parent or a vendor
+-- position is never evidence of a battleground entrance.
+local function sellerMap(v)
+  local npc = npcOf(v.npc)
+  local spawns = npc and npc.spawns
+  if not isTable(spawns) then return end
+  local map, points = next(spawns)
+  if not tonumber(map) or next(spawns, map) or not isTable(points) or #points ~= 1
+    or not isTable(points[1]) or hidden("place", "m" .. map) then return end
+  local x, y = tonumber(points[1][1]), tonumber(points[1][2])
+  if x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100 then
+    return { map = map, zone = zoneName(map), x = x, y = y, label = v.name }
+  end
+end
+
 function PD.page(b, ctx)
   ctx = ctx or {}
-  local me = ctx.me or PD.me()
-  local picks = ctx.picks or EMPTY
-  local st = ctx.st
+  local me, picks, st = ctx.me or PD.me(), ctx.picks or EMPTY, ctx.st
   local ready = st and st.ready
+  local sel = ctx.selection or PD.selection(st, ctx.here, me, picks)
   local cont = PD.continent(b, ctx)
-  local lv, team = PD.levels(b), PD.team(b)
-  local nq = ready and #st.quests or nil
-  local facs = ready and mineFirst(st.factions, me.side) or nil
+  local lv = PD.levels(b)
+  local qrows = {}
+  for _, q in ipairs(ready and st.quests or EMPTY) do
+    if sideOk(q.side, sel.side) then qrows[#qrows + 1] = q end
+  end
   local sub = { "Battleground" }
   if cont then sub[#sub + 1] = cont end
-  if lv then sub[#sub + 1] = "levels " .. lv end
-  if nq then sub[#sub + 1] = num(nq) .. " quests" end
+  sub[#sub + 1] = "levels " .. (lv or "unknown")
+  if ready then sub[#sub + 1] = num(#qrows) .. " quests" end
+  local quests = directory(true, qrows, sel.side, picks, not ready)
+  quests.note = b.desc
+  local people = directory(false, sel.people, sel.side, picks, not sel.ready)
+  local stock = sellerList(sel, picks, ctx.sells)
+  local function tab(s, count)
+    return { key = s.title:lower(), label = s.title, count = not s.loading and count or nil, sections = { s } }
+  end
   local m = { title = b.name, tag = "Battleground", icon = b.mark and { item = b.mark } or nil, sub = concat(sub, DOT),
-    sections = {} }
-  -- the lead (the prototype's sentence)
-  local lead = b.name .. " is a battleground in " .. (cont or "an unknown land") .. (lv and (", for levels " .. lv) or "")
-    .. (team and (", " .. team) or "") .. "."
-  if ready then
-    local names = {}
-    for i, f in ipairs(facs) do names[i] = f.name end
-    lead = lead .. " The database holds " .. num(nq) .. " quests for it" .. (#names > 0 and (", giving standing with "
-      .. concat(names, " and ")) or "") .. "."
-  end
-  m.lead = lead
-  local S = m.sections
-  if type(b.desc) == "string" and b.desc ~= "" then
-    S[#S + 1] = { kind = "text", text = b.desc, note = "The game's own description, from its battleground table." }
-  end
-  local side = (picks.side == "H" or picks.side == "A") and picks.side or "all"
-  local sidePicker = { name = "side", label = "Side", selected = side,
-    options = { { key = "all", label = "Both sides" }, { key = "H", label = "Horde" }, { key = "A", label = "Alliance" } } }
-  -- People: who gives or ends its quests and who stands inside its map (ctx.here, PD.here); both gathered first
-  local hst = ctx.here
-  local pready = ready and (hst == nil or hst.ready) or false
-  local all = pready and PD.people(st, hst) or EMPTY
-  local people = {}
-  for _, p in ipairs(all) do if sideOk(p.known and p.side or nil, side) then people[#people + 1] = p end end
-  S[#S + 1] = { title = "People", kind = "list", columns = PD.PEOPLE_COLUMNS, rows = people, limit = 15, picker = sidePicker,
-    link = function(r) return { kind = "creature", id = r.npc } end, loading = (not pready) or nil,
-    empty = (pready and #people == 0) and PD.NONE or nil,
-    note = "Who stands here, who gives or ends its quests, and which of them sells." }
-  -- Goods: what the picked seller sells
-  local vend = pready and PD.vendors(st, me.side, hst, all) or EMPTY
-  local ven
-  for _, v in ipairs(vend) do if tostring(v.npc) == tostring(picks.seller) then ven = v end end
-  ven = ven or vend[1]
-  if ven then
-    local opts = {}
-    for i, v in ipairs(vend) do opts[i] = { key = tostring(v.npc), label = v.name or ("creature " .. v.npc) } end
-    local sells = ctx.sells
-    local rows = sells and sells.rows or EMPTY
-    S[#S + 1] = { title = "Goods", kind = "list", columns = PD.GOODS_COLUMNS, rows = rows, limit = PD.LIMIT.goods,
-      picker = #opts > 1 and { name = "seller", label = "Seller", options = opts, selected = tostring(ven.npc) } or nil,
-      link = function(r) return { kind = "item", id = r.item } end, itemOf = function(r) return r.item end,
-      loading = (sells and sells.loading) or nil, empty = (sells and sells.done and #rows == 0) and PD.NONE or nil,
-      expandText = function(t) return "show all " .. num(t) .. " goods" end,
-      note = "Sold by " .. (ven.name or ("creature " .. ven.npc)) .. "." .. (#vend > 1 and " Pick another seller above." or "")
-        .. " ~ the original game's price" .. DOT .. "F a WoW Forever source" .. DOT .. "seen in game by our addons."
-        .. " \"Anyone\": no standing needed in the database." }
-  end
-  -- Quests
-  local qrows = {}
-  for _, q in ipairs(ready and st.quests or EMPTY) do if sideOk(q.side, side) then qrows[#qrows + 1] = q end end
-  S[#S + 1] = { title = "Quests", kind = "list", columns = PD.QUEST_COLUMNS, rows = qrows, limit = PD.LIMIT.quests,
-    link = function(r) return { kind = "quest", id = r.quest } end, loading = (not ready) or nil,
-    empty = (ready and #qrows == 0) and PD.NONE or nil,
-    expandText = function(t) return "show all " .. num(t) .. " quests" end }
-  -- the info box
+    tabs = { tab(quests, #qrows), tab(people, #sel.people), tab(stock, stock.total) } }
   local way, wayMap = PD.wayIn(b)
+  local access = { way and { label = "Entrance", value = way, link = { kind = "place", id = wayMap } }
+    or { "Entrance", "Unverified" } }
   local bm = ctx.bm
-  local bmRow
   if bm and bm.ready and not bm.missing and #bm.rows > 0 then
-    bmRow = { label = "Battlemasters", value = #bm.rows .. " in the cities", link = { kind = "pvp" } }
-  else
-    bmRow = { "Battlemasters", (bm and not bm.ready) and "..." or nil }
+    access[#access + 1] = { label = "Battlemasters", value = #bm.rows .. " in the cities", link = { kind = "pvp" } }
+  end
+  local picture = tonumber(b.map) and { zone = b.name, map = b.map, label = b.name } or nil
+  local ven = sel.seller
+  if ven then
+    access[#access + 1] = { label = "Seller", value = ven.name or ("Creature " .. ven.npc),
+      link = { kind = "creature", id = ven.npc } }
+    local location = sellerMap(ven)
+    if location then
+      access[#access + 1] = { label = "Location", value = (location.zone or ven.zones or "Unknown")
+        .. string.format(" (%.2f, %.2f)", location.x, location.y), link = { kind = "place", id = location.map } }
+      if ctx.tab == "goods" then picture = location end
+    elseif ven.zones then access[#access + 1] = { "Location", ven.zones } end
   end
   local facRows = {}
-  for _, f in ipairs(facs or EMPTY) do
-    facRows[#facRows + 1] = { label = PD.SIDE_WORD[f.side] or "", value = f.name, link = { kind = "faction", id = f.id } }
+  for _, f in ipairs(ready and mineFirst(st.factions, me.side) or EMPTY) do
+    if sideOk(f.side, sel.side) then
+      facRows[#facRows + 1] = { label = PD.SIDE_WORD[f.side] or "", value = f.name, link = { kind = "faction", id = f.id } }
+      if f.side == me.side then facRows[#facRows + 1] = { "Standing", repOf(me, f.id) or "Unknown" } end
+    end
   end
-  if #facRows == 0 then facRows[1] = { "Factions", (not ready) and "..." or nil } end
-  local mine = ready and myFaction(st.factions, me.side) or nil
+  if #facRows == 0 then facRows[1] = { "Faction", ready and "Unknown" or "Loading..." } end
   local K = KDB()
   local markIt = b.mark and K and try(K.item, b.mark) or nil
+  local limits = { { "Players", PD.team(b) or "Unknown" }, { "Group", PD.group(b) or "Unknown" },
+    { "Brackets", PD.brackets(b) or "Unknown" } }
+  local level = tonumber((env() or EMPTY).level)
+  for _, bracket in ipairs(b.brackets or EMPTY) do
+    local lo, hi = tonumber(bracket.min_level), tonumber(bracket.max_level)
+    if level and lo and hi and level >= lo and level <= hi then
+      limits[#limits + 1] = { "Your bracket", W().levels(lo, hi) }
+      break
+    end
+  end
   m.infobox = {
-    picture = tonumber(b.map) and { zone = b.name, map = b.map, label = b.name } or nil,
+    picture = picture,
     groups = {
-      { title = "The record", rows = { { "Kind", "Battleground" }, { "Continent", cont }, { "Levels", lv },
-        { "Brackets", PD.brackets(b) }, { "Players", team }, { "Group", PD.group(b) },
-        { "Zone id", b.map and tostring(b.map) or nil } } },
-      { title = "The game", rows = { { "To win", nil }, { "Scoring", nil }, { "Map places", nil }, { "Mark costs", nil },
-        markIt and { label = "Mark", value = markIt.name, link = { kind = "item", id = b.mark, quality = markIt.quality } }
-          or { "Mark", nil } } },
-      { title = "Getting in", rows = {
-        way and { label = "Entrance", value = way, link = { kind = "place", id = wayMap } } or { "Entrance", nil },
-        bmRow } },
+      { title = "Match details", rows = limits },
+      { title = "Getting in", rows = access },
       { title = "Factions", rows = facRows },
-      { title = "You", rows = { { "Standing", mine and repOf(me, mine.id) or nil }, { "Marks held", marksHeld(me, b) } } },
+      { title = "The game", rows = {
+        markIt and { label = "Mark", value = "Mark of Honor", link = { kind = "item", id = b.mark, quality = markIt.quality } }
+          or { "Mark", "Unknown" }, { "Marks held", marksHeld(me, b) or "Unknown" },
+        { "Mark costs", "Unknown" }, { "Scoring", "Unknown" } } },
     },
   }
   return m
 end
-
 -- the WikiData sells rows of a vendor, merged to one line a good (the better mark wins)
 function PD.sellRows(f)
   if not isTable(f) then return nil end
@@ -1252,7 +1495,16 @@ function PD.sellRows(f)
     if isTable(r) then rows = r end
   end
   local out = {}
-  for _, r in ipairs(rows) do if not hidden("item", r.item) then out[#out + 1] = r end end
+  for _, r in ipairs(rows) do
+    if not hidden("item", r.item) then
+      -- oneSell's rows are shared with the creature page. Keep private
+      -- seller provenance out of the reward table and its tooltip.
+      local visible = r.faction and not hidden("faction", r.faction)
+      out[#out + 1] = rewardFields({ item = r.item, name = r.name, quality = r.quality, sold = true,
+        faction = visible and r.faction, factionName = visible and r.factionName, standing = visible and r.standing,
+        price = r.price, buyCount = r.buyCount }, nil)
+    end
+  end
   -- the prototype's order: its sells list as the database gives it, by item id (export_db.py: "order by npc,item");
   -- a copy is sorted (oneSell's answer is shared)
   sort(out, function(a, b) return (tonumber(a.item) or 0) < (tonumber(b.item) or 0) end)

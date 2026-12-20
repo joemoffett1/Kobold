@@ -10,6 +10,7 @@
 --       note     nil, or the one line under the list saying what the cut left out ("+483 world drops")
 --       missing  nil, or why the items and recipes could not be read ("no data yet": a part not installed, or parts of
 --                another data build); the job is then ready with what it could make (gathering nodes, trainers)
+--       itemsPartial  true if optional item names, extra vendors or shared drops are unavailable (a miss is uncertain)
 --       step()   one bounded slice of work; true while more is to do. A ready or cancelled job answers false
 --       cancel() stops the job; it is forgotten (a new start for its zone makes a new one)
 --   Two zones are kept (HubZoneJob.KEEP): a second start for the same zone answers the kept job, finished or not.
@@ -192,16 +193,16 @@ local function placeOf(npc)
   local n = C and pcallOf(C, "nearest", "creature", npc)
   return isTable(n) and type(n.name) == "string" and n.name or nil
 end
--- a rate in words: one decimal from 1 %, two figures under it, "under 0.01%" below that
+-- The same rounding as the item and creature pages.
 local function pct(v)
+  if NS.Wiki and NS.Wiki.pct then return NS.Wiki.pct(v) end
   if v >= 1 then return (format("%.1f", v):gsub("%.0$", "")) .. "%" end
   if v >= 0.01 then return format("%.2g", v) .. "%" end
   return "under 0.01%"
 end
 HubZoneJob.pct = pct
-local function skillText(level, mark)
+local function skillText(level)
   if not level then return nil end
-  if mark == "~" then return "~ " .. tostring(level) end
   return tostring(level)
 end
 -- the mark of some lines: "~" when every line is the original game's, else the best of C, F, G (nil: none known)
@@ -224,12 +225,11 @@ local function whoWords(words, list, chance)
   local t
   if #list == 1 then
     t = words .. " " .. (list[1].name or ("creature " .. tostring(list[1].npc)))
-    if chance and chance > 0 then t = t .. " (" .. pct(chance) .. ")" end
+    if chance then t = t .. " (" .. pct(chance) .. ")" end
   else
     local noun = words == "sold by" and "vendors" or "creatures"
     t = words .. " " .. tostring(#list) .. " " .. noun .. " here"
   end
-  if bestMark(list) == "~" then t = "~ " .. t end
   return t
 end
 
@@ -329,7 +329,9 @@ local function newJob(map)
     local e = entry(item)
     e.drops[how] = e.drops[how] or {}
     local l = e.drops[how]
-    l[#l + 1] = { npc = r.id, name = r.name, how = how, chance = tonumber(d.chance), mark = markOf(d.label, d.n) }
+    local chance = tonumber(d.chance)
+    if NS.DB and NS.DB.dropRate then chance = NS.DB.dropRate(item, r.id, how, d) end
+    l[#l + 1] = { npc = r.id, name = r.name, how = how, chance = chance, mark = markOf(d.label, d.n) }
   end
   local function addSell(item, r, label, d)
     local key = "sell:" .. r.id .. ":" .. item
@@ -370,6 +372,9 @@ local function newJob(map)
   local function readCreature(r)
     for _, h in ipairs(HubZoneJob.HOWS) do
       local list = pcallOf(C, "dropsBy", h.how, r.id)
+      if h.how ~= "kill" and W and W.gatheredDrops and isTable(list) then
+        list = W.gatheredDrops(r.id, h.how, list)
+      end
       for _, d in ipairs(isTable(list) and list or EMPTY) do
         local item = isTable(d) and tonumber(d.item)
         if item and not hidden("item", item) then addDrop(item, h.how, r, d) end
@@ -481,7 +486,6 @@ local function newJob(map)
         from = tostring(#list) .. (what == "Recipe sold" and " vendors here" or " creatures here")
       end
       local mark = bestMark(list)
-      if mark == "~" then from = "~ " .. from end
       J.profs[#J.profs + 1] = { id = row.id, kind = "recipe", link = { kind = "item", id = row.id }, prof = profName(sl),
         profId = sl, what = what, name = row.name, level = rank, levelText = skillText(rank), spell = spell,
         quality = row.quality, from = from, count = #list, mark = mark }
@@ -504,7 +508,7 @@ local function newJob(map)
             link = { kind = "profession", id = p.id, variant = "nodes@" .. tostring(map) }, prof = profName(p.id),
             profId = p.id, what = p.node == "herb" and "Herb node" or "Ore node",
             name = n.name or ("object " .. tostring(n.object)), level = n.skill, levelMark = mark,
-            levelText = skillText(n.skill, mark), count = n.count,
+            levelText = skillText(n.skill), count = n.count,
             from = n.count and (tostring(n.count) .. " in this zone") or nil }
         end
       end
@@ -527,7 +531,7 @@ local function newJob(map)
       local n = #v.lines
       out[#out + 1] = { id = npc, kind = "creature", vendor = true, link = { kind = "creature", id = npc },
         name = v.r.name, type = (type(v.r.title) == "string" and v.r.title ~= "") and v.r.title or "Vendor",
-        source = (mark == "~" and "~ " or "") .. "sells " .. tostring(n) .. (n == 1 and " thing" or " things"),
+        source = "sells " .. tostring(n) .. (n == 1 and " thing" or " things"),
         goods = n, mark = mark }
     end
     sort(out, function(a, b) if a.name ~= b.name then return a.name < b.name end return a.id < b.id end)
@@ -566,12 +570,16 @@ local function newJob(map)
     local PD = NS.WikiPlaceData
     if not scan or scan.cancelled then
       scan = isTable(PD) and isFn(PD.scan) and PD.scan(map) or nil
-      if not scan then J.phase = "nodes" return end
+      if not scan then J.missing, J.phase = HubZoneJob.NO_DATA, "nodes" return end
     end
     if not scan.ready then scan.step() return end
     J.total = #scan.rows
     for _, r in ipairs(scan.rows) do byNpc[r.id] = r end
     C = part("Compendium")
+    -- Optional sources can leave useful matches, but a miss is inconclusive without item names, recipe
+    -- vendors or the shared drop lists. Keep the ordinary rows and the profession job available.
+    J.itemsPartial = not (rawOf("items", "item") and rawOf("crafts", "recipeItem")
+      and rawOf("crafts", "sellers") and rawOf("world", "dropsShared"))
     local current = C and isFn(C.listsCurrent) and pcallOf(C, "listsCurrent") == true
     if not current then
       -- no lists to read: the trainers alone (the Crafts part's), no items, no recipes
@@ -581,14 +589,14 @@ local function newJob(map)
     pos = 1
     J.phase = "creatures"
   end
-  STEP.creatures = function()
+  STEP.creatures = function(late)
     local rows = scan.rows
     local stop = min(#rows, pos + HubZoneJob.SLICE - 1)
     local t0 = now()
     for i = pos, stop do
       local r = rows[i]
       if C then readCreature(r) else trainerOf(r) end
-      if i < stop and over(t0) then stop = i break end
+      if i < stop and ((late and late()) or over(t0)) then stop = i break end
     end
     pos = stop + 1
     J.done = min(J.total, stop)
@@ -614,7 +622,7 @@ local function newJob(map)
     cursor = k
     if k == nil then J.phase = "rows" rowPos = 1 end
   end
-  STEP.rows = function()
+  STEP.rows = function(late)
     local stop = min(#accOrder, rowPos + HubZoneJob.ROW_SLICE - 1)
     local t0 = now()
     if rowPos == 1 and J.tab == nil then J.tab = tabCall("begin", J) end
@@ -623,7 +631,7 @@ local function newJob(map)
       J.all[#J.all + 1] = row
       recipeRows(row)
       if J.tab then tabCall("add", J.tab, row) end
-      if i < stop and over(t0) then stop = i break end
+      if i < stop and ((late and late()) or over(t0)) then stop = i break end
     end
     rowPos = stop + 1
     if rowPos > #accOrder then J.phase = J.tab and "tab" or "nodes" end
@@ -640,10 +648,11 @@ local function newJob(map)
     finish()
   end
 
-  function J.step()
+  -- Search may already have spent part of its slice before borrowing this job.
+  function J.step(late)
     if J.ready or J.cancelled then return false end
     J.steps = J.steps + 1
-    STEP[J.phase]()
+    STEP[J.phase](isFn(late) and late or nil)
     return not J.ready
   end
   function J.cancel()

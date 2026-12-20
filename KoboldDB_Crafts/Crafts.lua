@@ -12,11 +12,22 @@
 --                          materials = { { item = id, count = n }, ... } in item id order ({} when none) }
 --                        (also KoboldDB.recipe(spell)); nil for a spell that is no craft
 --   C.recipeIds()        every craft's spell id, ascending (a new table each call)
+--   C.shinyRecipeIds()   Shiny's catalogue only, ascending. A listing does not mean learned.
+--   C.shinyRecipe(id)    catalogue entry by spell, or nil for omitted spells
+--   C.shinyLearning(id)  primary method, skill, fee, item, level, skill_line, required_spell and all
+--                        paths. Also green and newForever. Nil for omitted spells. See notes/recipes.md.
+--   C.shinyProductName(item) observed name when the client's item row is absent. No inferred price.
+--   C.shinyPlanRecipe(id, learned) filter before bills and profit. New spells and those with only
+--                        closed teaching paths require learned[id] == true.
+--                        Callers still check requirements, quantities and prices.
 --   C.makes(item)        the spell ids of the crafts that make an item, ascending; {} when none
 --   C.recipeItem(item)   a recipe item (a pattern, plans, a formula): { item, spell, skill_line, skill_rank }
 --   C.spell(id)          a craft's spell: { id, name, cast_ms, cooldown_ms, category_cooldown_ms, gcd_ms, icon }
 --   C.band(id)           a disenchant band { id, class, subclass, quality, min_level, max_level, skill, expansion }
 --   C.bandIds()          every band id, ascending
+--   C.writ(item)         opened writ, wants, count, rank, envelope, customer and reputation (notes/parts.md)
+--   C.crate(item)        empty crate, options = { { item, count }, ... }, favor, silver (copper), faction NPCs
+--   C.writIds(), C.crateIds()  item ids, ascending
 --   C.sellers(item)      who sells an item: a list of { npc, source, label, stock, limited } in NPC id order; {} when
 --                        nobody is known to (also KoboldDB.sellers(item)).
 --                          source  where the line is from (C.SELL_SOURCE below)
@@ -38,6 +49,11 @@
 --   C.teachers(spell)    who teaches a spell: a list of { npc, skill, level, fee, source, label } in NPC id order
 --                        (also KoboldDB.teachers(spell)); {} when nobody is known to
 --   C.trainerIds()       every trainer's NPC id, ascending
+--   C.shinyNpc(npc)      name, title, side, points (map, x, y, zone), profession lines
+--   C.shinySellers(item[, side]), C.shinyTeachers(spell[, side])   exact listings with newer windows
+--   C.shinyTrainers(line[, side])  profession contacts only. Membership is no proof of any lesson.
+--   C.shinyRanks(line)   rank names and spell ids in order. Ask shinyTeachers for per-NPC fees.
+--   C.shinySources(item[, side])  recipe vendors and other acquisition paths. See notes/parts.md.
 --   C.counts             { recipe = n, recipeItem = n, spell = n, band = n, sellers = n, trainer = n, teaches = n }
 --   C.reset()            drop every decoded record of this part
 
@@ -104,10 +120,53 @@ function C.recipe(spell)
 end
 
 function C.recipeIds() return ids("recipe") end
+function C.shinyRecipeIds() return ids("shiny") end
+function C.shinyProductName(item) return (raw("shinyProduct") or {})[tonumber(item)] end
+
+function C.shinyRecipe(spell)
+  spell = tonumber(spell)
+  if (raw("shiny") or {})[spell] then return C.recipe(spell) end
+end
+
+function C.shinyPlanRecipe(spell, learned)
+  spell = tonumber(spell)
+  local rule = (raw("shiny") or {})[spell]
+  if rule == "base" or (rule == "known" and type(learned) == "table" and learned[spell] == true) then
+    return C.recipe(spell)
+  end
+end
+
 function C.recipeItem(item) return one("recipeItem", "item", item) end
+
+function C.shinyLearning(spell)
+  local rec = one("learning", "spell", spell)
+  if not rec or rec.paths then return rec end
+  local craft = C.shinyRecipe(spell)
+  if not craft then return nil end
+  rec.paths = {}
+  if rec.method == "trainer" or rec.method == "automatic" then
+    rec.paths[1] = { method = rec.method, skill = rec.skill, fee = rec.fee,
+                     level = rec.level, skill_line = craft.skill_line }
+  end
+  for _, id in ipairs(rec.items or {}) do
+    local link, item = C.recipeItem(id), K.item(id)
+    rec.paths[#rec.paths + 1] = { method = "item", item = id, skill_line = link.skill_line,
+      skill = link.skill_rank, level = item and item.required_level, required_spell = item and item.required_spell }
+  end
+  -- Mirror one complete path. A pattern's requirement never substitutes for an unknown trainer skill.
+  for field, value in pairs(rec.paths[1] or {}) do rec[field] = value end
+  if craft.yellow and craft.grey then rec.green = math.ceil((craft.yellow + craft.grey) / 2) end
+  if rec.newForever then rec.newForever = true end
+  return rec
+end
+
 function C.spell(id) return one("spell", "id", id) end
 function C.band(id) return one("band", "id", id) end
 function C.bandIds() return ids("band") end
+function C.writ(item) return one("writ", "item", item) end
+function C.writIds() return ids("writ") end
+function C.crate(item) return one("crate", "item", item) end
+function C.crateIds() return ids("crate") end
 
 function C.makes(item)
   item = tonumber(item)
@@ -195,6 +254,122 @@ function C.teachers(spell)
     end
   end
   return teachers[spell] or {}
+end
+
+local function area(map)
+  local r = one("areaName", "map", map)
+  return r and r.name
+end
+
+function C.shinyNpc(id)
+  local r = one("place", "npc", id)
+  if r and not r._points then
+    local list = {}
+    for i, p in ipairs(r.points or {}) do
+      list[i] = { map = p[1], x = p[2], y = p[3], zone = area(p[1]), side = p[4] }
+    end
+    r.points, r._points = list, true
+  end
+  return r
+end
+
+local function matches(r, side)
+  return r and (not side or not r.side or r.side == "AH" or r.side == side)
+end
+
+local function locations(npc, side)
+  if not side then return npc.points end
+  local out = {}
+  for _, p in ipairs(npc.points) do
+    if matches(p, side) then out[#out+1] = p end
+  end
+  return out
+end
+
+function C.shinyTrainers(line, side)
+  local out = {}
+  for _, id in ipairs(ids("place")) do
+    local r = C.shinyNpc(id)
+    if matches(r, side) then
+      for _, skill in ipairs(r.lines or {}) do
+        if skill == tonumber(line) then out[#out+1] = r end
+      end
+    end
+  end
+  return out
+end
+
+local function rows(name, id)
+  local r = one(name, "id", id)
+  return r and r.rows or {}
+end
+
+function C.shinyRanks(line)
+  local out = {}
+  for i, r in ipairs(rows("rank", line)) do out[i] = { spell = r[1], name = r[2] } end
+  return out
+end
+
+-- Merge by NPC without touching shared records. A full window rules out
+-- an old line it did not show. A partial one replaces just its lines.
+local function services(base, extra, kind, side)
+  local out, changed = {}, {}
+  local vendor = kind == "merchant"
+  local function put(r)
+    local npc = C.shinyNpc(r.npc)
+    if matches(npc, side) then
+      r.name, r.side, r.points, r.zone = npc.name, npc.side, locations(npc, side), npc.zone
+      out[#out+1] = r
+    end
+  end
+  for _, v in ipairs(extra) do
+    changed[v[1]] = true
+    if vendor then
+      put({ npc = v[1], label = v[2], stock = v[3], limited = v[3] ~= nil or nil,
+            price = v[4], stack = v[5], otherCost = v[6] == 1 or nil })
+    else
+      put({ npc = v[1], label = "game", skill = v[2], fee = v[3], level = v[4] })
+    end
+  end
+  for _, v in ipairs(base) do
+    local npc = C.shinyNpc(v.npc)
+    if npc and not changed[v.npc] and npc[kind] ~= "full" then
+      if vendor then
+        put({ npc = v.npc, label = v.source == "forever-db" and "candidate" or v.label,
+              stock = v.stock, limited = v.limited or (v.stock and v.stock > 0 or nil) })
+      else
+        put({ npc = v.npc, label = v.label, skill = v.skill, fee = v.fee, level = v.level })
+      end
+    end
+  end
+  table.sort(out, function(a, b) return a.npc < b.npc end)
+  return out
+end
+
+function C.shinySellers(item, side)
+  return services(C.sellers(item), rows("offers", item), "merchant", side)
+end
+
+function C.shinyTeachers(spell, side)
+  return services(C.teachers(spell), rows("lessons", spell), "trainer", side)
+end
+
+local labels = { g = "game", e = "open", c = "open-old", b = "client", a = "cache", o = "own", l = "last" }
+function C.shinySources(item, side)
+  local out = C.shinySellers(item, side)
+  for _, r in ipairs(out) do r.kind, r.id = "vendor", r.npc end
+  for _, v in ipairs(rows("acquire", item)) do
+    local r = { kind = v[1], id = v[2], label = labels[v[3]], name = v[4], side = v[5] }
+    if r.kind == "kill" or r.kind == "pick" or r.kind == "skin" then
+      local mob = one("holder", "npc", r.id)
+      if mob then r.name, r.map, r.zone = mob.name, mob.map, mob.zone or area(mob.map) end
+    elseif r.kind == "item" or r.kind == "craft" then
+      local src = r.kind == "item" and K.item(r.id) or r.kind == "craft" and C.spell(r.id)
+      if src and src.name then r.name = src.name end
+    end
+    if matches(r, side) then out[#out+1] = r end
+  end
+  return out
 end
 
 function C.reset() cache, makes, teachers = {}, nil, nil end

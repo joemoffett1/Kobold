@@ -639,6 +639,17 @@ local function spotHost()
     hide = function() spot.shown = false end })
   if not (ok and res) then return false end
   spot.host = Win
+  -- A side page's square belongs to its selection. A full page's square remains
+  -- independent and keeps the original zone / window lifetime.
+  local H = NS.Hub
+  if isTable(H) and isFn(H.listen) and isFn(H.selected) then
+    H.listen(function(why)
+      if why == "pick" and spot.at and spot.at.owner and spot.at.owner ~= H.selected() then
+        spot.at, spot.shown = nil, false
+        if isFn(Win.layerDirty) then Win.layerDirty(Z.key) end
+      end
+    end)
+  end
   if isFn(Win.onShown) then
     pcall(Win.onShown, function(on) if not on then spot.at, spot.shown = nil, false end end)
   end
@@ -647,7 +658,7 @@ end
 
 -- marks the target's spot on Candle's map (nil x or y: the mark is cleared) -> marked, mapShown (nil: not known, the
 -- window has no layer host). Read straight after the open: the window paints its map as it opens.
-local function markSpot(target)
+local function markSpot(target, owner)
   spot.at, spot.shown = nil, false
   if not spotHost() then return false, nil end
   local Win = NS.Window
@@ -657,7 +668,7 @@ local function markSpot(target)
     -- map number or a value is above 1, else 0..1 (only a zone without a map number can hand that in)
     if target.map ~= nil or x > 1 or y > 1 then x, y = x / 100, y / 100 end
     if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
-      spot.at = { zone = target.zone, map = target.map, x = x, y = y, name = target.name }
+      spot.at = { zone = target.zone, map = target.map, x = x, y = y, name = target.name, owner = owner }
     end
   end
   if isFn(Win.layerDirty) then pcall(Win.layerDirty, WikiMap.SPOT.key) end
@@ -727,7 +738,13 @@ end
 
 -- spec: a page's map spec. The game's map is never opened here. spec.layer (a gathering profession's nodes, M1-045) is
 -- handed on to Hub.showOnMap, which hands it to HubPicks.showLayer (S13): the dots' home is our map.
-function WikiMap.show(spec)
+local function liveMap()
+  if NS.Hub and isFn(NS.Hub.liveMap) then return NS.Hub.liveMap() end
+  return (NS.Hub and isFn(NS.Hub.showOnMap)) or (NS.Window and isFn(NS.Window.openZone))
+end
+
+function WikiMap.show(spec, owner)
+  if not liveMap() then return false end
   spec = isTable(spec) and spec or {}
   local L = WikiMap.log
   local function say(text) if isFn(NS.print) then NS.print("Show on map: " .. text) end end
@@ -746,12 +763,22 @@ function WikiMap.show(spec)
     say(tostring(why) .. ".")
     return false
   end
+  -- Use the selected floor only when the thumbnail and the open map
+  -- actually use the same artwork. Alternate picture sets can differ.
+  local state = NS.Window and NS.Window.state
+  local floor = num(spec.floor)
+  if isTable(spec.art) and spec.art.art and floor and floor >= 1 and state and isFn(state.artNow) and isFn(state.setFloor) then
+    local art = state:artNow()
+    if art and art.art == spec.art.art and art.zoneKey == target.zone and art.n >= floor then
+      state:setFloor(floor)
+    end
+  end
   -- The hub off: the Compendium is a window of its own (strata DIALOG) and would cover Candle's window, so it steps
   -- aside. The hub on: Compendium.frame() IS Candle's window (S07's facade), so twoWindows() is false; the old frame,
   -- if it was open when the hub went on, is hidden by Compendium.hideOld() (review of S10, Should 1).
   if WikiMap.twoWindows() and isFn(NS.Compendium.toggle) then pcall(NS.Compendium.toggle, false) end
   WikiMap.hideOld()
-  local marked, mapShown = markSpot(target)
+  local marked, mapShown = markSpot(target, owner)
   local at = (target.x and target.y) and string.format(" at %.1f, %.1f", target.x, target.y) or ""
   L.showLast = "Candle's map (" .. tostring(why) .. "): " .. target.zone .. at .. (marked and ", marked" or ", not marked")
   if marked then return true end
@@ -766,6 +793,196 @@ function WikiMap.show(spec)
   return true
 end
 
+-- Embedded book maps keep only choices on the visit. Rows, links and points
+-- come from the rebuilt page. Outdoor x/y are percentages, art marks fractions.
+function WikiMap.validPoint(x, y, scale)
+  return num(x) and num(y) and x >= 0 and y >= 0 and x <= scale and y <= scale
+end
+
+-- The acquisition table is the selector for this map. Its marks are the
+-- selected holder's positions only, never the instance's boss index.
+function WikiMap.itemSource(row, choice)
+  local map, loc = row.map, row.location
+  if not map then return end
+  local instance = loc.instances[map]
+  local spec = { label = row.zone, zone = instance or "m" .. map, marks = {},
+    embed = { source = true, zoom = 1 } }
+  if instance then
+    spec.link = { kind = "dungeon", id = instance }
+    local d = NS.Dungeon
+    local info = d and d.artFor and d.artFor(instance)
+    if info then
+      local n = info.floors or 1
+      local floor = choice and choice.key == row.key and choice.map == map and choice.floor
+        or (loc.floors and loc.floors[map]) or 1
+      if floor < 1 or floor > n then floor = 1 end
+      spec.floor, spec.art = floor, d.artMap(info.key, floor, instance)
+      if n > 1 then
+        spec.options = {}
+        for i = 1, n do
+          spec.options[i] = { key = i, label = (info.fallback and i == n) and "Minimap" or ("Floor " .. i) }
+        end
+      end
+    end
+  else
+    spec.map, spec.link = map, { kind = "place", id = map }
+    local cap = NS.HubPicks.cap()
+    for _, p in ipairs(loc.spawns[map] or {}) do
+      if NS.Model.goodSpot(p) then
+        if #spec.marks < cap then
+          spec.marks[#spec.marks+1] = { x = p[1] / 100, y = p[2] / 100, active = true, text = "" }
+        else spec.extra = (spec.extra or 0) + 1 end
+      end
+    end
+  end
+  return spec
+end
+
+-- (M1-192) A gathered material's nodes in one zone, for the page's own small map: the zone's map as an item's source
+-- gets it (WikiMap.itemSource: the place link, a dungeon's floors), marked with the zone's distinct recorded places
+-- when `on`, with none when the player hid them or none is known. z: a zone row of WikiItem's "Where to gather"
+-- ({ map, name, points = { { x, y } 0..100 }, source }). Every recorded place of the zone is marked: the page's own
+-- map is not a map layer and does not take the layers' cap. WikiMap.NODE_MARKS is only a net far above what the data
+-- holds (371 places in the fullest zone on the data of 2026-12-16; wikiitem_test.lua fails when a zone passes the
+-- net): past it the marks are an even spread over the zone's places and the rest are counted in spec.extra.
+-- ink: the palette colour of the marks (the hub's own for the kind of node), gold without.
+WikiMap.NODE_MARKS = 600
+function WikiMap.itemNodes(z, on, choice, ink)
+  local spec = WikiMap.itemSource(z.source, choice)
+  if not spec then return nil end
+  spec.label = z.name
+  spec.marks, spec.extra = {}, nil
+  if on and spec.map then
+    local n, cap = #z.points, WikiMap.NODE_MARKS
+    local shown = math.min(n, cap)
+    for i = 1, shown do
+      local p = z.points[n > cap and (1 + math.floor((i - 1) * n / cap)) or i]
+      spec.marks[i] = { x = p[1] / 100, y = p[2] / 100, active = true, text = "", ink = ink }
+    end
+    if n > shown then spec.extra = n - shown end
+  end
+  return spec
+end
+
+-- (M1-192) The enlarged view: Candle's own map at the zone, and the same places as the hub's one pick (HubPicks draws
+-- its dots, the shelf's line names it). Hidden nodes stay hidden there. Back returns to the page as it was left.
+-- Only with the hub on: the places are the hub's pick, and without it the map would open bare (WikiMap.canShowNodes).
+-- g: WikiItem's gather record ({ item, name, kind }). -> true when the map was opened
+function WikiMap.canShowNodes()
+  local H = NS.Hub
+  return liveMap() == true and isTable(H) and isFn(H.on) and H.on() == true and isFn(H.select)
+end
+function WikiMap.showNodes(z, g, on)
+  if not WikiMap.canShowNodes() or not tonumber(z.map) then return false end
+  local zone = "m" .. tostring(z.map)
+  if not WikiMap.show({ map = z.map, zone = zone, label = z.name, marks = {} }) then return false end
+  if on ~= false then
+    NS.Hub.select({ kind = "layer", id = "item:" .. tostring(g.item) .. "@" .. zone, name = g.name, inkKind = g.kind,
+      nodes = #z.points, at = { zone = zone, points = z.points }, link = { kind = "item", id = g.item } })
+  end
+  return true
+end
+
+function WikiMap.embed(spec, rows, picks, title)
+  local choice = picks.mapChoice or {}
+  local group = choice.group
+  local view = { zoom = tonumber(picks.mapZoom) or 1, rows = {}, title = title, door = choice.door,
+    visit = NS.Wiki.visit(), floor = spec.floor, inside = choice.id }
+  spec.embed = view
+  local first, match
+  for i, r in ipairs(rows) do
+    r.number = r.number or i
+    if r.id == choice.id then match = r end
+    if not first and ((spec.floor and r.floor == spec.floor)
+        or (not spec.floor and WikiMap.validPoint(r.x, r.y, 100))) then first = r end
+    if group and group[r.id] then view.rows[#view.rows + 1] = r end
+  end
+  if #view.rows > 1 then
+    local ids = {}
+    for i, r in ipairs(view.rows) do ids[i] = r.id end
+    view.group, view.groupKey = true, table.concat(ids, "\001")
+  else view.rows = rows end
+  if spec.atlas then
+    view.atlas = true
+    -- The atlas only highlights a visited zone or the player's own zone.
+    if match and (not view.group or group[match.id]) then view.selected = match end
+  elseif not choice.door and not view.group then view.selected = match or first or (not spec.floor and rows[1]) end
+  local selected = view.selected
+  if view.group then view.cx, view.cy = choice.cx, choice.cy end
+  local marks = {}
+  if spec.art then
+    for _, mark in ipairs(spec.marks or {}) do
+      local r = rows[mark.text]
+      if r and WikiMap.validPoint(mark.x, mark.y, 1) then
+        marks[#marks + 1] = { x = mark.x, y = mark.y, id = r.id, text = r.number, unsure = mark.unsure, name = r.name }
+      end
+    end
+  elseif spec.map and not choice.door then
+    for _, r in ipairs(rows) do
+      if WikiMap.validPoint(r.x, r.y, 100) then
+        marks[#marks + 1] = { x = r.x / 100, y = r.y / 100, id = r.id, text = r.number, name = r.name, tip = r.tip }
+      end
+    end
+  end
+  for _, mark in ipairs(marks) do
+    if selected and selected.id == mark.id then
+      mark.active = true
+      view.cx, view.cy = mark.x, mark.y
+    end
+  end
+  -- A solitary landmark or door supplies a point even without a selected row.
+  if not WikiMap.validPoint(view.cx, view.cy, 1) and WikiMap.validPoint(spec.x, spec.y, 100) then
+    view.cx, view.cy = spec.x / 100, spec.y / 100
+  end
+  spec.marks = marks
+  local S = { { kind = "map", map = spec } }
+  local facts = {}
+  if selected then
+    facts[1] = { label = tostring(selected.number), value = selected.name, link = selected.link }
+    facts[2] = { "Location", selected.where }
+  elseif choice.door then
+    facts[1] = { label = "Entrance", value = spec.zone, link = { kind = "place", id = spec.map } }
+    facts[2] = { "At", view.cx and string.format("%.1f, %.1f", spec.x, spec.y) or nil }
+  end
+  if #facts > 0 then S[2] = { kind = "facts", facts = { facts } }
+  elseif view.group then S[2] = { kind = "text", text = "Select one of the numbered locations in the list." } end
+  return S, selected
+end
+
+-- Test intersections in the current view, after zoom and edge clamping.
+-- A group stores member ids, never offsets into a sorted list.
+function WikiMap.pinGroups(m, spec, size)
+  local v, pins = m:View(), {}
+  local half = size / 2
+  for _, mk in ipairs(spec.marks) do
+    local x, y = m:toView(mk.x, mk.y)
+    if x and y then
+      x = math.max(half, math.min(v.w - half, x))
+      y = math.max(half, math.min(v.h - half, y))
+      local pin
+      for _, other in ipairs(pins) do
+        if math.abs(other.px-x) < size+2 and math.abs(other.py-y) < size+2 then pin = other break end
+      end
+      if not pin then
+        pin = { px = x, py = y, id = mk.id, text = mk.text, group = {}, count = 0,
+          unsure = mk.unsure, tip = "" }
+        pins[#pins + 1] = pin
+      end
+      if not pin.group[mk.id] then
+        pin.group[mk.id] = true
+        pin.count = pin.count + 1
+        pin.active = pin.active or mk.active
+        if pin.count <= 5 then
+          pin.tip = pin.tip .. (pin.count > 1 and "\n" or "") .. mk.text .. ". " .. (mk.tip or mk.name)
+            .. (mk.unsure and " (floor uncertain)" or "")
+        elseif pin.count == 6 then pin.tip = pin.tip .. "\nClick to see the full list." end
+        if pin.count > 1 then pin.text = "+" .. pin.count end
+      end
+    end
+  end
+  return pins
+end
+
 local thumbs = setmetatable({}, { __mode = "k" })
 WikiMap.THUMB = { mark = 9, markN = 14 }
 -- -> the thumbnail's record { map, key } | nil (no map id for the spec, or no CandleMap: the placeholder stays)
@@ -776,8 +993,13 @@ function WikiMap.thumb(frame, spec)
   -- M1-046 (additive): spec.art = an art map (NS.Dungeon.artMap's answer: a dungeon's painted floor or its pieces) is
   -- drawn in place of the map id; spec.marks = { { x, y (0..1 of the art), text, unsure } }: numbered boss marks
   local art = isTable(spec) and isTable(spec.art) and spec.art or nil
-  if not id and not art then
-    if t then call(t.m.frame, "Hide") call(t.btn, "Hide") end
+  if (not id and not art) or (isTable(spec) and spec.embed and not spec.map and not art) then
+    if t then
+      t.spec = {}
+      call(t.m.frame, "Hide") call(t.btn, "Hide")
+      if t.over then call(t.over, "Hide") end
+      t.shownMarks, t.pins = 0, {}
+    end
     return nil
   end
   local ok, res = pcall(function()
@@ -807,22 +1029,62 @@ function WikiMap.thumb(frame, spec)
       if isFn(t.btn.SetScript) then
         -- the click is "Show on map": Candle's own window at the place (never the game's map)
         t.btn:SetScript("OnClick", function()
+          if not next(t.spec) then return end
+          if t.spec.profile then
+            if NS.Wiki.visit() == t.spec.visit then NS.WikiPage.openLink("place", t.spec.map) end
+            return
+          end
+          if t.spec.preview then
+            if t.spec.preview == "floor" then
+              NS.Wiki.pick("mapChoice", { floor = t.spec.floor })
+            elseif t.spec.preview == "door" then
+              local last = NS.Wiki.picks().mapChoice or {}
+              NS.Wiki.pick("mapChoice", { door = true, floor = last.floor, id = last.id })
+            end
+            NS.Wiki.setTab("map")
+            return
+          end
           local okS, err = pcall(WikiMap.show, t.spec)
           if not okS then caught("Show on map (the small map's click)", err) end
         end)
         t.btn:SetScript("OnEnter", function(me)
           pcall(Sk.tipShow, me, { { text = tostring(t.spec and (t.spec.label or t.spec.zone) or "Map") },
-            { text = "Click: show it on Candle's map.", colour = Sk.C.dim } })
+            { text = t.spec.profile and "Click to open the zone." or t.spec.preview and "Click to open the Map tab." or "Click: show it on Candle's map.", colour = Sk.C.dim } })
         end)
         t.btn:SetScript("OnLeave", function() pcall(Sk.tipHide) end)
       end
       thumbs[frame] = t
     end
     t.spec = spec
+    call(t.band, spec.profile and "Hide" or "Show")
+    call(t.at, spec.profile and "Hide" or "Show")
+    call(t.btn, "EnableMouse", spec.profile or spec.preview ~= nil or (not spec.embed and liveMap() == true))
     local m = t.m
     local fw, fh = num(get1(frame, "GetWidth")), num(get1(frame, "GetHeight"))
     m:Layout(fw or 240, fh or 160)
-    m:Show(art or id)
+    m:Show(art or id, true)
+    local view = spec.embed
+    local marks = spec.marks or {}
+    if view then view.canShow = liveMap() == true and (spec.map or art) ~= nil end
+    if (view or spec.preview or spec.profile) and (not m.model or m.model.kind ~= "map" or (art and not m:Art())) then
+      call(m.frame, "Hide")
+      call(t.btn, (spec.preview or spec.profile) and "Show" or "Hide")
+      if t.over then call(t.over, "Hide") end
+      t.shownMarks, t.pins = 0, {}
+      call(t.at, "SetText", spec.preview == "door" and "Show entrance" or "Open map")
+      return nil
+    end
+    -- Numbered pins replace the continent labels on this thumbnail only.
+    if view and view.atlas and m.model.labels then
+      m.model.labels = false
+      m:paint()
+    end
+    if view or (m.zoom or 1) > 1 then
+      m:SetView(view and view.zoom or 1, view and view.cx or 0.5, view and view.cy or 0.5)
+    end
+    call(m.canvas, "EnableMouseWheel", false)
+    if view and not view.source then marks = WikiMap.pinGroups(m, spec, 24) end
+    t.pins = marks
     for _, k in ipairs({ "title", "note", "up", "clear", "legend", "empty" }) do if m[k] then call(m[k], "Hide") end end
     -- the numbered marks (M1-046): a red square with the number, pooled per thumbnail; faint when the floor is unsure
     t.marks = t.marks or {}
@@ -838,9 +1100,19 @@ function WikiMap.thumb(frame, spec)
       call(t.over, "SetFrameLevel", lv + 5)
       call(t.over, "Show")
     end
-    for i, mk in ipairs(isTable(spec.marks) and spec.marks or {}) do
+    -- A creature's spawn cloud needs small points. Draw the chosen one
+    -- last so a dense cluster cannot cover it.
+    if spec.profile then
+      local pts, chosen = {}
+      for _, mk in ipairs(marks) do
+        if mk.id == spec.point then chosen = mk else pts[#pts + 1] = mk end
+      end
+      if chosen then pts[#pts + 1] = chosen end
+      marks = pts
+    end
+    for i, mk in ipairs(marks) do
       local mx, my = num(mk.x), num(mk.y)
-      local vx, vy
+      local vx, vy = mk.px, mk.py
       if mx and my then vx, vy = m:toView(mx, my) end
       if vx and vy then
         local v = m:View()
@@ -850,20 +1122,48 @@ function WikiMap.thumb(frame, spec)
           call(r.fs, "SetJustifyH", "CENTER")
           t.marks[i] = r
         end
-        local d = WikiMap.THUMB.markN
+        local active = spec.profile and mk.id == spec.point
+        local d = spec.profile and (active and 8 or 4) or view and (view.source and (view.mark or 7) or 24) or WikiMap.THUMB.markN
+        -- Keep the entire numbered square inside even a small edge room.
+        local x, y = v.x + vx, v.y + vy
+        if fw and fh then
+          x = math.max(d / 2, math.min(fw - d / 2, x))
+          y = math.max(d / 2, math.min(fh - d / 2, y))
+        end
+        Sk.fill(r.sq, spec.profile and (active and C().hubGold or C().pgLink)
+          or view and ((mk.ink and C()[mk.ink]) or mk.active and C().hubGold or C().hubPanel2) or C().pgRed)
+        -- a mark with no number (an item's source, a gathering node) has nothing to write: its text is left alone,
+        -- which is a third of the work of a zone's several hundred places
+        local label = spec.profile and "" or tostring(mk.text or i)
         call(r.sq, "ClearAllPoints") call(r.sq, "SetSize", d, d)
-        call(r.sq, "SetPoint", "CENTER", m.frame, "TOPLEFT", v.x + vx, -(v.y + vy))
+        call(r.sq, "SetPoint", "CENTER", m.frame, "TOPLEFT", x, -y)
+        if view and view.source then
+          if not r.edge then
+            r.edge = Sk.rect(t.over, C().wkWell, "ARTWORK", 1)
+            call(r.edge, "SetPoint", "TOPLEFT", r.sq, "TOPLEFT", -1, 1)
+            call(r.edge, "SetPoint", "BOTTOMRIGHT", r.sq, "BOTTOMRIGHT", 1, -1)
+          end
+          call(r.edge, "Show")
+        elseif r.edge then call(r.edge, "Hide") end
         call(r.sq, "SetAlpha", mk.unsure and 0.55 or 1)
-        call(r.fs, "ClearAllPoints")
-        call(r.fs, "SetPoint", "CENTER", m.frame, "TOPLEFT", v.x + vx, -(v.y + vy))
-        call(r.fs, "SetText", tostring(mk.text or i))
-        call(r.sq, "Show") call(r.fs, "Show")
+        if label == "" then
+          call(r.fs, "Hide")
+        else
+          Sk.ink(r.fs, view and mk.active and C().wkWell or C().wkText)
+          call(r.fs, "ClearAllPoints")
+          call(r.fs, "SetPoint", "CENTER", m.frame, "TOPLEFT", x, -y)
+          call(r.fs, "SetText", label)
+          call(r.fs, "Show")
+        end
+        call(r.sq, "Show")
         shownMarks = shownMarks + 1
       elseif t.marks[i] then
+        if t.marks[i].edge then call(t.marks[i].edge, "Hide") end
         call(t.marks[i].sq, "Hide") call(t.marks[i].fs, "Hide")
       end
     end
-    for i = #(isTable(spec.marks) and spec.marks or {}) + 1, #t.marks do
+    for i = #marks + 1, #t.marks do
+      if t.marks[i].edge then call(t.marks[i].edge, "Hide") end
       call(t.marks[i].sq, "Hide") call(t.marks[i].fs, "Hide")
     end
     t.shownMarks = shownMarks
@@ -871,13 +1171,18 @@ function WikiMap.thumb(frame, spec)
     local nm = tostring(spec.label or spec.zone or "")
     if spec.floor ~= nil then nm = nm .. ", floor " .. tostring(spec.floor) end
     call(t.at, "SetText", (nm ~= "" and (nm .. "  ") or "") .. ((x and y) and string.format("%.1f, %.1f", x, y) or ""))
-    if x and y then
+    if not spec.profile and WikiMap.validPoint(x, y, 100) then
       local vx, vy = m:toView(x / 100, y / 100)
       local v = m:View()
       if vx and vy then
         local d, r = WikiMap.THUMB.mark, WikiMap.THUMB.mark + 4
+        vx = math.max(r/2, math.min(v.w - r/2, vx))
+        vy = math.max(r/2, math.min(v.h - r/2, vy))
         call(t.ring, "ClearAllPoints") call(t.ring, "SetSize", r, r)
         call(t.ring, "SetPoint", "CENTER", m.frame, "TOPLEFT", v.x + vx, -(v.y + vy))
+        -- (M1-191) a hand-in's spot comes with its own colours (the page's, which its key square shares)
+        Sk.fill(t.ring, isTable(spec.spotEdge) and spec.spotEdge or C().pgOnAccent)
+        Sk.fill(t.dot, isTable(spec.spotInk) and spec.spotInk or C().pgRed)
         call(t.dot, "ClearAllPoints") call(t.dot, "SetSize", d, d)
         call(t.dot, "SetPoint", "CENTER", m.frame, "TOPLEFT", v.x + vx, -(v.y + vy))
         call(t.ring, "Show") call(t.dot, "Show")
@@ -888,7 +1193,7 @@ function WikiMap.thumb(frame, spec)
       call(t.ring, "Hide") call(t.dot, "Hide")
     end
     call(m.frame, "Show")
-    call(t.btn, "Show")
+    call(t.btn, view and "Hide" or "Show")
     return { map = id, key = key, art = art and true or nil, marks = t.shownMarks }
   end)
   WikiMap.log.thumbs = WikiMap.log.thumbs + 1

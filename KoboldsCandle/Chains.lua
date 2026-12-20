@@ -199,6 +199,125 @@ local function needs(q)
   return qids(q.preAll), qids(q.preAny), one(q.parent)
 end
 
+-- Draw a straight path or two parallel paths until they meet. More complicated
+-- graphs (including cycles) use explicit input lists instead of invented joins.
+local function branches(g, by)
+  local roots, rows, count = {}, {}, 0
+  for _, n in ipairs(g.nodes) do
+    if #n.before == 0 then roots[#roots + 1] = n.id end
+  end
+  while #roots > 0 do
+    local row, nextId = {}, nil
+    if #roots > 2 then return end
+    for i, id in ipairs(roots) do
+      local arm = {}
+      row[i] = arm
+      repeat
+        local n = by[id]
+        arm[#arm + 1], count = n, count + 1
+        if count > #g.nodes then return end
+        if #roots == 1 then
+          nextId = n.after
+          break
+        end
+        if #n.after > 1 then return end
+        id = n.after[1]
+      until not id or #by[id].before > 1
+      if #roots == 2 then
+        if i == 1 then nextId = id
+        elseif nextId ~= id then return end
+      end
+    end
+    if #roots == 2 then
+      if nextId then
+        local n = by[nextId]
+        if #n.before ~= 2 or #n.any == 1 then return end
+        row.join = #n.any == 2 and "either" or "both"
+      end
+      roots = nextId and { nextId } or {}
+    else roots = nextId end
+    rows[#rows + 1] = row
+  end
+  if count == #g.nodes then return rows end
+end
+
+-- Only real prerequisite edges belong in Quest trees. opens is the packed
+-- reverse lookup. Confirm each candidate against its own prerequisites, so
+-- next, breadcrumbs, missing quests and same-name steps never connect groups.
+function Chains.forest(seeds, visibleQuest)
+  local by, queue, groups = {}, {}, {}
+  local function visit(id)
+    if by[id] == nil then
+      local q = visibleQuest(id)
+      local n = q and { id = id, before = {}, any = {}, after = {} } or false
+      by[id] = n
+      if n then
+        n.allIds, n.anyIds, n.parent = needs(q)
+        n.opens = qids(q.opens)
+        queue[#queue + 1] = n
+      end
+    end
+    return by[id]
+  end
+  for _, id in ipairs(seeds) do visit(id) end
+  for _, n in ipairs(queue) do
+    local added = {}
+    local function link(id, alt)
+      local p = visit(id)
+      if p and not added[id] then
+        added[id] = true
+        n.before[#n.before + 1], p.after[#p.after + 1] = id, n.id
+        if alt then n.any[#n.any + 1] = id end
+      end
+    end
+    for _, id in ipairs(n.allIds) do link(id) end
+    if n.parent then link(n.parent) end
+    for _, id in ipairs(n.anyIds) do link(id, #n.anyIds > 1) end
+    for _, id in ipairs(n.opens) do visit(id) end
+    n.opens, n.allIds, n.anyIds, n.parent = nil, nil, nil, nil
+  end
+  local seen = {}
+  for _, seed in ipairs(seeds) do
+    if by[seed] and not seen[seed] then
+      local g = { key = seed, nodes = { by[seed] } }
+      seen[seed] = true
+      for _, n in ipairs(g.nodes) do
+        g.key = math.min(g.key, n.id)
+        for _, ids in ipairs({ n.before, n.after }) do
+          table.sort(ids)
+          for _, id in ipairs(ids) do
+            if not seen[id] then
+              seen[id] = true
+              g.nodes[#g.nodes + 1] = by[id]
+            end
+          end
+        end
+      end
+      -- Stable prerequisite order. Leave a loop's members in ID order.
+      table.sort(g.nodes, function(a, b) return a.id < b.id end)
+      local ordered, left = {}, {}
+      for _, n in ipairs(g.nodes) do
+        left[n.id] = #n.before
+        if #n.before == 0 then ordered[#ordered + 1] = n end
+      end
+      for _, n in ipairs(ordered) do
+        for _, id in ipairs(n.after) do
+          left[id] = left[id] - 1
+          if left[id] == 0 then ordered[#ordered + 1] = by[id] end
+        end
+      end
+      for _, n in ipairs(g.nodes) do
+        if left[n.id] > 0 then ordered[#ordered + 1] = n end
+      end
+      g.nodes = ordered
+      g.rows = branches(g, by)
+      g.complex = not g.rows
+      groups[#groups + 1] = g
+    end
+  end
+  return groups
+end
+
 -- Depth: 1 for a quest with nothing before it, else 1 + the deepest quest it needs
 -- (an "any of" group counts as its shallowest alternative; a quest whose `next` names this one counts too).
 function Chains.depth(id, side)
@@ -1660,7 +1779,7 @@ function Chains.paneLines(id, env)
   end
   local c = Chains.pos(id, env)
   if c then
-    out[#out + 1] = { text = "Part of " .. c.name .. (c.estimate and " ~" or "") .. " (" .. c.index .. " of " .. c.count .. ")",
+    out[#out + 1] = { text = "Part of " .. c.name .. " (" .. c.index .. " of " .. c.count .. ")",
       level = "info", chain = c.key, kind = "chain", estimate = c.estimate }
   end
   return out
@@ -1692,7 +1811,7 @@ function Chains.text(key, env)
   local st = Chains.steps(key, env)
   local warnIds = {}
   if st then
-    lines[#lines + 1] = st.name .. (st.estimate and " ~" or "")
+    lines[#lines + 1] = st.name
     local head = zoneLabel(st.zone, env) .. " - " .. st.done .. " / " .. st.n .. " done"
     if st.state == "done" then head = head .. " - finished"
     elseif st.next then head = head .. " - next: " .. stepText(st.next) end
@@ -1706,7 +1825,6 @@ function Chains.text(key, env)
       end
       if s.state ~= "done" then for _, x in ipairs(stepIds(s)) do warnIds[#warnIds + 1] = x end end
     end
-    if st.estimate then lines[#lines + 1] = "~ the chain's name is original-game knowledge, not seen in Forever" end
   else
     local id = tonumber(key)
     local q = id and Q(id, side)

@@ -32,6 +32,7 @@
 --                  { kind = "button", text, onClick = function(), off = why it cannot be pressed | nil, tip }
 
 local NS = KoboldsShinyNS
+if not NS then return end
 local UI = KoboldsShinyUI
 local E = NS.E
 local floor, ceil, max, min, abs, huge = math.floor, math.ceil, math.max, math.min, math.abs, math.huge
@@ -54,13 +55,15 @@ local function signed(v)
 end
 
 local function sourceWord(r)
+  if r.requiresKnown then return "learn first" end
+  if r.src == "?" then return "unknown" end
   if r.start then return "start" end
   if r.src == "R" then
     local kind = r.kind ~= "" and r.kind:match("^[^/]+") or "item"
     return kind
   end
   if r.src == "A" then return "auto" end
-  return r.guess and "trainer?" or "trainer"
+  return "trainer"
 end
 
 -- One recipe's figures at skill `at`: everything a line of the list or the pane shows.
@@ -70,12 +73,12 @@ end
 --   x0    the cheapest mix (ctx.info), which leveling is planned on: pts and perPt come from it
 local function figures(c, r)
   local ctx = c.ctx
-  local at = max(c.from, ctx.learnOf(r))   -- a recipe you cannot learn yet is judged at the skill where you can
+  local at = max(c.from, r.learn and ctx.learnOf(r) or c.from)   -- a recipe you cannot learn yet is judged at the skill where you can
   local x0 = ctx.info(r)
   local x, mode, why = x0, "auto", nil
   if ctx.bestInfo then x, mode, why = ctx.bestInfo(r) end
   local f = { r = r, x = x, x0 = x0, mode = mode, why = why, at = at, known = (r.prof == c.prof and c.st.known and c.st.known[r.id]) or false }
-  f.chance = r.col and ctx.chanceAt(r, at) or nil
+  f.chance = r.col and (r.learn or f.known) and ctx.chanceAt(r, at) or nil
   f.pts = r.col and ctx.ptsAt(r, at) or 0
   f.mk = ctx.makes(r)
   if x.cost ~= nil and x.p ~= nil then f.sale = x.cost + x.p end   -- what one craft sells for, after the cut
@@ -159,7 +162,7 @@ local function gameOnly(prof)
   if type(rec) ~= "table" or type(rec.list) ~= "table" then return out end
   local byId = NS.data().byId
   for id, line in pairs(rec.list) do
-    if type(id) == "number" and type(line) == "string" and not byId[id] then
+    if type(id) == "number" and type(line) == "string" and not byId[id] and not (NS.data().omitted and NS.data().omitted[id]) then
       local f = fields(line)
       local g = { id = id, name = (f[1] and f[1] ~= "") and f[1] or ("recipe " .. id), made = tonumber(f[2]) or 0,
         qmin = tonumber(f[3]) or 1, qmax = tonumber(f[4]) or tonumber(f[3]) or 1, known = f[5] == "1",
@@ -210,6 +213,11 @@ local LEGEND = "~ an estimate    * your own choice    \194\187 a favourite    ? 
 -- list any more; the same sentences are still in the model as rows with aside = true, for /kobold print).
 local lastLead, lastAbout = nil, nil
 
+function NS.recipeMatches(r, needle)
+  local item = NS.data().items[r.made]
+  return r.name:lower():find(needle, 1, true) or (item and item.name:lower():find(needle, 1, true))
+end
+
 function NS.buildRecipes()
   local S = settings()
   lastLead, lastAbout = nil, nil
@@ -225,11 +233,11 @@ function NS.buildRecipes()
     if f.x.cost ~= nil then anyPriced = true end
     local keep = true
     if show == "known" then keep = f.known
-    elseif show == "learn" then keep = not f.known and r.src ~= "R" and not r.guess and r.learn <= (c.st.skill or c.from)
+    elseif show == "learn" then keep = not f.known and r.src ~= "R" and not r.requiresKnown and not r.guess and r.learn and r.learn <= (c.st.skill or c.from)
     elseif show == "skill" then keep = (r.col and ctx.chanceAt(r, c.from) > 0) or false
     elseif show == "fav" then keep = S.fav[r.id] == true end
     if keep and S.priced and f.x.cost == nil then keep = false end
-    if keep and needle ~= "" and not r.name:lower():find(needle, 1, true) then keep = false end
+    if keep and needle ~= "" and not NS.recipeMatches(r, needle) then keep = false end
     if keep then
       if f.x.cost ~= nil and f.x.p ~= nil then
         f.w = worthOf(ctx, r)
@@ -322,6 +330,7 @@ function NS.buildRecipes()
     local pick = r.made > 0 and S.sellPick[r.made] or nil
     if f.sale then sells = money(f.sale) .. (pick and GOLD or DIM) .. NS.wayShort(x.way) .. (pick and "*" or "") .. "|r" end
     local tip = { "Click for the recipe's details: materials, where it sells, how many are worth making and a buy list." }
+    if not ctx.eligible(r) then tip[#tip + 1] = "Learn this recipe before using it for a plan or profit." end
     if f.mode ~= "auto" then
       local a = ctx.info(r)
       tip[#tip + 1] = GOLD .. (f.mode == "buy" and "Parts bought" or "Parts made") .. "|r: it pays more per hour than the cheapest mix ("
@@ -347,7 +356,7 @@ function NS.buildRecipes()
     out[#out + 1] = { cols = {
         (S.fav[r.id] and (GOLD .. "\194\187 |r") or "") .. NS.COLOUR[ctx.colour(r, f.at)] .. r.name .. "|r"
           .. (MODE_NOTE[f.mode] and (DIM .. "  " .. MODE_NOTE[f.mode] .. "|r") or ""),
-        r.learn .. (r.est and "~" or ""),
+        tostring(r.learn or "?"),
         f.known and (GREEN .. "known|r") or (DIM .. sourceWord(r) .. "|r"),
         f.chance and string.format("%.0f%%", 100 * f.chance) or (DIM .. "-|r"),
         x.cost and money(x.cost) or (DIM .. "no price|r"),
@@ -360,7 +369,7 @@ function NS.buildRecipes()
   if #list > 0 then
     out[#out + 1] = { left = "" }
     out[#out + 1] = { left = DIM .. LEGEND .. "|r", legend = true,
-      tip = { "~ an estimate: after a learn level nobody has confirmed; before Worth making when a material has no scanned price steps, so its price is assumed not to move.",
+      tip = { "~ before Worth making is an estimate when a material has no scanned price steps, so its price is assumed not to move.",
         "* your own choice: after Sells for, you chose where this product sells (right-click the line).",
         "\194\187 a favourite: before the recipe's name.",
         "? not known: nobody has recorded it yet.",
@@ -412,7 +421,7 @@ local BEST_TIP = "Uses the way of getting the parts that earns the most per hour
 local COLUMNS = {
   { key = "name", title = HEADS[1], flex = 1, min = 130, sortable = true,
     tip = { "Recipe", "In its skill colour at the From skill. \194\187 marks a favourite; parts bought / parts made says the recipe is not on the cheapest mix of parts." } },
-  { key = "learn", title = HEADS[2], width = 44, align = "RIGHT", sortable = true, drop = 4, tip = { "Learn", "The skill it is learned at. ~ marks an estimate." } },
+  { key = "learn", title = HEADS[2], width = 44, align = "RIGHT", sortable = true, drop = 4, tip = { "Learn", "The skill it is learned at. ? means unknown." } },
   { key = "source", title = HEADS[3], width = 56, sortable = true, drop = 5,
     tip = { "Source", "Where the recipe comes from: a trainer, a recipe item (vendor, drop, quest), or known already." } },
   { key = "chance", title = HEADS[4], width = 50, align = "RIGHT", sortable = true, drop = 7, tip = { "Chance of a point", "The chance of a point from one craft, at the From skill." } },
@@ -639,10 +648,12 @@ local function buildPanel(r)
   -- 3. skill (the bar in the pane's head shows the same colours)
   head("Skill")
   if r.col then
-    add({ left = "Learn " .. r.learn .. (r.est and "~" or "") .. "   yellow " .. r.y .. "   green " .. (r.g or "?") .. "   grey " .. r.grey,
+    add({ left = "Learn " .. (r.learn or "?") .. "   yellow " .. r.y .. "   green " .. (r.g or "?") .. "   grey " .. r.grey,
       right = r.colEst and (DIM .. "estimates|r") or "" })
-    add({ left = "At skill " .. f.at .. ": " .. NS.COLOUR[ctx.colour(r, f.at)] .. string.format("%.0f%%", 100 * (f.chance or 0)) .. " per craft|r",
-      right = (f.pts > (f.chance or 0) + 1e-9) and string.format("%.2f points with its parts", f.pts) or "" })
+    if f.chance then
+      add({ left = "At skill " .. f.at .. ": " .. NS.COLOUR[ctx.colour(r, f.at)] .. string.format("%.0f%%", 100 * f.chance) .. " per craft|r",
+        right = (f.pts > f.chance + 1e-9) and string.format("%.2f points with its parts", f.pts) or "" })
+    end
     if f.perPt then
       add({ left = "One skill point costs", right = f.perPt <= 0 and signed(-f.perPt) or money(f.perPt),
         tip = { "After selling the result, on the cheapest mix of parts: that is what leveling routes are planned on." } })
@@ -1014,7 +1025,7 @@ local SKILL_RGB = { o = { 1, 0.5, 0.25 }, y = { 1, 1, 0 }, g = { 0.25, 0.75, 0.2
 -- judged at. Returns the widths it used (for tests).
 local function paintSkill(r, at)
   local bar = panel.skill
-  if not (r and r.col and r.grey and r.y and r.grey > r.learn) then
+  if not (r and r.col and r.grey and r.y and r.learn and r.grey > r.learn) then
     bar:Hide()
     return nil
   end
@@ -1093,7 +1104,7 @@ local function fillPanel()
     local f = figures(c, r)
     panel.title:SetText("Recipe details")
     panelHeader(r.id, r.made > 0 and r.made or nil, NS.COLOUR[c.ctx.colour(r, f.at)] .. r.name .. "|r",
-      r.prof .. " \194\183 learn " .. r.learn .. (r.est and "~" or "") .. " \194\183 " .. (f.known and (GREEN .. "known|r") or (DIM .. sourceWord(r) .. "|r")))
+      r.prof .. " \194\183 learn " .. (r.learn or "?") .. " \194\183 " .. (f.known and (GREEN .. "known|r") or (DIM .. sourceWord(r) .. "|r")))
     paintSkill(r, f.at)
     panel.chartOn = false
     panel.chart:Hide()
@@ -1180,7 +1191,7 @@ local function createPanel()
   UI.tip(p.skill, function()
     local r = panelRecipe and NS.data().byId[panelRecipe]
     if not r then return nil end
-    return { "Skill", "Orange from " .. r.learn .. ", yellow from " .. r.y .. ", green from " .. (r.g or "?") .. ", grey at " .. r.grey .. ".",
+    return { "Skill", "Orange from " .. (r.learn or "?") .. ", yellow from " .. r.y .. ", green from " .. (r.g or "?") .. ", grey at " .. r.grey .. ".",
       "The white mark is the skill the figures below are worked out at (" .. (p.skill.at or "?") .. ")." }
   end)
 

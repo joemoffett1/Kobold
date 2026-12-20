@@ -29,7 +29,7 @@
 -- frame is the page's, shown only while this view shows), its wheel, its links (Wiki.open, followed by the hub's
 -- listener), the small maps (WikiMap.thumb). Back to a page from the map keeps its scroll: the same history entry
 -- shown again is drawn with WikiPage's keep (its scroll and its lists' state), another entry starts at the top.
--- The tree: 200 wide, "Map" its first line (Wiki.SECTIONS), shut to a 26 strip; Home and the map have no tree
+-- The tree: 200 wide, "Home" its first line (Wiki.SECTIONS), shut to a 26 strip; only the map has no tree
 -- (hub-a-spec.md part 6). Escape and the window's opening and closing are not here (slice S01b).
 --
 -- Loaded after WikiPage.lua and Window.lua. NOT SEEN IN GAME.
@@ -53,8 +53,8 @@ WikiView.KEY = "wiki"
 WikiView.TITLE = "Compendium"
 WikiView.ORDER = 500           -- after every view of today's bar (it has no chip: bar = false)
 WikiView.SIZE = { tree = 200, shut = 26, row = 20, treeTop = 28, wheelRows = 3 }
--- the page kinds drawn with no tree (hub-a-spec.md part 6: "Hub A has no side tree. Neither has Home.")
-WikiView.NO_TREE = { home = true, hub = true }
+-- Full Book keeps Browse on Home.
+WikiView.NO_TREE = { hub = true }
 WikiView.registered = WikiView.registered == true
 WikiView.page = WikiView.page
 WikiView.view = WikiView.view or {}
@@ -86,7 +86,7 @@ local function hover(btn, lines)
   end
 end
 
--- the Compendium's "Map" (the tree's first line): the facade's Comp.map, which is Hub.go("hub") with the hub on
+-- the Compendium's "Map": the facade's Comp.map, which is Hub.go("hub") with the hub on
 local function goMap()
   local Cp = NS.Compendium
   if isTable(Cp) and isFn(Cp.map) then return Cp.map() end
@@ -100,12 +100,12 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 local function build(parent)
-  local Sk, C, Z = K(), K().C, WikiView.SIZE
+  local Sk, C, Z = K(), K().MIDNIGHT, WikiView.SIZE
   local o = { rows = {} }
   local f = CreateFrame("Frame", nil, parent)
   o.frame = f
   call(f, "SetClipsChildren", true)
-  call(Sk.rect(f, C.wkWin, "BACKGROUND", -8), "SetAllPoints", f)
+  call(Sk.rect(f, C.hubWin, "BACKGROUND", -8), "SetAllPoints", f)
   -- the tree
   local tree = CreateFrame("Frame", nil, f)
   o.tree = tree
@@ -113,15 +113,18 @@ local function build(parent)
   call(tree, "SetPoint", "BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
   call(tree, "SetWidth", Z.tree)
   call(tree, "SetClipsChildren", true)
-  call(Sk.rect(tree, C.wkTree, "BACKGROUND", nil, (Sk.WIKI_ALPHA or {}).wkTree or 1), "SetAllPoints", tree)
-  local tEdge = Sk.rect(tree, C.wkLine2, "BORDER")
+  call(Sk.rect(tree, C.hubShade, "BACKGROUND"), "SetAllPoints", tree)
+  local tEdge = Sk.rect(tree, C.hubLine2, "BORDER")
   call(tEdge, "SetPoint", "TOPRIGHT", tree, "TOPRIGHT", 0, 0)
   call(tEdge, "SetPoint", "BOTTOMRIGHT", tree, "BOTTOMRIGHT", 0, 0)
   call(tEdge, "SetWidth", 1)
-  o.treeHead = Sk.text(tree, "wkTreeHead", C.wkDim)
+  local header = Sk.rect(tree, C.hubPanel, "BACKGROUND", 1)
+  call(header, "SetPoint", "TOPLEFT", tree, "TOPLEFT")
+  call(header, "SetSize", Z.tree - 1, Z.treeTop)
+  o.treeHead = Sk.text(tree, "wkTreeHead", C.hubGold)
   call(o.treeHead, "SetText", "BROWSE")
   call(o.treeHead, "SetPoint", "TOPLEFT", tree, "TOPLEFT", 10, -10)
-  o.shutB, o.shutFs = Sk.link(tree, "wkTree", C.wkDim, function() W().setTreeShut(true) end)
+  o.shutB, o.shutFs = Sk.link(tree, "wkTree", C.hubDim, function() W().setTreeShut(true) end)
   call(o.shutFs, "SetText", NS.WikiPage.glyph("shut"))
   call(o.shutFs, "SetPoint", "TOPRIGHT", tree, "TOPRIGHT", -10, -7)
   hover(o.shutB, { { text = "Hide the side bar" } })
@@ -137,20 +140,20 @@ local function build(parent)
       if not ok then caught("the wiki view's tree wheel", err) end
     end)
   end
-  o.treeTrack = Sk.rect(tb, C.wkLine2, "ARTWORK")
-  o.treeThumb = Sk.rect(tb, C.wkDim, "OVERLAY", nil, 0.6)
+  o.treeTrack = Sk.rect(tb, C.hubLine2, "ARTWORK")
+  o.treeThumb = Sk.rect(tb, C.hubDim, "OVERLAY", nil, 0.6)
   -- the strip the tree folds into: one button, all of it
   local strip = CreateFrame("Button", nil, f)
   o.strip = strip
   call(strip, "SetPoint", "TOPLEFT", f, "TOPLEFT", 0, 0)
   call(strip, "SetPoint", "BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
   call(strip, "SetWidth", Z.shut)
-  call(Sk.rect(strip, C.wkTree, "BACKGROUND", nil, (Sk.WIKI_ALPHA or {}).wkTree or 1), "SetAllPoints", strip)
-  local sEdge = Sk.rect(strip, C.wkLine2, "BORDER")
+  call(Sk.rect(strip, C.hubShade, "BACKGROUND"), "SetAllPoints", strip)
+  local sEdge = Sk.rect(strip, C.hubLine2, "BORDER")
   call(sEdge, "SetPoint", "TOPRIGHT", strip, "TOPRIGHT", 0, 0)
   call(sEdge, "SetPoint", "BOTTOMRIGHT", strip, "BOTTOMRIGHT", 0, 0)
   call(sEdge, "SetWidth", 1)
-  o.stripFs = Sk.text(strip, "wkTree", C.wkDim)
+  o.stripFs = Sk.text(strip, "wkTree", C.hubDim)
   call(o.stripFs, "SetText", NS.WikiPage.glyph("open"))
   call(o.stripFs, "SetPoint", "TOP", strip, "TOP", 0, -7)
   call(strip, "EnableMouse", true)
@@ -166,7 +169,7 @@ local function build(parent)
   call(host, "SetClipsChildren", true)
   o.page = NS.WikiPage.create(host)
   -- a hidden measure for the glyphs (WikiPage.chooseGlyphs, once, at the first paint)
-  o.glyphFs = Sk.text(f, "wkCrumb", C.wkText)
+  o.glyphFs = Sk.text(f, "wkCrumb", C.hubText)
   call(o.glyphFs, "SetPoint", "TOPLEFT", f, "TOPLEFT", 0, 0)
   call(o.glyphFs, "SetAlpha", 0)
   b = o
@@ -183,22 +186,22 @@ end
 local function treeRow(i)
   local r = b.rows[i]
   if r then return r end
-  local Sk, C, Z = K(), K().C, WikiView.SIZE
+  local Sk, C, Z = K(), K().MIDNIGHT, WikiView.SIZE
   r = {}
   local btn = CreateFrame("Button", nil, b.treeBody)
   r.b = btn
   call(btn, "SetHeight", Z.row)
-  r.sel = Sk.rect(btn, C.wkPanel2, "BACKGROUND")
+  r.sel = Sk.rect(btn, C.hubPanel2, "BACKGROUND")
   call(r.sel, "SetAllPoints", btn)
-  r.bar = Sk.rect(btn, C.wkGold, "BORDER")
+  r.bar = Sk.rect(btn, C.hubGold, "BORDER")
   call(r.bar, "SetPoint", "TOPLEFT", btn, "TOPLEFT", 0, 0)
   call(r.bar, "SetPoint", "BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
   call(r.bar, "SetWidth", 2)
   local hl = btn:CreateTexture(nil, "HIGHLIGHT")
   call(hl, "SetAllPoints", btn)
-  Sk.fill(hl, C.wkGold, 0.08)
-  r.mark = Sk.text(btn, "wkTree", C.wkFaint)
-  r.fs = Sk.text(btn, "wkTree", C.wkDim)
+  Sk.fill(hl, C.hubGold, 0.08)
+  r.mark = Sk.text(btn, "wkTree", C.hubFaint)
+  r.fs = Sk.text(btn, "wkTree", C.hubDim)
   call(btn, "EnableMouse", true)
   if isFn(btn.RegisterForClicks) then pcall(btn.RegisterForClicks, btn, "LeftButtonUp") end
   if isFn(btn.SetScript) then
@@ -207,6 +210,7 @@ local function treeRow(i)
       if not row then return end
       local ok, err = pcall(function()
         if row.action == "map" then goMap() return end
+        if row.kind == "level" or row.kind == "offers" then NS.WikiHome.openLevel(row.id) return end
         -- a section already shown: the click folds or unfolds it; else it opens the section's page
         if row.depth == 0 and row.cur and row.hasKids then W().toggleSection(row.key) return end
         if row.kind then W().open(row.kind, row.id, row.variant) end
@@ -233,11 +237,18 @@ function WikiView.treeVisible()
   return max(1, floor((h - Z.treeTop - 4) / Z.row))
 end
 
--- the tree for the entry shown; noTree: Home (and the map) have none
+-- the tree for the entry shown; noTree: the map has none
 local function paintTree(noTree)
-  local Sk, C, Z = K(), K().C, WikiView.SIZE
+  local Sk, C, Z = K(), K().MIDNIGHT, WikiView.SIZE
   local V = WikiView.view
   local t = W().tree()
+  local e = current()
+  if NS.WikiHome then t.rows = NS.WikiHome.browse(t.rows, e and e.kind == "home") end
+  if NS.Hub and NS.Hub.liveMap and not NS.Hub.liveMap() then
+    for i = #t.rows, 1, -1 do
+      if t.rows[i].action == "map" then table.remove(t.rows, i) end
+    end
+  end
   local shut = t.shut == true
   call(b.tree, (noTree or shut) and "Hide" or "Show")
   call(b.strip, (shut and not noTree) and "Show" or "Hide")
@@ -276,9 +287,11 @@ local function paintTree(noTree)
     call(r.markB, row.hasKids and "Show" or "Hide")
     call(r.fs, "ClearAllPoints")
     call(r.fs, "SetPoint", "LEFT", r.b, "LEFT", x + 12, 0)
-    call(r.fs, "SetPoint", "RIGHT", r.b, "RIGHT", -6, 0)
+    -- (M1-236) 3 from the row's edge (6; the row itself ends 4 from the tree's): the small face is wider, and the
+    -- leaf "Recipe: Brilliant Smallfish" was newly cut by 2
+    call(r.fs, "SetPoint", "RIGHT", r.b, "RIGHT", -3, 0)
     call(r.fs, "SetText", row.title)
-    Sk.ink(r.fs, row.cur and C.wkGold or C.wkDim)
+    Sk.ink(r.fs, row.cur and C.hubGold or C.hubDim)
     call(r.sel, row.cur and "Show" or "Hide")
     call(r.bar, row.cur and "Show" or "Hide")
     call(r.b, inView and "Show" or "Hide")
@@ -314,7 +327,7 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 -- the glyphs › « » · measured once in the faces they are drawn in (as the Compendium's frame does)
-local GLYPH_ROLE = { sep = "wkCrumb", shut = "wkTree", open = "wkTree", dot = "pgFact" }
+local GLYPH_ROLE = { sep = "wkCrumb", shut = "wkTree", open = "wkTree", dot = "pgFact", times = "pgBoxValue" }
 function WikiView.chooseGlyphs()
   local WP = NS.WikiPage
   if not b or WP.glyphsChosen or not b.glyphFs then return false end
@@ -357,7 +370,12 @@ local function render(mode)
     return false
   end
   WikiView.chooseGlyphs()
-  if mode == "page" then keepCur = true end
+  local visit = W().visit and W().visit()
+  if visit ~= b.visit then
+    b.visit = visit
+    if visit and visit.treeFirst then treeFirst, keepCur = visit.treeFirst, false
+    else keepCur = true end
+  elseif mode == "page" then keepCur = true end
   local Z = WikiView.SIZE
   local noTree = e == nil or WikiView.NO_TREE[e.kind] == true
   paintTree(noTree)
@@ -367,14 +385,25 @@ local function render(mode)
   else call(b.host, "SetPoint", "TOPLEFT", WikiView.view.shut and b.strip or b.tree, "TOPRIGHT", 0, 0) end
   call(b.host, "SetPoint", "BOTTOMRIGHT", b.frame, "BOTTOMRIGHT", 0, 0)
   local pw, ph = max(1, floor(size.w - treeW + 0.5)), max(1, floor(size.h + 0.5))
+  -- Even on the same visit, a character update can change the zone,
+  -- available packs or offer summary. Reuse the sliced counts.
+  if e and e.kind == "home" and (mode == "state" or mode == "page") then W().rebuild() end
+  -- The selected stack's shortfall follows the window's bag update.
+  if e and mode == "state" and (e.kind == "writs" or e.kind == "crate") then
+    local picks = W().picks()
+    if picks.tradeTab == "crates" and picks.crate then W().rebuild() end
+  end
   local m = W().model()
   local page = b.page
+  page.kind = e and e.kind
   if m ~= nil and m ~= page.model then
     page.w, page.h = pw, ph
     page:Show(m, sameEntry(e, shownEntry))
     WikiView.log.drawn = WikiView.log.drawn + 1
-  elseif m ~= nil and (itemLate or page.w ~= pw or page.h ~= ph) then
-    page:Layout(pw, ph)                              -- folded tree, new size, a late icon: the page keeps its scroll
+  elseif m ~= nil and (itemLate or page.w ~= pw or page.h ~= ph or page.faceEpoch ~= K().faceEpoch) then
+    -- folded tree, new size, a late icon: the page keeps its scroll. (M1-236) And the small face taken late since
+    -- the page's last layout (Skin.faceEpoch): the same model at the same size, in other letters
+    page:Layout(pw, ph)
     if itemLate then WikiView.log.late = WikiView.log.late + 1 end
   end
   itemLate = false
@@ -430,21 +459,23 @@ function WikiView.scrollTree(rows)
 end
 
 -- an item the client had not loaded has arrived: one layout of the page in place a moment later
-local itemPending = false
+local itemPending
 function WikiView.itemArrived()
   if not b then return false end
   if not WikiView.shown() then itemLate = true return false end   -- review of S07, SF2: laid out at the next render
-  if itemPending then return false end
+  local model = b.page.model
+  if itemPending and itemPending == model then return false end
   local T = rawget(_G, "C_Timer")
   local function run()
-    itemPending = false
+    if itemPending == model then itemPending = nil end
+    if not b or b.page.model ~= model then return end
     if b and WikiView.shown() then
       local ok, err = pcall(b.page.Layout, b.page)
       if not ok then caught("the wiki view's icons", err) end
     end
   end
   if isTable(T) and isFn(T.After) then
-    itemPending = true
+    itemPending = model
     if not pcall(T.After, 0.2, run) then run() end
   else
     run()
@@ -477,6 +508,13 @@ end
 local function onHide(frame)
   WikiView.log.hides = WikiView.log.hides + 1
   WikiView.view.shown = false
+  local rail = b and b.page.indexRail
+  if rail and rail.results then
+    rail.leave()
+    -- Temporary views keep the same visit. Rebuild on return to bind the
+    -- controls again and apply any draft saved by leave().
+    if b.visit == W().visit() then W().rebuild() end
+  end
   untip()
 end
 
@@ -488,6 +526,15 @@ function WikiView.register()
   local ok, res = pcall(Win.view, { key = WikiView.KEY, title = WikiView.TITLE, order = WikiView.ORDER, bar = false,
     build = build, layout = layout, paint = paint, onShow = onShow, onHide = onHide })
   if not ok then caught("the wiki view (registering)", res) return false end
+  if res == true and W().beforeLeave then
+    W().beforeLeave(function(visit)
+      if b and visit == b.visit and WikiView.shown() then
+        visit.treeFirst = treeFirst
+        b.page:savePlace()
+        if b.page.indexRail and b.page.indexRail.leave then b.page.indexRail.leave() end
+      end
+    end)
+  end
   WikiView.registered = res == true
   return WikiView.registered
 end

@@ -2,6 +2,8 @@
 --
 --   NS.Pins.add{ kind = "start" | "end" | "objective" | "source", map = uiMapID, x, y, text, quest = id,
 --                key = "n:3143" } -> pinId | nil, why        (x, y in the units DB.npc(id).spawns uses: 0 to 100)
+--   NS.Pins.add{ kind = "personal", map = uiMapID | Pins.artKey(art), x, y, area = name } -> pinId | nil, why
+--                Ctrl-click on Candle's map. Named by the map coordinates. Never placed on the game's canvas.
 --   NS.Pins.add{ ..., spots = { {x, y}, ... } }   ONE entry with several spots on its map (M8: an objective's spots,
 --                thinned to Pins.SPOTS by NS.Where): counted once against the cap, drawn at every spot on both maps,
 --                removed whole. x, y may be left out (they become the first spot); a pin without spots is one spot.
@@ -11,13 +13,14 @@
 --   NS.Pins.rows() -> rows                    the legend and one row per pin, for a page or /candle print
 --   NS.Pins.legend() -> { { kind, text, hex, r, g, b } }   NS.Pins.onMap(uiMapID) -> pins placed on that map
 --   NS.Pins.dress(button, pin, size, parent, px, py)       draws one pin (used by Candle's own map too)
+--   NS.Pins.move(button, parent, px, py)      a dressed pin only moved (a glide frame of Candle's map, M1-223)
 --   NS.Pins.panel(parent) -> a small frame: legend, count, "Clear pins" (:Layout(w, h), :Refresh())
 --   /candle pins (list), /candle pins clear, /candle pins world on|off, /candle pins art candle|plain
 --
 -- A pin is a candle flame (Art/pin.tga) tinted by kind with a letter on it, or a tinted square with the letter
 -- (settings.pinArt = "plain": the fallback when the art shows as a green square, which Lua cannot detect).
 -- Pins are saved per character under settings.pins["Name-Realm"], at most Pins.CAP of them, every value read
--- back through typed readers. Pins are drawn on Candle's own map and, while settings.pinsWorld is on (default),
+-- back through typed readers. Pins are drawn on Candle's own map and, with both pinsWorld and Marks on (default),
 -- on the game's world map: plain frames of ours parented to WorldMapFrame:GetCanvas(), placed again when the map
 -- changes (hooksecurefunc / HookScript only; no pin pool, no data provider, no field written on a Blizzard table).
 -- If placing there fails, the pins stay on Candle's own map only and one chat line says so, once (until the
@@ -36,11 +39,17 @@ Pins.ART = { pin = ART .. "pin", ring = ART .. "pin_ring" }
 Pins.CAP = 100
 Pins.SPOTS = 25              -- the most spots one entry keeps (PLAN 5c)
 Pins.MULTI_SIZE = 0.75       -- a spot of a several-spot entry is drawn this much smaller (guessed)
-Pins.KINDS = { "start", "end", "objective", "source" }
-Pins.LABEL = { start = "Starts", ["end"] = "Ends", objective = "Objective", source = "Item source" }
+Pins.KINDS = { "start", "end", "objective", "source", "personal", "herb", "ore", "fish", "creature" }
+Pins.LABEL = { start = "Starts", ["end"] = "Ends", objective = "Objective", source = "Item source", personal = "Your pin" }
 Pins.LONG = { start = "Where a quest starts", ["end"] = "Where a quest is handed in", objective = "Where an objective is",
-              source = "Where an item a quest needs comes from" }
-Pins.HEX = { start = "ffffd100", ["end"] = "ff5ae05a", objective = "ffff6a33", source = "ff73b8ff" }
+              source = "Where an item a quest needs comes from", personal = "Your pin on Candle's map" }
+Pins.HEX = { start = "ffffd100", ["end"] = "ff5ae05a", objective = "ffff6a33", source = "ff73b8ff", personal = "ff4affed" }
+Pins.SYMBOL = { herb = "skill:182", ore = "skill:186", fish = "skill:356", creature = "creature:none" }
+Pins.LABEL.herb, Pins.LABEL.ore, Pins.LABEL.fish, Pins.LABEL.creature = "Herb", "Ore", "Fish", "Creature"
+Pins.HEX.herb, Pins.HEX.ore, Pins.HEX.fish, Pins.HEX.creature = "ffa5e881", "ffffba72", "ff86caff", "ffff978a"
+for k in pairs(Pins.SYMBOL) do Pins.LONG[k] = Pins.LABEL[k] .. " · possible locations" end
+Pins.HINT = "Hold Ctrl and left-click the map to drop a pin. Repeat on the pin to remove it."
+Pins.RADIUS = 13             -- the personal pin's ring and hit radius, fixed in UI units at every zoom
 Pins.WORLD_SIZE = 0.026      -- a pin on the game's map: this share of the canvas's width (guessed)
 
 local function isTable(x) return type(x) == "table" end
@@ -100,7 +109,13 @@ local function settings()
   return db.settings
 end
 
-function Pins.worldOn() return rdBool(settings(), "pinsWorld", true) end
+-- The game map's filter hides pins without changing the player's separate pin preference.
+local function worldEnabled() return rdBool(settings(), "pinsWorld", true) end
+function Pins.worldOn()
+  local WM = NS.WorldMap
+  if isTable(WM) and isFn(WM.on) and not WM.on() then return false end
+  return worldEnabled()
+end
 function Pins.artMode() return rdEnum(settings(), "pinArt", "candle", { "candle", "plain" }) end
 
 local function charKey()
@@ -136,11 +151,31 @@ local function cleanSpots(t)
 end
 Pins.cleanSpots = cleanSpots
 
+-- An art map has no game map ID. Only a personal pin may use this local address, one per picture and floor.
+function Pins.artKey(art)
+  if not isTable(art) or type(art.art) ~= "string" then return nil end
+  return "art:" .. art.art .. ":" .. tostring(art.floor or 1)
+end
+
+local function artKey(t)
+  local key = rdStr(t, "map", "", 96)
+  return key:match("^art:[%w_:%-]+:%d+$")
+end
+
+-- Round the name like the cursor readout. Placement keeps the original coordinates.
+local function coordinates(x, y)
+  return string.format("%.1f, %.1f", math.floor(x * 10 + 0.5) / 10, math.floor(y * 10 + 0.5) / 10)
+end
+
 -- one saved pin, read through the typed readers; nil when it is not a pin
 local function clean(p)
   if not isTable(p) then return nil end
   local id = rdNum(p, "id", nil, 1, 1e9, true)
-  local map = rdNum(p, "map", nil, 1, 1e7, true)
+  local kind = rdEnum(p, "kind", "start", Pins.KINDS)
+  -- Core's typed readers discard mismatches. Pick the right one before reading the saved value.
+  local map
+  if kind == "personal" and type(p.map) == "string" then map = artKey(p)
+  else map = rdNum(p, "map", nil, 1, 1e7, true) end
   local x = rdNum(p, "x", nil, 0, 100)
   local y = rdNum(p, "y", nil, 0, 100)
   local spots = cleanSpots(rawget(p, "spots"))
@@ -148,8 +183,9 @@ local function clean(p)
   if not (id and map and x and y) then return nil end
   local key = rdStr(p, "key", nil, 40)
   if key and not key:match("^[noi]:%d+$") then key = nil end
-  return { id = id, map = map, x = x, y = y, kind = rdEnum(p, "kind", "start", Pins.KINDS),
-           text = rdStr(p, "text", "", 120), quest = rdNum(p, "quest", nil, 1, 1e7, true), key = key,
+  return { id = id, map = map, x = x, y = y, kind = kind, note = rdStr(p, "note", nil, 120), area = rdStr(p, "area", nil, 120),
+           text = kind == "personal" and coordinates(x, y) or rdStr(p, "text", "", 120),
+           quest = rdNum(p, "quest", nil, 1, 1e7, true), key = key,
            label = rdStr(p, "label", nil, 4), at = rdNum(p, "at", nil, 0, nil), spots = spots }
 end
 
@@ -182,8 +218,8 @@ local function load()
   return list
 end
 
-local function changed()
-  if isFn(Pins.worldRefresh) then pcall(Pins.worldRefresh) end
+local function changed(candleOnly)
+  if not candleOnly and isFn(Pins.worldRefresh) then pcall(Pins.worldRefresh) end
   for _, fn in ipairs(listeners) do
     local ok, err = pcall(fn)
     if not ok and isFn(NS.print) then NS.print("Pins: " .. tostring(err)) end
@@ -240,9 +276,12 @@ function Pins.add(t)
   end
   local map, x, y = tonumber(t.map), tonumber(t.x), tonumber(t.y)
   if spots and (x == nil or y == nil) then x, y = spots[1][1], spots[1][2] end
-  if not map or map < 1 or map ~= math.floor(map) then return nil, "no map" end
-  if not x or not y or x < 0 or x > 100 or y < 0 or y > 100 then return nil, "no place on the map" end
   local kind = t.kind == nil and "start" or t.kind
+  if not map or map < 1 or map > 1e7 or map ~= math.floor(map) then
+    map = kind == "personal" and artKey(t)
+    if not map then return nil, "no map" end
+  end
+  if not x or not y or x ~= x or y ~= y or x < 0 or x > 100 or y < 0 or y > 100 then return nil, "no place on the map" end
   local okKind = false
   for _, k in ipairs(Pins.KINDS) do if k == kind then okKind = true end end
   if not okKind then return nil, "unknown kind of pin" end
@@ -250,6 +289,7 @@ function Pins.add(t)
   local quest = tonumber(t.quest)
   if quest and (quest < 1 or quest ~= math.floor(quest)) then quest = nil end
   local text = type(t.text) == "string" and t.text:sub(1, 120) or ""
+  if kind == "personal" then text = coordinates(x, y) end
   local list = load()
   for _, p in ipairs(list) do      -- the same thing pinned again: the pin it already has
     if p.map == map and p.kind == kind and p.key == key and p.quest == quest then
@@ -269,11 +309,14 @@ function Pins.add(t)
   end
   local i = 1
   while used[labelFor(i)] do i = i + 1 end
+  local clock = rawget(_G, "time")
+  local ok, at
+  if isFn(clock) then ok, at = pcall(clock) end
   local pin = { id = id + 1, map = map, x = x, y = y, kind = kind, text = text, quest = quest, key = key,
-                label = labelFor(i), at = isFn(rawget(_G, "time")) and time() or nil, spots = spots }
+                label = labelFor(i), at = ok and at or nil, spots = spots, area = rdStr(t, "area", nil, 120) }
   list[#list + 1] = pin
   Pins.newest = pin.id
-  changed()
+  changed(kind == "personal")
   return pin.id
 end
 
@@ -282,7 +325,7 @@ function Pins.remove(id)
   for i, p in ipairs(list) do
     if p.id == id then
       table.remove(list, i)
-      changed()
+      changed(p.kind == "personal")
       return true
     end
   end
@@ -343,14 +386,16 @@ function Pins.resetRects() rectCache = {} end
 
 -- The pins shown on a map: those pinned on it, and those on a map inside it (placed through the child's rect on
 -- this map). Each is a copy with x, y on this map.
-function Pins.onMap(mapID)
-  mapID = tonumber(mapID)
+function Pins.onMap(mapID, gameCanvas)
+  mapID = tonumber(mapID) or mapID
   local out = {}
   if not mapID then return out end
   for _, p in ipairs(load()) do
-    if p.map == mapID then
+    if gameCanvas and p.kind == "personal" then
+      -- Private to Candle, including on the game's parent maps.
+    elseif p.map == mapID then
       out[#out + 1] = copy(p)
-    else
+    elseif type(p.map) == "number" and type(mapID) == "number" then
       local r = rectOn(p.map, mapID)
       if r then
         local c = copy(p)
@@ -367,9 +412,28 @@ function Pins.onMap(mapID)
   return out
 end
 
+function Pins.symbol(p)
+  local D = NS.HubTabMonstersData
+  if p.kind == "creature" and p.key and D and D.kindOf then
+    local kind = D.kindOf(tonumber(p.key:match("^n:(%d+)$")))
+    if kind then return "creature:" .. kind.key end
+  end
+  return Pins.SYMBOL[p.kind]
+end
+
+function Pins.title(p)
+  return p.note or (p.text ~= "" and p.text or Pins.LABEL[p.kind])
+end
+
 function Pins.tip(p)
   local lines = { p.label .. "  " .. (p.text ~= "" and p.text or Pins.LABEL[p.kind]) }
+  if p.note then lines[#lines + 1] = p.note end
   lines[#lines + 1] = "|c" .. Pins.HEX[p.kind] .. Pins.LONG[p.kind] .. "|r"
+  if p.kind == "personal" then
+    lines[#lines + 1] = p.area or mapName(p.map)
+    lines[#lines + 1] = "|cffb0b0b0Ctrl-left-click to remove this pin.|r"
+    return lines
+  end
   if p.quest and isTable(NS.DB) and isFn(NS.DB.quest) then
     local ok, q = pcall(NS.DB.quest, p.quest)
     if ok and isTable(q) and q.name then lines[#lines + 1] = "Quest: " .. q.name end
@@ -385,6 +449,54 @@ function Pins.tip(p)
   return lines
 end
 
+-- Personal coordinates stay in the tooltip when a player adds a note.
+-- A folded paper symbol appears on the marker and at the left of the saved entry.
+function Pins.paper(frame, shown, inset)
+  local paper = rawget(frame, "kPaper")
+  if not paper and shown then
+    paper = {}
+    frame.kPaper = paper
+    for i = 1, 3 do
+      local line = NS.Skin.rect(frame, i == 1 and NS.Skin.C.hubGold or NS.Skin.C.hubWin, "OVERLAY", i)
+      line:SetSize(i == 1 and 9 or 5, i == 1 and 11 or 1)
+      line:SetPoint("CENTER", frame, "LEFT", inset or 0, i == 1 and 0 or i == 2 and 2 or -1)
+      paper[i] = line
+    end
+  end
+  if paper then for _, line in ipairs(paper) do line:SetShown(shown == true) end end
+end
+
+-- (M1-230, the owner's chosen picture) The nearby spots of one saved subject are ONE badge (its picture and letter)
+-- and small squares, a dotted line of beads from each square to the badge. offset: nil for the badge, else the way to
+-- it, { x, y, dots = { { x, y } ... } } (Marks.grouping). The beads are the square's own textures: they move with it.
+-- Hovering the subject's row (focus) shows every spot's whole badge; the lines stay. px: a bead's size (3).
+function Pins.group(b, pin, offset, focus, px)
+  if not isTable(b.kSymbol) or not Pins.SYMBOL[pin.kind] or b.kPlain then return end
+  offset = isTable(offset) and offset or nil
+  b.kOffset = offset
+  local small = offset ~= nil and not focus
+  local r, g, blue = rgb(Pins.HEX[pin.kind])
+  if small then
+    if not isTable(b.kSquare) then
+      b.kSquare = NS.Skin.rect(b, NS.Skin.C.hubGold, "OVERLAY")
+      b.kSquare:SetPoint("CENTER", b, "CENTER", 0, 0)
+    end
+    b.kSquare:SetSize((px or 3) * 5 / 3, (px or 3) * 5 / 3)
+    b.kSquare:SetColorTexture(r, g, blue, 1)
+  end
+  local dots = offset and offset.dots or nil
+  if (dots and #dots > 0) or isTable(rawget(b, "kJoin")) then
+    b.kJoin = NS.Skin.joinDots(b, rawget(b, "kJoin"), dots, { r, g, blue }, px or 3)
+  end
+  if isTable(b.kSquare) then b.kSquare:SetShown(small) end
+  b.kSymbol.frame:SetShown(not small)
+  b.kLetter:SetShown(not small)
+  b.kArt:ClearAllPoints()
+  if small then b.kArt:SetSize((px or 3) * 3, (px or 3) * 3) b.kArt:SetPoint("CENTER", b, "CENTER", 0, 0)
+  else b.kArt:SetAllPoints(b) end
+  b:SetAlpha(focus == false and .22 or 1)
+end
+
 -- Draw one pin on a button of ours: art, tint, letter; placed so the spot is (px, py) from parent's top left.
 -- The flame's spot is its round body, 1/8 of its height below the texture's centre (Art/pin.tga).
 function Pins.dress(b, p, size, parent, px, py)
@@ -396,11 +508,66 @@ function Pins.dress(b, p, size, parent, px, py)
     pcall(b.kLetter.SetJustifyH, b.kLetter, "CENTER")
   end
   local r, g, bl = rgb(Pins.HEX[p.kind] or Pins.HEX.start)
+  -- Keep the edge visible around an objective or giver above the pin. Buttons are pooled across kinds.
+  if p.kind == "personal" and not plain then
+    if not isTable(b.kRing) then
+      b.kRing = b:CreateTexture(nil, "BACKGROUND")
+      b.kRing:SetTexture(Pins.ART.ring)
+      b.kRing:SetSize(Pins.RADIUS * 2, Pins.RADIUS * 2)
+      b.kRing:SetVertexColor(r, g, bl, 1)
+    end
+    b.kRing:ClearAllPoints()
+    b.kRing:SetPoint("CENTER", parent, "TOPLEFT", px, -py)
+    b.kRing:Show()
+    b.kRingOn = true
+  else
+    if isTable(b.kRing) then b.kRing:Hide() end
+    b.kRingOn = false
+  end
+  if isTable(b.kSymbol) then
+    b.kSymbol.frame:Hide()
+    b.kLetter:Show()
+    b.kArt:ClearAllPoints()
+    b.kArt:SetAllPoints(b)
+    b:SetAlpha(1)
+    if isTable(b.kJoin) then
+      for _, dot in ipairs(b.kJoin) do dot:Hide() end
+    end
+    if isTable(b.kSquare) then b.kSquare:Hide() end
+  end
+  b.kPlain, b.kOffset = plain, nil
+  Pins.paper(b, p.note ~= nil)
+
+  if Pins.SYMBOL[p.kind] and not plain and isTable(NS.Skin) then
+    if not isTable(b.kSymbol) then
+      b.kSymbol = NS.Skin.kind(b)
+      b.kSymbol.frame:SetPoint("RIGHT", b, "CENTER", 1, 0)
+    end
+    b:ClearAllPoints()
+    b:SetSize(size * 1.7, size)
+    b:SetPoint("CENTER", parent, "TOPLEFT", px, -py)
+    b.kDy = 0
+    -- (M1-230) the picture's pin: a dark box with round ends and a light edge (Art/badge_pill.tga, drawn by
+    -- tools/make_art.py), the thing's own picture at its left, its letter at its right
+    local edge = NS.Skin.FLAG_INK
+    b.kArt:SetTexture(NS.Skin.BADGE_PILL)
+    b.kArt:SetVertexColor(edge[1], edge[2], edge[3], 1)
+    b.kSymbol:Set(Pins.symbol(p), math.floor(size * .72))
+    b.kSymbol.frame:Show()
+    b.kLetter:ClearAllPoints()
+    b.kLetter:SetPoint("CENTER", b, "CENTER", size * .42, 0)
+    NS.Skin.font(b.kLetter, "num", math.max(9, math.floor(size * (#p.label > 1 and .55 or .8))), 9)
+    b.kLetter:SetText(p.label)
+    b.kLetter:SetTextColor(r, g, bl, 1)
+    b:Show()
+    return
+  end
   b:ClearAllPoints()
   if plain then
     local s = math.floor(size * 0.7 + 0.5)
     b:SetSize(s, s)
     b:SetPoint("CENTER", parent, "TOPLEFT", px, -py)
+    b.kDy = 0
     pcall(b.kArt.SetTexture, b.kArt, nil)
     b.kArt:SetColorTexture(r, g, bl, 0.95)
     b.kLetter:ClearAllPoints()
@@ -408,6 +575,7 @@ function Pins.dress(b, p, size, parent, px, py)
   else
     b:SetSize(size, size)
     b:SetPoint("CENTER", parent, "TOPLEFT", px, -py + size / 8)
+    b.kDy = size / 8
     b.kArt:SetTexture(Pins.ART.pin)
     pcall(b.kArt.SetVertexColor, b.kArt, r, g, bl, 1)
     b.kLetter:ClearAllPoints()
@@ -417,6 +585,18 @@ function Pins.dress(b, p, size, parent, px, py)
   pcall(b.kLetter.SetTextColor, b.kLetter, 0, 0, 0, 1)
   b.kPlain = plain
   b:Show()
+end
+
+-- A pin dressed by Pins.dress moved to (px, py) of parent, as dress anchors it (the flame's body on the spot, the
+-- personal pin's ring with it). Nothing else is touched: a glide frame of Candle's map (M1-223).
+function Pins.move(b, parent, px, py)
+  local dy = rawget(b, "kDy")
+  b:ClearAllPoints()
+  b:SetPoint("CENTER", parent, "TOPLEFT", px, -py + (type(dy) == "number" and dy or 0))
+  if rawget(b, "kRingOn") == true and isTable(rawget(b, "kRing")) then
+    b.kRing:ClearAllPoints()
+    b.kRing:SetPoint("CENTER", parent, "TOPLEFT", px, -py)
+  end
 end
 
 -- ---- the game's world map ----------------------------------------------------------------------------------------
@@ -481,7 +661,7 @@ local function placeAll()
   if not isTable(canvas) then error("the world map's canvas is not a frame") end
   local mapID = isFn(wm.GetMapID) and tonumber((wm:GetMapID())) or nil
   local cw, ch = tonumber((canvas:GetWidth())), tonumber((canvas:GetHeight()))
-  local pins = mapID and Pins.onMap(mapID) or {}
+  local pins = mapID and Pins.onMap(mapID, true) or {}
   if not cw or not ch or cw <= 0 or ch <= 0 then pins = {} end     -- not laid out yet: placed on the next change
   -- the flames' frame level: from WorldMap.lua's adapter (above the game's explored-area layer, which hid frames a
   -- little above the canvas's own level on every zone map; 2026-11-19), else the canvas's level + 100 as before
@@ -499,7 +679,7 @@ local function placeAll()
   end
   local size = math.max(16, math.floor((cw or 0) * Pins.WORLD_SIZE + 0.5))
   local small = math.max(12, math.floor(size * Pins.MULTI_SIZE + 0.5))
-  local i = 0
+  local i, points, at = 0, {}, {}
   for _, p in ipairs(pins) do                       -- every spot of an entry: one frame each
     local spots = Pins.spotsOf(p)
     for _, s in ipairs(spots) do
@@ -510,7 +690,18 @@ local function placeAll()
       f:SetFrameLevel(flameLvl)
       local x, y = (s[1] / 100) * cw, (s[2] / 100) * ch
       Pins.dress(f, p, #spots > 1 and small or size, canvas, x, y)
+      if Pins.SYMBOL[p.kind] then
+        at[#at + 1] = f
+        points[#points + 1] = { x = x, y = -y, key = p.id }
+      end
     end
+  end
+  -- (M1-230) one subject's nearby spots: one badge, small squares and their dotted lines. The canvas has its own
+  -- units, so every length follows the pin's size there (15 on Candle's own map).
+  if #at > 0 then
+    local k = small / 15
+    local out = NS.Marks.grouping(points, { radius = 60 / k, halfW = 15 * 0.85, halfH = 7.5, scale = k })
+    for j, f in ipairs(at) do Pins.group(f, f.pin, out[j] or nil, nil, 3 * k) end
   end
   for j = i + 1, #world.frames do world.frames[j]:Hide() end
   world.shown, world.map, world.entries = i, mapID or false, #pins
@@ -544,6 +735,7 @@ end
 -- ---- rows, panel, settings, commands ----------------------------------------------------------------------------------
 
 local function place(p)
+  if p.kind == "personal" then return p.area or mapName(p.map) end
   local n = Pins.count(p)
   if n > 1 then return string.format("%s, %d spots", mapName(p.map), n) end
   return string.format("%s %.1f, %.1f", mapName(p.map), p.x, p.y)
@@ -556,7 +748,7 @@ function Pins.rows()
     out[#out + 1] = { kind = "legend", pinKind = l.kind, left = "|c" .. l.hex .. "*|r " .. l.text, right = l.long }
   end
   if #list == 0 then
-    out[#out + 1] = { kind = "none", empty = true, left = "No pins. \"Pin on map\" in a quest's details adds one." }
+    out[#out + 1] = { kind = "none", empty = true, left = "No pins. " .. Pins.HINT }
     return out
   end
   for _, p in ipairs(list) do
@@ -568,7 +760,7 @@ function Pins.rows()
                { text = "Clear pins", func = function() Pins.clear() end } } }
   end
   out[#out + 1] = { kind = "count", left = #list .. (#list == 1 and " pin" or " pins") .. " (at most " .. Pins.CAP .. ")",
-    right = Pins.worldOn() and (world.failed and "Candle's map only (could not put them on the game's map)" or "also on the game's map") or "Candle's map only" }
+    right = Pins.worldOn() and (world.failed and "Candle's map only (could not put them on the game's map)" or "Quest pins also on the game's map") or "Candle's map only" }
   return out
 end
 
@@ -604,7 +796,27 @@ local function say(text)
   if isFn(NS.print) then NS.print(text) elseif isFn(rawget(_G, "print")) then print(text) end
 end
 
+local function worldStatus()
+  if not worldEnabled() then return "off" end
+  if not Pins.worldOn() then return "on (hidden by Marks off)" end
+  return world.failed and "on (failed this session)" or "on"
+end
+
 function Pins.command(rest)
+  local op, label, note = tostring(rest):match("^%s*(%a+)%s+(%w+)%s*(.-)%s*$")
+  if op and op:lower() == "note" then
+    if #note > 120 or note:find("[|%c]") then say("Use plain text up to 120 bytes for a pin note.") return end
+    for _, pin in ipairs(load()) do
+      if pin.label == label:upper() then
+        pin.note = note ~= "" and note or nil
+        changed(pin.kind == "personal")
+        say(pin.label .. "  " .. Pins.title(pin))
+        return
+      end
+    end
+    say("No pin with that letter.")
+    return
+  end
   rest = type(rest) == "string" and rest:lower():gsub("^%s+", ""):gsub("%s+$", "") or ""
   local S = settings()
   if rest == "clear" then
@@ -617,7 +829,7 @@ function Pins.command(rest)
     if S then S.pinsWorld = val == "on" end
     if val == "on" then world.failed, world.told, world.why = false, false, false end   -- the player asks: try again
     Pins.worldRefresh()
-    say("Pins on the game's world map: " .. val .. ".")
+    say("Pins on the game's world map: " .. worldStatus() .. ".")
     return
   end
   if word == "art" and (val == "candle" or val == "plain") then
@@ -627,15 +839,16 @@ function Pins.command(rest)
     return
   end
   local list = load()
+  say(Pins.HINT .. "  /candle pins note A your text")
   if #list == 0 then
     say("No pins. \"Pin on map\" in a quest's box adds one; /candle pins clear removes them all; /candle pins world on|off"
-      .. " and /candle pins art candle|plain are the settings (now " .. (Pins.worldOn() and (world.failed and "on (failed this session)" or "on") or "off") .. ", "
+      .. " and /candle pins art candle|plain are the settings (now " .. worldStatus() .. ", "
       .. Pins.artMode() .. ").")
     return
   end
   say(#list .. (#list == 1 and " pin" or " pins") .. " (at most " .. Pins.CAP .. "):")
   for _, p in ipairs(list) do
-    say("  " .. p.label .. "  " .. (p.text ~= "" and p.text or Pins.LABEL[p.kind]) .. " - " .. Pins.LABEL[p.kind] ..
+    say("  " .. p.label .. "  " .. Pins.title(p) .. " - " .. Pins.LABEL[p.kind] ..
       ", " .. place(p))
   end
   if world.failed then say("  Candle could not put them on the game's map; they show on Candle's map (/candle pins world on tries again).") end
@@ -643,7 +856,7 @@ end
 
 if isFn(NS.command) then
   pcall(NS.command, "pins", Pins.command,
-    "pins [clear | world on|off | art candle|plain]: your map pins; world = also on the game's world map, art = flames or plain squares")
+    "pins [clear | note A text | world on|off | art candle|plain]: your pins. World also shows quest pins on the game's map, art selects flames or squares.")
 end
 
 -- The Settings card ("Map pins") went with the old window (2026-11-18): /candle pins world on|off and

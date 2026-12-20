@@ -22,6 +22,12 @@ KoboldsShinyEngine = E
 
 local floor, ceil, max, min, abs, huge = math.floor, math.ceil, math.max, math.min, math.abs, math.huge
 
+-- Never query IDs that timed out because this client cannot load them (addon_noload.json).
+local unloadable = { [20816] = true, [21877] = true, [25707] = true, [25843] = true, [30817] = true }
+function E.scannable(id)
+  return type(id) == "number" and id > 0 and not unloadable[id]
+end
+
 local function round(x)
   return floor(x + 0.5)
 end
@@ -264,11 +270,18 @@ function E.new(db, env)
   ctx.vendPrice = vendPrice
 
   -- A part can be crafted when a recipe makes it and the character can use that recipe.
+  local function eligible(r)
+    return not r.requiresKnown or (env.known and env.known(r) == true) or false
+  end
+  ctx.eligible = eligible
+
   local function makerOf(item)
     local it = items[item]
     if it and it.raw then return nil end
     local r = maker[item]
-    if r and (ban[r.id] or learnCost(r) == nil) then return nil end
+    -- The first maker is part of the cost contract. Never substitute another
+    -- profession's transmute when the chosen smelt is unavailable, or vice versa.
+    if r and (not eligible(r) or ban[r.id] or learnCost(r) == nil) then return nil end
     if r and env.canMake and not env.canMake(r) then return nil end
     return r
   end
@@ -279,7 +292,7 @@ function E.new(db, env)
 
   local function learnOf(r)
     local v = env.learnAt and env.learnAt(r)
-    return v or r.learn
+    return v or r.learn or huge
   end
   ctx.learnOf = learnOf
 
@@ -345,7 +358,7 @@ function E.new(db, env)
   end
 
   function recipeCost(r, seen)
-    local cost, time, casts, ok = 0, castOf(r), 1, true
+    local cost, time, casts, ok = 0, castOf(r), 1, eligible(r)
     for _, reg in ipairs(r.regs) do
       local n, q = reg[1], reg[2]
       local p
@@ -548,6 +561,7 @@ function E.new(db, env)
   -- Materials to buy and parts to make for `mult` crafts of r (both insertion-ordered sums). Materials set to
   -- "have it" go to buy.have, a third sum that nothing prices.
   local function bomOf(r, mult, buy, made, seen)
+    if not eligible(r) then return end
     seen = seen or { [seenKey(r)] = true }
     for _, reg in ipairs(r.regs) do
       local n, need = reg[1], reg[2] * mult
@@ -639,6 +653,7 @@ function E.new(db, env)
 
   -- Material cost of the NEXT craft of r when `used` ([item] = units) has already been bought.
   local function craftCostAt(r, used)
+    if not eligible(r) then return nil end
     local B = bomSup(r)
     if not B then return nil end
     local c, short = 0, nil
@@ -872,9 +887,10 @@ function E.new(db, env)
 
   -- May the route use this recipe? One you know always; otherwise a trainer recipe with a confirmed source.
   local function allowed(r)
-    if o.exclude[r.id] or ban[r.id] then return false end
+    if not eligible(r) or o.exclude[r.id] or ban[r.id] then return false end
     local k = env.known and env.known(r)
     if k then return true end
+    if not r.learn then return false end
     if not ((o.items or r.src ~= "R") and (o.guess or not r.guess)) then return false end
     return learnCost(r) ~= nil   -- one that cannot be got at all stays out
   end
@@ -1334,7 +1350,7 @@ function E.scanItems(db, prof, want)
   want = want or {}
   local ids, seen = {}, {}
   local function add(id)
-    if id and id > 0 and not seen[id] then
+    if E.scannable(id) and not seen[id] then
       seen[id] = true
       ids[#ids + 1] = id
     end
@@ -1349,7 +1365,7 @@ function E.scanItems(db, prof, want)
   end
   local list = {}
   for _, r in ipairs(db.byProf[prof] or {}) do
-    if (want.skill == nil or (r.col and r.grey > want.skill)) and (want.to == nil or r.learn <= want.to)
+    if (want.skill == nil or (r.col and r.grey > want.skill)) and (want.to == nil or (r.learn and r.learn <= want.to) or (want.known and want.known[r.id]))
         and (want.use == nil or want.use(r)) then
       list[#list + 1] = r
     end
@@ -1377,7 +1393,7 @@ end
 function E.allItems(db)
   local ids, seen = {}, {}
   local function add(id)
-    if id and id > 0 and not seen[id] then
+    if E.scannable(id) and not seen[id] then
       seen[id] = true
       ids[#ids + 1] = id
     end
@@ -1404,7 +1420,7 @@ end
 function E.routeItems(ctx, segs)
   local ids, seen = {}, {}
   local function add(id)
-    if id and id > 0 and not seen[id] then
+    if E.scannable(id) and not seen[id] then
       seen[id] = true
       ids[#ids + 1] = id
     end

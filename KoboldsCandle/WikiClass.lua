@@ -1,12 +1,9 @@
 -- Kobold's Candle: the Compendium's class and race pages and the "Classes and races" landing (ticket M1-049,
 -- notes/wiki-class.md). LOGIC ONLY: no game call, no frame. It words what WikiClassData.lua reads (Kobold DB's parts)
 -- and what the game says of a spell (Wiki.spellName / Wiki.spellFacts: WikiPage's painters ask the client) into the
--- page model Wiki.lua defines; WikiPage.lua draws it. The layout is the HTML prototype's
--- (docs/work/kobolds-compendium/prototype/sections/classes.js, tools/shots/classes_0.png .. classes_2.png), frozen by
--- the owner: the same blocks in the same order with the same words.
---
+-- page model Wiki.lua defines; WikiPage.lua draws it.
 -- Registered page kinds:
---   "classes"            the section's own page (the landing): Classes | Races (variant or the picker "view")
+--   "classes"            the section's own page (the landing): playable pair picker (M1-215)
 --   "class"  (class id)  a class: tabs in the header (Overview, Spells, Talents, Trainers, Quests, Items), kept on the
 --                        page's history entry (Wiki.setTab; back / forward / refresh keep it)
 --   "race"   (race id)   a race: racial traits, classes, other races of its side; the info box
@@ -33,13 +30,9 @@ local EMPTY = {}
 local function nd() return W().noData() end
 local function num(n) return W().num(n) end
 
-WCl.MISSING = "Kobold DB's Compendium part (KoboldDB_Compendium) is not installed: the classes and races come from it."
+WCl.MISSING = "Class and race information is unavailable."
 WCl.NOT_IN = "Not in the database"
 WCl.SIDE = { H = "Horde", A = "Alliance" }
-WCl.MARKS = { ["~"] = "the original game's (CMaNGOS), not seen in WoW Forever", F = "seen in WoW Forever (EG Link's players)",
-  G = "read in WoW Forever from the trainer's own window" }
-WCl.FEE_NOTE = "F after a fee: a WoW Forever source, no count; G: read in WoW Forever from the trainer's window;"
-  .. " ~ the original game's number."
 -- the race's picture: the game's character icons (the prototype's PORT, by the client's file name); a race with none
 -- has its side's banner
 WCl.PORTRAIT = { Human = "Human", Orc = "Orc", Dwarf = "Dwarf", NightElf = "NightElf", Scourge = "Undead",
@@ -137,21 +130,14 @@ function WCl.treeNames(cid)
   for _, t in ipairs(CD().trees(cid)) do out[#out + 1] = t.name or ("tree " .. tostring(t.id)) end
   return #out > 0 and concat(out, ", ") or nil
 end
-local function racialNames(race)
-  local seen, n = {}, 0
-  for _, r in ipairs(CD().racials(race)) do
-    local k = WCl.spellName(r.spell) or ("#" .. tostring(r.spell))
-    if not seen[k] then seen[k] = true n = n + 1 end
-  end
-  return n
-end
-function WCl.startText(race)
+function WCl.startText(race, cid)
+  local starts = CD().starts(race, cid)
   local out = {}
-  for _, z in ipairs(CD().starts(race)) do
+  for _, z in ipairs(starts) do
     if z.name then out[#out + 1] = z.name end
   end
   if #out == 0 then return nil end
-  return "~ " .. concat(out, ", ")
+  return concat(out, ", "), #starts == 1 and starts[1].map or nil
 end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -162,28 +148,11 @@ WCl.CLASS_COLUMNS = {
   { key = "name", title = "Class", kind = "link", min = 110, flex = 0.6, withIcon = function(r) return classFile(r.id) end },
   { key = "power", title = "Resource", min = 70, flex = 0.4, text = function(r) return CD().POWER[r.power] or nd() end,
     value = function(r) return CD().POWER[r.power] end },
-  { key = "trees", title = "Talent trees", min = 150, flex = 1.2, text = function(r) return WCl.treeNames(r.id) or nd() end,
-    value = function(r) return WCl.treeNames(r.id) end },
-  { key = "talents", title = "Talents", kind = "number", width = 58, align = "RIGHT", value = function(r) return #CD().talents(r.id) end },
-  { key = "spells", title = "Spells", kind = "number", width = 52, align = "RIGHT", value = function(r) return WCl.spellCount(r.id) end },
-  { key = "lessons", title = "Lessons", kind = "number", width = 58, align = "RIGHT", value = function(r) return #CD().lessons(r.id) end },
-  { key = "trainers", title = "Trainers", kind = "number", width = 60, align = "RIGHT", value = function(r) return #CD().trainers(r.id) end },
 }
 
-local function classNames(r)
-  local out = {}
-  for _, c in ipairs(CD().classesOfRace(r)) do out[#out + 1] = c.name end
-  return #out > 0 and concat(out, ", ") or nil
-end
 WCl.RACE_COLUMNS = {
-  { key = "name", title = "Race", kind = "link", min = 130, flex = 0.7, withIcon = function(r) return WCl.raceIcon(r) end },
-  { key = "level", title = "Starts at level", kind = "number", width = 96, align = "RIGHT",
-    value = function(r) return r.starting_level end },
-  { key = "classes", title = "Classes it can be", min = 150, flex = 1.2, text = function(r) return classNames(r) or nd() end,
-    value = function(r) return classNames(r) end },
-  { key = "traits", title = "Racial traits", kind = "number", width = 80, align = "RIGHT", value = function(r) return racialNames(r.id) end },
-  { key = "start", title = "Starts in", min = 110, flex = 0.7, text = function(r) return WCl.startText(r.id) or nd() end,
-    value = function(r) return WCl.startText(r.id) end },
+  { key = "name", title = "Race", kind = "link", min = 155, flex = 1, withIcon = function(r) return WCl.raceIcon(r) end },
+  { key = "start", title = "Starting zone", min = 110, flex = 1, text = function(r) return r.start or "Unknown" end },
 }
 
 -- a column whose cell can say "no data yet" is at least this wide (the other pages' Level columns, WikiCreature's and
@@ -203,21 +172,42 @@ WCl.OVER_COLUMNS = {
   { key = "text", title = "What it does (lowest rank)", min = 160, flex = 1.4, text = textCell, sortable = false },
 }
 
-local function feeText(r) return tonumber(r.fee) and W().money(r.fee) or nd() end
+local function lessonLink(r)
+  if r.member then return { kind = "spell", id = r.member.base, variant = tostring(r.spell) } end
+end
+local function lessonColour(r, palette)
+  if r.member then return (palette or NS.Skin.C).pgLink end
+end
+local function lessonRows(cid, lessons)
+  local members, rows = CD().lessonMembers(cid), {}
+  for i, l in ipairs(lessons) do
+    local m = members[l.spell]
+    local name = WCl.spellName(l.spell) or (m and m.name) or ("spell " .. l.spell)
+    rows[i] = { id = l.spell, spell = l.spell, level = l.level, fee = l.fee, mark = l.mark, member = m,
+      name = name .. (m and m.rank and m.rank ~= "" and (" · " .. m.rank) or "") }
+  end
+  return rows
+end
+local function feeText(r) return tonumber(r.fee) and W().money(r.fee) or "—" end
+local function castText(r)
+  return WCl.cast(facts(r.spell)) or (r.member and WCl.cast(r.member)) or "—"
+end
+local function cooldownText(r)
+  return WCl.secs(facts(r.spell).cooldownMs or (r.member and r.member.cooldownMs)) or "—"
+end
 WCl.SPELL_COLUMNS = {
-  { key = "level", title = "Level", kind = "number", width = ND_W, align = "RIGHT",
-    text = function(r) return r.level and tostring(r.level) or nd() end },
-  { key = "name", title = "Spell", min = 130, flex = 1, text = function(r) return spellLabel(r.spell) end,
+  { key = "level", title = "Level", kind = "number", width = 46, align = "RIGHT",
+    text = function(r) return r.level and tostring(r.level) or "—" end },
+  { key = "name", title = "Spell", min = 130, flex = 1, text = function(r) return r.name end, colour = lessonColour,
     withIcon = function(r) return { spell = r.spell } end },
   { key = "school", title = "School", width = ND_W, text = schoolCell, value = function(r) return WCl.school(r.spell) end },
-  { key = "cast", title = "Cast", width = ND_W, text = function(r) return WCl.cast(facts(r.spell)) or nd() end, sortable = false },
-  { key = "cost", title = "Cost", width = 84, text = function(r) return WCl.cost(facts(r.spell)) or nd() end, sortable = false },
-  { key = "range", title = "Range", width = ND_W, text = function(r) return WCl.range(facts(r.spell)) or nd() end, sortable = false },
+  { key = "cast", title = "Cast", width = 52, text = castText, sortable = false },
+  { key = "cost", title = "Cost", width = 84, text = function(r) return WCl.cost(facts(r.spell)) or "—" end, sortable = false },
+  { key = "range", title = "Range", width = 54, text = function(r) return WCl.range(facts(r.spell)) or "—" end, sortable = false },
   { key = "cd", title = "Cooldown", width = ND_W, align = "RIGHT", sortable = false,
-    text = function(r) local v = WCl.secs(facts(r.spell).cooldownMs) if v == nil then return nd() end return v end },
+    text = cooldownText },
   { key = "fee", title = "Fee to train", kind = "money", width = 78, align = "RIGHT", value = function(r) return r.fee end,
     text = feeText },
-  { key = "mark", title = "", kind = "source", width = 18, sortable = false, marks = WCl.MARKS },
 }
 
 WCl.TALENT_COLUMNS = {
@@ -226,7 +216,7 @@ WCl.TALENT_COLUMNS = {
   { key = "row", title = "Row", kind = "number", width = 40, align = "RIGHT", value = function(r) return r.y + 1 end },
   { key = "ranks", title = "Ranks", kind = "number", width = 46, align = "RIGHT", value = function(r) return r.max_rank end },
   { key = "cd", title = "Cooldown", width = ND_W, align = "RIGHT", sortable = false,
-    text = function(r) local v = WCl.secs(facts(r.spell).cooldownMs) if v == nil then return nd() end return v end },
+    text = cooldownText },
   { key = "text", title = "What it does (first rank)", min = 160, flex = 1.4, text = textCell, sortable = false },
 }
 -- the same without the text column: no talent's text came from the client (the prototype: "What a talent does: no
@@ -247,14 +237,7 @@ WCl.TRAINER_COLUMNS = {
   { key = "lessons", title = "", kind = "link", width = 54, sortable = false,
     text = function(r) return r.open and "hide" or "lessons" end },
 }
-WCl.TEACH_COLUMNS = {
-  { key = "level", title = "Level", kind = "number", width = ND_W, align = "RIGHT",
-    text = function(r) return r.level and tostring(r.level) or nd() end },
-  { key = "name", title = "Spell", min = 160, flex = 1, text = function(r) return spellLabel(r.spell) end,
-    withIcon = function(r) return { spell = r.spell } end },
-  { key = "fee", title = "Fee", kind = "money", width = 78, align = "RIGHT", value = function(r) return r.fee end, text = feeText },
-  { key = "mark", title = "", kind = "source", width = 18, sortable = false, marks = WCl.MARKS },
-}
+WCl.TEACH_COLUMNS = { WCl.SPELL_COLUMNS[1], WCl.SPELL_COLUMNS[2], WCl.SPELL_COLUMNS[8] }
 
 WCl.QUEST_COLUMNS = {
   { key = "level", title = "Level", kind = "number", width = ND_W, align = "RIGHT",
@@ -284,12 +267,15 @@ WCl.ITEM_COLUMNS = {
 WCl.TRAIT_COLUMNS = {
   { key = "name", title = "Trait", min = 140, flex = 0.6, text = function(r) return r.name end,
     withIcon = function(r) return { spell = r.spell } end },
-  { key = "kind", title = "Kind", width = 60, text = function(r) return WCl.kindOf(r.spell) or nd() end,
+  { key = "kind", title = "Kind", width = ND_W, text = function(r) return WCl.kindOf(r.spell) or nd() end,
     value = function(r) return WCl.kindOf(r.spell) end },
   { key = "text", title = "What it does", min = 180, flex = 1.6, text = textCell, sortable = false },
 }
 WCl.RACE_CLASS_COLUMNS = {
-  { key = "name", title = "Class", kind = "link", min = 160, flex = 1, withIcon = function(r) return classFile(r.id) end },
+  WCl.CLASS_COLUMNS[1], WCl.CLASS_COLUMNS[2],
+  { key = "start", title = "Starting zone", min = 145, flex = 1, kind = "link",
+    text = function(r) return r.start or "Unknown" end,
+    colour = function(r, palette) if not r.map then return (palette or NS.Skin.C).pgDim end end },
 }
 WCl.OTHER_RACE_COLUMNS = {
   { key = "name", title = "Race", kind = "link", min = 160, flex = 1, withIcon = function(r) return WCl.raceIcon(r) end },
@@ -310,85 +296,6 @@ local function talentTipLines(r) if WCl.talentKnown(r) then return nil end retur
 local function classLink(r) return { kind = "class", id = r.id } end
 local function raceLink(r) return { kind = "race", id = r.id } end
 local function spellOf(r) return r.spell end
-
----------------------------------------------------------------------------------------------------------------
--- The landing: Classes | Races
----------------------------------------------------------------------------------------------------------------
-
-WCl.POW_KEY = { mana = 0, rage = 1, energy = 3 }
-
-local function pickerOnly(p) return { kind = "facts", facts = {}, picker = p } end
-
-function WCl.landing(view, picks)
-  picks = picks or EMPTY
-  view = picks.view or view
-  if view ~= "races" then view = "classes" end
-  local classes, races = CD().classes(), CD().races()
-  local m = { title = "Classes and races", sub = num(#classes) .. " classes, " .. num(#races) .. " playable races",
-    sections = { pickerOnly({ name = "view", options = { { "classes", "Classes" }, { "races", "Races" } }, selected = view }) } }
-  if not CD().has() then
-    m.lead = WCl.MISSING
-    m.sections[#m.sections + 1] = { kind = "empty" }
-    return m
-  end
-  local S = m.sections
-  if view == "classes" then
-    local pw = picks.pow or "all"
-    S[#S + 1] = pickerOnly({ name = "pow", label = "Resource", options = { { "all", "All" }, { "mana", "Mana" },
-      { "rage", "Rage" }, { "energy", "Energy" } }, selected = pw })
-    local rows = {}
-    for _, c in ipairs(classes) do
-      if pw == "all" or c.power == WCl.POW_KEY[pw] then rows[#rows + 1] = c end
-    end
-    S[#S + 1] = { kind = "list", rows = rows, columns = WCl.CLASS_COLUMNS, limit = 20, link = classLink,
-      empty = "No class fits that.",
-      note = (#rows < #classes and ("Showing " .. #rows .. " of " .. #classes .. " classes. ") or "")
-        .. "Spells: the different spells class trainers teach; lessons: every rank of them. Talent trees: the game"
-        .. " client's talent tabs." }
-    return m
-  end
-  -- races: grouped Horde, Alliance, neither side; the side and starting level pickers (only the sides there are; the
-  -- level only when the races start at more than one)
-  local sd, lv = picks.side or "all", picks.lvl or "all"
-  local sideOpts, levels, seenL = { { "all", "All" } }, {}, {}
-  for _, s in ipairs({ { "H", "Horde" }, { "A", "Alliance" }, { "N", "Neither" } }) do
-    for _, r in ipairs(races) do
-      if (r.side or "N") == s[1] then sideOpts[#sideOpts + 1] = s break end
-    end
-  end
-  for _, r in ipairs(races) do
-    local l = r.starting_level
-    if l and not seenL[l] then seenL[l] = true levels[#levels + 1] = l end
-  end
-  sort(levels)
-  S[#S + 1] = pickerOnly({ name = "side", label = "Side", options = sideOpts, selected = sd })
-  if #levels > 1 then
-    local o = { { "all", "All" } }
-    for _, l in ipairs(levels) do o[#o + 1] = { tostring(l), tostring(l) } end
-    S[#S + 1] = pickerOnly({ name = "lvl", label = "Starts at level", options = o, selected = lv })
-  else
-    lv = "all"
-  end
-  local groups, n = {}, 0
-  for _, g in ipairs({ { "Horde", "H" }, { "Alliance", "A" }, { "Neither side", "N" } }) do
-    local rows = {}
-    for _, r in ipairs(races) do
-      local side = r.side or "N"
-      if side == g[2] and (sd == "all" or sd == side) and (lv == "all" or tostring(r.starting_level) == lv) then
-        rows[#rows + 1] = r
-      end
-    end
-    n = n + #rows
-    groups[#groups + 1] = { title = g[1], rows = rows }
-  end
-  S[#S + 1] = { kind = "list", groups = groups, rows = {}, columns = WCl.RACE_COLUMNS, link = raceLink,
-    empty = "No race fits that.",
-    note = (n < #races and ("Showing " .. n .. " of " .. #races .. " races. ") or "") .. "The " .. #races
-      .. " playable races: the ones the game client's race and class table holds. Classes are from that table; racial"
-      .. " traits from the client's racial skill lines. Starting zones: ~ the original game's (CMaNGOS), not seen in"
-      .. " WoW Forever; a race new in Forever has none." }
-  return m
-end
 
 ---------------------------------------------------------------------------------------------------------------
 -- A class
@@ -439,11 +346,10 @@ end
 
 -- weapons: the prototype's (known at the start first; it drew those in bold, the page's text has no bold: they are said)
 function WCl.weapons(cid)
-  local start, later, unseen = {}, {}, false
+  local start, later = {}, {}
   for _, s in ipairs(CD().skills(cid)) do
     if s.kind == "weapon" then
-      local n = (s.mark == "~" and "~ " or "") .. (s.name or ("skill " .. tostring(s.skill)))
-      if s.mark == "~" then unseen = true end
+      local n = s.name or ("skill " .. tostring(s.skill))
       if s.start then start[#start + 1] = n else later[#later + 1] = n end
     end
   end
@@ -451,7 +357,7 @@ function WCl.weapons(cid)
   local t = {}
   if #start > 0 then t[#t + 1] = "at the start: " .. concat(start, ", ") end
   if #later > 0 then t[#t + 1] = "later: " .. concat(later, ", ") end
-  return concat(t, "; ") .. (unseen and " (~ in the game client's tables, not confirmed in WoW Forever)" or "")
+  return concat(t, "; ")
 end
 
 local function scanWait()
@@ -473,20 +379,25 @@ function WCl.tabLinks()
   return ok and isTable(l) and l.tab == "over" or false
 end
 local function tabRow(label, value, cid, tab)
-  if value ~= nil and value ~= "..." and WCl.tabLinks() then
+  if value ~= nil and value ~= "..." and value ~= "Unknown" and WCl.tabLinks() then
     return { label = label, value = value, link = { kind = "class", id = cid, tab = tab } }
   end
   return { label, value }
 end
 
+local function classCount(scan, key, cid)
+  if scan.missing or scan[key .. "Missing"] then return "Unknown" end
+  return scan.ready and num(#scan[key][cid]) or "..."
+end
+
 local function infobox(c, scan)
   local nT = #CD().trees(c.id)
-  local function counted(list) return scan.ready and num(#list) or "..." end
-  local nq, ni = scan.quests[c.id] or EMPTY, scan.items[c.id] or EMPTY
+  local missing = CD().trainersMissing()
   local classRows = {
     { "Resource", CD().POWER[c.power] },
     { "Talent trees", WCl.treeNames(c.id) },
-    { "Armour taught", WCl.armour(c.id) },
+    { "Starting armour", CD().startArmour(c.id) },
+    { "Armour taught", WCl.armour(c.id) or "None" },
     { "Weapons", WCl.weapons(c.id) },
   }
   -- Races: each a link to its race page (the prototype's links); an info box row holds one link, so a row each
@@ -499,64 +410,49 @@ local function infobox(c, scan)
   return { portrait = classIcon(c.id), groups = {
     { title = "The class", rows = classRows },
     { title = "Learning", rows = {
-      { "Spells", num(WCl.spellCount(c.id)) },
-      { "Lessons", num(#CD().lessons(c.id)) },
-      { "Talents", num(#CD().talents(c.id)) },
-      tabRow("Trainers", num(#CD().trainers(c.id)), c.id, "trainers"),
-      tabRow("Class quests", (scan.ready and #nq == 0) and nil or counted(nq), c.id, "quests"),
-      tabRow("Class items", (scan.ready and #ni == 0) and nil or counted(ni), c.id, "items") } },
+      tabRow("Spells", missing and "Unknown" or num(WCl.spellCount(c.id)), c.id, "spells"),
+      tabRow("Lessons", missing and "Unknown" or num(#CD().lessons(c.id)), c.id, "spells"),
+      tabRow("Talents", num(#CD().talents(c.id)), c.id, "talents"),
+      tabRow("Trainers", missing and "Unknown" or num(#CD().trainers(c.id)), c.id, "trainers"),
+      tabRow("Class quests", classCount(scan, "quests", c.id), c.id, "quests"),
+      tabRow("Class items", classCount(scan, "items", c.id), c.id, "items") } },
     { title = "Ids", rows = { { "Class id", tostring(c.id) }, { "Client name", c.file } } },
   }, nT = nT }
 end
 
 function WCl.overSections(c)
-  local lessons = CD().lessons(c.id)
+  if CD().trainersMissing() then return { { kind = "text", text = "Training information is unavailable." } } end
   local rows = WCl.overRows(c.id)
-  local lo, hi
-  for _, l in ipairs(lessons) do
-    if l.level then lo = lo and min(lo, l.level) or l.level hi = hi and max(hi, l.level) or l.level end
-  end
   local anyT = false
   for _, r in ipairs(rows) do if WCl.text(r.spell) then anyT = true break end end
-  local trees = CD().trees(c.id)
-  local lead = "The " .. c.name .. " is one of the " .. #CD().classes() .. " classes in the database. Its trainers teach "
-    .. #rows .. " spells in " .. #lessons .. " lessons" .. (lo and (", from level " .. lo .. " to " .. hi) or "")
-    .. "; its " .. #CD().talents(c.id) .. " talents fill " .. #trees .. " trees."
   return {
-    { kind = "text", text = lead },
-    { title = "Spells its trainers teach", kind = "list", rows = rows, limit = 15,
+    { title = "Spells its trainers teach", kind = "list", rows = rows, rowKey = spellOf,
       columns = anyT and WCl.OVER_COLUMNS or WCl.OVER_COLUMNS_NOTEXT, spellOf = spellOf,
-      note = "Levels: the lowest and highest level a rank of it is taught at. Ranks counted from the trainer lessons. "
-        .. (anyT and "The text is the game client's, for the lowest rank." or "What each spell does: no data yet.") },
+      note = "Levels give the lowest and highest levels at which a rank is taught. "
+        .. (anyT and "Descriptions show the lowest rank." or "Spell descriptions are unavailable.") },
   }
 end
 
-WCl.BANDS = { { nil, "Level not stated" }, { 1, "Levels 1 to 10" }, { 2, "Levels 11 to 20" }, { 3, "Levels 21 to 30" },
-  { 4, "Levels 31 to 40" }, { 5, "Levels 41 to 50" }, { 6, "Levels 51 to 60" } }
-local function bandOf(lv) if lv == nil then return nil end return min(6, max(1, math.ceil(lv / 10))) end
+-- One search and scrollbar across all levels, including lessons of unknown level.
 function WCl.spellSections(c, picks)
   local all = CD().lessons(c.id)
   local band = picks.band or "all"
   local lo, hi = band:match("^(%d+)%-(%d+)$")
   lo, hi = tonumber(lo), tonumber(hi)
-  local list = {}
+  local list, unknown = {}, false
   for _, l in ipairs(all) do
-    if not lo or (l.level and l.level >= lo and l.level <= hi) then list[#list + 1] = l end
+    if not l.level then unknown = true end
+    if band == "all" or (band == "unknown" and not l.level)
+        or (lo and l.level and l.level >= lo and l.level <= hi) then list[#list + 1] = l end
   end
-  local groups = {}
-  for _, b in ipairs(WCl.BANDS) do
-    local rows = {}
-    for _, l in ipairs(list) do if bandOf(l.level) == b[1] then rows[#rows + 1] = l end end
-    groups[#groups + 1] = { title = b[2], rows = rows, limit = #rows }
-  end
+  local opts = { { "all", "All levels" }, { "1-20", "1 to 20" }, { "21-40", "21 to 40" }, { "41-60", "41 to 60" } }
+  if unknown then opts[#opts + 1] = { "unknown", "Unknown level" } end
   return {
-    { kind = "list", groups = groups, rows = {}, columns = WCl.SPELL_COLUMNS, spellOf = spellOf,
-      picker = { name = "band", options = { { "all", "All levels" }, { "1-20", "1 to 20" }, { "21-40", "21 to 40" },
-        { "41-60", "41 to 60" } }, selected = band },
-      empty = "No lesson fits that.",
-      note = #list .. " of " .. #all .. " lessons. What " .. c.name:lower() .. " trainers teach, one row a rank, at the"
-        .. " lowest level any trainer teaches it. " .. WCl.FEE_NOTE .. " Cast, cost, range and cooldown are the game"
-        .. " client's own numbers. What each spell does: the Overview tab." },
+    { kind = "list", key = "lessons:" .. band, rows = lessonRows(c.id, list), columns = WCl.SPELL_COLUMNS,
+      spellOf = spellOf, link = lessonLink,
+      picker = { name = "band", options = opts, selected = band },
+      empty = CD().trainersMissing() and "Training information is unavailable." or "No lessons at these levels.",
+      note = #all > 0 and "Each rank shows its lowest recorded training level. A dash means unknown." or nil },
   }
 end
 
@@ -582,10 +478,10 @@ function WCl.talentSections(c, picks)
   return {
     { kind = "grid", cells = cells, cols = 4, picker = { name = "tree", options = opts, selected = tree.id },
       note = #list .. " talents in this tree" },
-    { kind = "list", rows = list, columns = anyT and WCl.TALENT_COLUMNS or WCl.TALENT_COLUMNS_NOTEXT, limit = 40,
+    { kind = "list", key = "talents:" .. tree.id, rows = list, columns = anyT and WCl.TALENT_COLUMNS or WCl.TALENT_COLUMNS_NOTEXT,
       spellOf = talentSpellOf, tip = talentTipLines,
-      note = "The number on an icon is how many ranks the talent has. Cooldown and text are the game client's, for the"
-        .. " first rank." .. (anyT and "" or " What a talent does: no data yet.") },
+      note = "The number on an icon gives the number of ranks. Cooldowns and descriptions refer to the first rank."
+        .. (anyT and "" or " Talent descriptions are unavailable.") },
   }
 end
 
@@ -601,7 +497,7 @@ local function trainerRows(c, sel)
 end
 function WCl.trainerSections(c, picks)
   local ids = CD().trainers(c.id)
-  if #ids == 0 then return { { kind = "empty" } } end
+  if #ids == 0 then return { { kind = "text", text = "No trainer information available." } } end
   local sel = tonumber(picks.trn) or 0
   local rows = trainerRows(c, sel)
   local by = { H = {}, A = {}, AH = {}, x = {} }
@@ -613,23 +509,26 @@ function WCl.trainerSections(c, picks)
   end
   local groups = {}
   for _, g in ipairs({ { "Horde", by.H }, { "Alliance", by.A }, { "Friendly to both", by.AH }, { "Side not known", by.x } }) do
-    groups[#groups + 1] = { title = g[1], rows = g[2], limit = #g[2] }
+    groups[#groups + 1] = { title = g[1], rows = g[2] }
   end
   local out = {
     { kind = "list", groups = groups, rows = {}, columns = WCl.TRAINER_COLUMNS,
       link = function(r, key)
-        if key == "lessons" then return { pick = "trn", key = r.open and 0 or r.id } end
+        if key == "lessons" then return { pick = "trn", key = r.open and 0 or r.id, reveal = "trainer:" .. r.id } end
         return { kind = "creature", id = r.id }
       end,
-      note = #ids .. " " .. c.name:lower() .. " trainers in the database. A row opens the trainer's page; \"lessons\""
-        .. " lists what that trainer teaches." },
+    },
   }
   if selRow then
-    local L = CD().teaches(selRow.id)
-    sort(L, function(a, b) return (a.level or 0) < (b.level or 0) end)
-    out[#out + 1] = { title = "What " .. (selRow.name or ("npc " .. selRow.id)) .. " teaches", kind = "list", rows = L,
-      columns = WCl.TEACH_COLUMNS, spellOf = spellOf, limit = 30,
-      note = #L > 0 and (#L .. " lessons. " .. WCl.FEE_NOTE) or nil }
+    local rows = lessonRows(c.id, CD().teaches(selRow.id))
+    sort(rows, function(a, b)
+      if a.level ~= b.level then return (a.level or 0) < (b.level or 0) end
+      return a.spell < b.spell
+    end)
+    out[#out + 1] = { title = "What " .. (selRow.name or ("npc " .. selRow.id)) .. " teaches",
+      titleLink = { kind = "creature", id = selRow.id }, kind = "list", key = "trainer:" .. selRow.id,
+      rows = rows, columns = WCl.TEACH_COLUMNS, spellOf = spellOf, link = lessonLink,
+      empty = "No lessons recorded for this trainer." }
   end
   return out
 end
@@ -742,26 +641,22 @@ function WCl.freeRows() rowsKept = { quests = {}, items = {} } end
 
 function WCl.questSections(c, scan)
   if not scan.ready then return { { title = nil, kind = "list", rows = {}, columns = WCl.QUEST_COLUMNS, loading = true } } end
+  if scan.missing or scan.questsMissing then return { { kind = "text", text = "Class quests are unavailable." } } end
   local rows = WCl.questRows(c.id)
   if #rows == 0 then return { { kind = "empty" } } end
   local left = scan.left.quests[c.id] or 0
-  return { { kind = "list", rows = rows, columns = WCl.QUEST_COLUMNS, limit = 50,
+  return { { kind = "list", rows = rows, columns = WCl.QUEST_COLUMNS,
     link = function(r) return { kind = "quest", id = r.id } end,
-    expandText = function(t) return "show all " .. num(t) end,
-    note = "Quests only a " .. c.name:lower() .. " can take: the quest's class list names this class and not every"
-      .. " class." .. (left > 0 and (" " .. left .. " more are marked not in the game yet and left out.") or "") } }
+    note = left > 0 and (left .. " more are marked not in the game yet and left out.") or nil } }
 end
 function WCl.itemSections(c, scan)
   if not scan.ready then return { { kind = "list", rows = {}, columns = WCl.ITEM_COLUMNS, loading = true } } end
+  if scan.missing or scan.itemsMissing then return { { kind = "text", text = "Class items are unavailable." } } end
   local rows = WCl.itemRows(c.id)
   if #rows == 0 then return { { kind = "empty" } } end
-  local left = scan.left.items[c.id] or 0
-  return { { kind = "list", rows = rows, columns = WCl.ITEM_COLUMNS, limit = 50,
+  return { { kind = "list", rows = rows, columns = WCl.ITEM_COLUMNS,
     link = function(r) return { kind = "item", id = r.id, quality = r.quality } end,
-    itemOf = function(r) return r.id end,
-    expandText = function(t) return "show all " .. num(t) end,
-    note = "Items only a " .. c.name:lower() .. " can use: the item's class list names this class and not every class."
-      .. (left > 0 and (" " .. left .. " more are left out: not known to be in WoW Forever, or test rows.") or "") } }
+    itemOf = function(r) return r.id end } }
 end
 
 WCl.TABS = { { "over", "Overview" }, { "spells", "Spells" }, { "talents", "Talents" }, { "trainers", "Trainers" },
@@ -777,10 +672,12 @@ function WCl.classModel(id, tab, picks)
   local scan = CD().byClass()
   if tab == "over" or tab == "quests" or tab == "items" then scan = scanWait() end
   local trees = CD().trees(c.id)
+  local missing = CD().trainersMissing()
   local m = { title = c.name, tag = "Class", icon = classIcon(c.id), tabsAt = "head",
-    sub = "Resource " .. (CD().POWER[c.power] or "not known"):lower() .. " \194\183 " .. WCl.spellCount(c.id)
-      .. " spells in " .. #CD().lessons(c.id) .. " lessons \194\183 " .. #CD().talents(c.id) .. " talents in "
-      .. #trees .. " trees \194\183 " .. #CD().trainers(c.id) .. " trainers",
+    sub = "Resource " .. (CD().POWER[c.power] or "not known"):lower() .. " · "
+      .. (missing and "Lessons unknown" or (WCl.spellCount(c.id) .. " spells in " .. #CD().lessons(c.id) .. " lessons"))
+      .. " · " .. #CD().talents(c.id) .. " talents in " .. #trees .. " trees · "
+      .. (missing and "Trainers unknown" or (#CD().trainers(c.id) .. " trainers")),
     tabs = {} }
   local make = {
     over = function() return WCl.overSections(c) end,
@@ -799,9 +696,9 @@ end
 -- A race
 ---------------------------------------------------------------------------------------------------------------
 
-function WCl.traitRows(race)
+function WCl.traitRows(race, cid)
   local rows, seen = {}, {}
-  for _, t in ipairs(CD().racials(race)) do
+  for _, t in ipairs(CD().racials(race, cid)) do
     local name = WCl.spellName(t.spell)
     local key = (name or ("#" .. tostring(t.spell))) .. "|" .. tostring(WCl.text(t.spell))
     if not seen[key] then
@@ -812,6 +709,115 @@ function WCl.traitRows(race)
   return rows
 end
 
+-- A visit holds only two ids. Every enabled icon or preview row makes one
+-- atomic choice in that visit. A disabled icon never receives a destination.
+local function pickerSide(kind, all, allowed, selected, other)
+  local race = kind == "race"
+  local side = { label = race and "Race" or "Class", options = {}, available = #allowed }
+  local links = {}
+  for _, entry in ipairs(allowed) do
+    local pair = {}
+    if other then pair[race and "class" or "race"] = other.id end
+    if selected ~= entry then pair[kind] = entry.id end
+    links[entry.id] = { pick = "pair", key = pair }
+  end
+  for _, entry in ipairs(all) do
+    local opt = { id = entry.id, name = entry.name, link = links[entry.id], selected = entry == selected,
+      icon = race and WCl.raceIcon(entry) or classFile(entry.id) }
+    if not opt.link then
+      local r, c = race and entry or other, race and other or entry
+      opt.tip = r.name .. " cannot be a " .. c.name .. ". Clear " .. other.name .. " first."
+    else
+      opt.tip = (opt.selected and "Clear " or "Select ") .. entry.name
+    end
+    side.options[#side.options + 1] = opt
+  end
+  if selected then
+    side.title, side.open = selected.name, { kind = kind, id = selected.id }
+    side.icon = race and WCl.raceIcon(selected) or classFile(selected.id)
+  else
+    side.title = (race and "Races" or "Classes") .. (other and " for " .. other.name or "") .. " · " .. #allowed
+    local rows = allowed
+    if race then
+      rows = {}
+      for i, r in ipairs(allowed) do
+        rows[i] = { id = r.id, name = r.name, file = r.file, side = r.side, start = WCl.startText(r.id, other and other.id) }
+      end
+    end
+    side.list = { slotKey = "pick:" .. kind, rows = rows, columns = race and WCl.RACE_COLUMNS or WCl.CLASS_COLUMNS,
+      link = function(row) return links[row.id] end }
+  end
+  return side
+end
+
+local function racePreview(side, r, c, n)
+  local capital = CD().capital(r.id)
+  side.sub = (WCl.SIDE[r.side] or "Unknown") .. " · Level " .. (r.starting_level or "?")
+  side.facts = { { label = "Starting zone", value = WCl.startText(r.id, c and c.id) or "Unknown" },
+    { label = "Capital", value = capital and capital.name or "Unknown" }, { label = "Classes", value = num(n) } }
+  side.heading = "Racial traits" .. (c and " · " .. c.name or "")
+  side.list = { slotKey = "traits:" .. r.id .. ":" .. (c and c.id or 0), rows = WCl.traitRows(r.id, c and c.id),
+    columns = { WCl.TRAIT_COLUMNS[1], WCl.TRAIT_COLUMNS[3] }, spellOf = spellOf }
+end
+
+local treeColumns = {
+  { key = "name", title = "Tree", min = 130, flex = 1 },
+  { key = "count", title = "Talents", kind = "number", width = 74, align = "RIGHT" },
+}
+local function classPreview(side, c)
+  local id, scan = c.id, scanWait()
+  local later = WCl.armour(id)
+  side.sub = (CD().POWER[c.power] or "Unknown") .. " · " .. (CD().startArmour(id) or "Unknown")
+    .. (later and " · " .. later or "")
+  local missing = CD().trainersMissing()
+  side.facts = { { label = "Trainers", value = missing and "Unknown" or num(#CD().trainers(id)) },
+    { label = "Lessons", value = missing and "Unknown" or num(#CD().lessons(id)) },
+    { label = "Class quests", value = classCount(scan, "quests", id) }, { label = "Class items", value = classCount(scan, "items", id) } }
+  local trees = {}
+  for _, t in ipairs(CD().trees(id)) do
+    trees[#trees + 1] = { id = t.id, name = t.name, count = #CD().talents(id, t.id) }
+  end
+  side.heading = "Talent trees · " .. #CD().talents(id) .. " talents"
+  side.list = { slotKey = "trees:" .. id, rows = trees, columns = treeColumns }
+end
+
+function WCl.landing(view, picks)
+  local pair = picks and isTable(picks.pair) and picks.pair or EMPTY
+  local r, c = CD().race(pair.race), CD().class(pair.class)
+  local classes, races = CD().classes(), {}
+  local count = 0
+  for _, race in ipairs(CD().races()) do
+    races[#races + 1] = race
+    count = count + #CD().classesOfRace(race)
+  end
+  sort(races, function(a, b)
+    if a.side ~= b.side then return (a.side or "") < (b.side or "") end
+    return a.id < b.id
+  end)
+  local m = { title = "Classes and races" }
+  local eligible = r and CD().classesOfRace(r) or classes
+  local valid = not (r and c)
+  for _, possible in ipairs(eligible) do if possible == c then valid = true end end
+  if not CD().has() or #races == 0 or #classes == 0 or (pair.race and not r) or (pair.class and not c) or not valid then
+    m.lead, m.sections = WCl.MISSING, { { kind = "empty" } }
+    return m
+  end
+  m.sub = "Start with either row. Select a checked icon again to clear it."
+  local s = { kind = "characters", summary = r and c and ("Playable pair · " .. r.name .. " " .. c.name)
+      or r and r.name or c and c.name or (count .. " playable pairs"),
+    race = pickerSide("race", races, c and CD().racesOfClass(c.id) or races, r, c),
+    class = pickerSide("class", classes, eligible, c, r) }
+  if r then racePreview(s.race, r, c, #eligible) end
+  if c then classPreview(s.class, c) end
+  m.sections = { s }
+  return m
+end
+
+local function raceClassLink(row, key)
+  if key == "start" then return row.map and { kind = "place", id = row.map } or nil end
+  return classLink(row)
+end
+
 function WCl.raceModel(id)
   if not CD().has() then return { title = "Race " .. tostring(id), tag = "Race", lead = WCl.MISSING,
     sections = { { kind = "empty" } } } end
@@ -819,20 +825,19 @@ function WCl.raceModel(id)
   if not r then return notIn("race " .. tostring(id)) end
   local races = CD().races()
   local side = WCl.SIDE[r.side]
-  local classes = CD().classesOfRace(r)
+  local classes = {}
+  for i, c in ipairs(CD().classesOfRace(r)) do
+    local start, map = WCl.startText(r.id, c.id)
+    classes[i] = { id = c.id, name = c.name, power = c.power, start = start, map = map }
+  end
   local traits = WCl.traitRows(r.id)
-  local names = {}
-  for _, t in ipairs(traits) do names[t.name] = true end
-  local nT = 0
-  for _ in pairs(names) do nT = nT + 1 end
   local same = {}
   for _, x in ipairs(races) do if x.side == r.side and x.id ~= r.id then same[#same + 1] = x end end
   local dup = 0
   for _, x in ipairs(races) do if x.name == r.name then dup = dup + 1 end end
-  local starts = CD().starts(r.id)
-  local z = starts[1]
-  local startRow = { label = "Starting zone", value = WCl.startText(r.id) }
-  if z and z.map and #starts == 1 then startRow.link = { kind = "place", id = z.map } end
+  local start, map = WCl.startText(r.id)
+  local startRow = { label = "Starting zone", value = start }
+  if map then startRow.link = { kind = "place", id = map } end
   -- the capital (the part's raceCapital, fourth round): a link to its place page; "no data yet" without it
   local cap = isFn(CD().capital) and CD().capital(r.id) or nil
   local capRow = { label = "Capital", value = cap and cap.name or nil,
@@ -841,25 +846,24 @@ function WCl.raceModel(id)
     title = r.name, tag = "Race" .. (dup > 1 and (", " .. (side or "neither side")) or ""), icon = WCl.raceIcon(r),
     sub = (side or "Neither side") .. " \194\183 starts at level " .. tostring(r.starting_level or "?") .. " \194\183 race id "
       .. r.id,
-    lead = r.name .. " is one of the " .. #races .. " playable races (the game client's race and class table holds it)"
+    lead = r.name .. " is one of the " .. #races .. " playable races"
       .. (side and (", on the " .. side .. " side") or ", on neither side") .. ", starting at level "
       .. tostring(r.starting_level or "?") .. ".",
     sections = {
-      { title = "Racial traits", kind = "list", rows = traits, columns = WCl.TRAIT_COLUMNS, spellOf = spellOf, limit = 20 },
-      { title = "Classes", kind = "list", rows = classes, columns = WCl.RACE_CLASS_COLUMNS, link = classLink, limit = 12 },
+      { title = "Racial traits", kind = "list", rows = traits, columns = WCl.TRAIT_COLUMNS, spellOf = spellOf },
+      { title = "Classes", kind = "list", rows = classes, columns = WCl.RACE_CLASS_COLUMNS, link = raceClassLink },
     },
     infobox = { portrait = WCl.raceIcon(r), groups = {
       { title = "The race", rows = { { "Side", side or "neither side" }, { "Starts at level", r.starting_level },
         startRow, capRow, { "Playable", "yes" } } },
       { title = "Character", rows = { { "Classes", #classes > 0 and num(#classes) or nil },
-        { "Racial traits", nT > 0 and num(nT) or nil } } },
+        { "Racial traits", #traits > 0 and num(#traits) or nil } } },
       { title = "Ids", rows = { { "Race id", tostring(r.id) }, { "Client name", r.file } } },
     } },
-    notes = { "~ the original game's (CMaNGOS), not seen in WoW Forever." },
   }
   if #same > 0 then
     m.sections[#m.sections + 1] = { title = "Other races of " .. (side and ("the " .. side) or "neither side"), kind = "list",
-      rows = same, columns = WCl.OTHER_RACE_COLUMNS, link = raceLink, limit = 12 }
+      rows = same, columns = WCl.OTHER_RACE_COLUMNS, link = raceLink }
   end
   return m
 end
@@ -870,7 +874,7 @@ end
 
 WCl.KEEP = 30
 local here = false
-local function inSection(c) return c and (c.kind == "classes" or c.kind == "class" or c.kind == "race") end
+local function inSection(c) return c and (c.kind == "classes" or c.kind == "class" or c.kind == "race" or c.kind == "spell") end
 function WCl.left(now)
   local function free()
     local Wk = W()
@@ -918,10 +922,71 @@ function WCl.ensureKids()
   if kidsWith ~= nil and kidsWith <= 2 and #CD().classes() > 0 then registerClass() end
 end
 
+-- One result per class and ability. A row selects an actual member, including
+-- named variants and gaps. Never infer a rank from its place in the list.
+local function rankLabel(m)
+  return m.subtext or (m.rank and ("Rank " .. m.rank)) or "Unranked"
+end
+
+function WCl.abilityDetail(a)
+  local first, last = a.members[1], a.members[#a.members]
+  local label = NS.SearchKeys.CLASS[a.class]
+  if #a.members == 1 then return label .. (first.subtext and (" · " .. first.subtext) or "") end
+  if first.rank and last.rank and last.rank - first.rank == #a.members - 1 then
+    return label .. " · Ranks " .. first.rank .. "–" .. last.rank
+  end
+  return label .. " · " .. #a.members .. " variants"
+end
+
+function WCl.abilityModel(id, variant)
+  local a, m = CD().ability(id, variant)
+  if not a then return { title = "Spell", tag = "Spell", placeholder = true, lead = "This ability is unavailable." } end
+  local f, sub = facts(m.id), { NS.SearchKeys.CLASS[a.class] }
+  if m.subtext then sub[#sub + 1] = m.subtext end
+  if m.level then sub[#sub + 1] = "Level " .. m.level end
+  local lines = {}
+  local function fact(label, value)
+    if value and value ~= "" then lines[#lines + 1] = { label, value } end
+  end
+  fact("School", WCl.school(m.id))
+  fact("Cast", WCl.cast(f) or WCl.cast({ castMs = m.cast_ms }))
+  fact("Cost", WCl.cost(f))
+  fact("Range", WCl.range(f))
+  fact("Cooldown", WCl.secs(f.cooldownMs or m.cooldown_ms))
+  fact("Shared cooldown", WCl.secs(m.category_cooldown_ms))
+  local sections = {}
+  if type(f.text) == "string" and f.text:find("%S") and not f.text:find("$", 1, true) then
+    sections[1] = { kind = "text", title = "Effect", text = f.text }
+  end
+  local rows = {}
+  for _, r in ipairs(a.members) do
+    rows[#rows + 1] = { id = r.id, level = r.level, name = rankLabel(r), selected = r.id == m.id }
+  end
+  sections[#sections + 1] = { kind = "list", title = "Supported ranks", rows = rows,
+    columns = {
+      { key = "name", title = "Rank or variant", kind = "link", min = 118, flex = 1,
+        text = function(r) return r.name .. (r.selected and "  (selected)" or "") end },
+      WCl.SPELL_COLUMNS[1],
+      { key = "id", title = "Spell ID", width = 80, align = "RIGHT", text = function(r) return tostring(r.id) end },
+    },
+    link = function(r) return { kind = "spell", id = a.id, variant = tostring(r.id) } end,
+    spellOf = function(r) return r.id end }
+  local teachers, loading = CD().abilityTeachers(m.id)
+  sections[#sections + 1] = { kind = "list", title = "Training", rows = teachers, loading = loading,
+    empty = loading and "Looking up trainers..." or "No trainer listed for this spell.",
+    columns = { WCl.TRAINER_COLUMNS[1], WCl.SPELL_COLUMNS[8] },
+    link = function(r) return { kind = "creature", id = r.id } end }
+  return { title = f.name or a.name, tag = "Spell", icon = m.icon, sub = concat(sub, " · "),
+    facts = lines, sections = sections }
+end
+
 local function register()
   local Wk = W()
   if not (isTable(Wk) and isFn(Wk.register) and isTable(CD())) then return false end
   registerClass()
+  Wk.register("spell", { section = "classes",
+    title = function(id) local a = CD().ability(id) return a and a.name or "Spell" end,
+    build = WCl.abilityModel })
   Wk.register("race", { section = "classes",
     title = function(id) local r = CD().race(id) return r and r.name or WCl.NOT_IN end,
     build = function(id) WCl.ensureKids() return WCl.raceModel(id) end })

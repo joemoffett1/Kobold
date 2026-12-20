@@ -5,11 +5,25 @@
 --
 --   Skin.C                       colour tokens (r, g, b) of the frame, the cards, the buttons, the sheet
 --   Skin.FACES                   role -> { file, size, flags }: ONE place for every face and size
+--   Skin.SMALL_FACE              the small text's font file, shipped in KoboldsCandle/Fonts (M1-236): one constant
+--   Skin.SMALL_OFFSET            the points added to every small-text size when that face is set (-1): one number
+--   Skin.SMALL_FALLBACK          Arial Narrow, the game's own file: the small text's face when ours cannot be loaded
+--   Skin.smallSize(size), Skin.sizeOf(role [, size]), Skin.smallFace()   the size drawn; whether the face is in use
 --   Skin.font(fs, role [, size]) gives a font string its face by FILE and size (SetFont); never a game font object;
---                                a face the client refuses falls back to the client's own file (Skin.clientFont);
+--                                a small-text role takes the small face at size + offset, and Arial Narrow at the
+--                                size written while the client has not loaded it (the text is held, and takes the
+--                                face in place if the file loads later); a face the client refuses falls back
+--                                to the client's own file (Skin.clientFont);
 --                                on a ruRU / koKR / zhCN / zhTW client the FILE of the game's own font object for
 --                                that kind of text (Skin.FALLBACK_FONT_OBJECTS_FOR) at the role's size (wave C, LANG)
---   Skin.fontStatus()            lines: the locale, and per role the file in use and why (read by the tests)
+--   Skin.fontStatus()            lines: the locale and which small face is drawn; the story of its asks; then per
+--                                role the file in use and why (read by the tests, and by a /run line in game)
+--   Skin.askSmall(moment [, seconds])   the small face's file asked for once more while the client has not loaded
+--                                it (and each second for `seconds` after); nothing once it has
+--   Skin.onSmallFace(fn [, last])       fn() when the small face takes after texts were drawn in the fall back: a
+--                                part lays itself out again; a host (last = true) runs after every part
+--   Skin.faceEpoch               a number that moves at each such take: a kept measure is kept with it
+--   Skin.smallAsking()           how the asking stands (the tests)
 --   Skin.text(parent, role, colour [, layer])   a new font string in that role, one line, left-aligned
 --   Skin.rect(parent, colour [, layer, sub, alpha])   a flat texture
 --   Skin.edge(frame, colour [, layer])          a 1 px line on each side of a frame
@@ -75,6 +89,7 @@ Skin.C = {
   badge = hex("4a3d2b"), badgeText = hex("f3e3b8"),
   scroll = hex("5a4a32"), track = hex("1f1a15"),
   flame = hex("f0a030"),
+  book_cover = hex("c2822f"), book_pages = hex("ffe4a1"), book_ink = hex("946636"), book_ribbon = hex("a03b23"),
 }
 
 -- The Compendium's two surfaces (ticket M1-035), from the HTML prototype's "parch" palette (docs/work/
@@ -127,34 +142,238 @@ Skin.C.hubZebra = hex("ffffff"); Skin.C.hubCard = hex("18130f"); Skin.C.hubTrack
 Skin.C.hubLegend = hex("0f0c09"); Skin.C.hubLegendText = hex("e3d6b3")
 Skin.HUB_ALPHA = { hubShade = 0.72, hubZebra = 0.03, hubCard = 0.93, hubTrack = 0.35, hubLegend = 0.84 }
 
----------------------------------------------------------------------------------------------------------------
--- Faces: by FILE and size. These four files are recorded as accepted by Forever (PLAN.md 7, 2026-11-17).
+-- Midnight belongs to the wiki in the one window. Keep the shelf and map colours, and the old
+-- Compendium's parchment, intact. Shared text, borders and accents read through to the same inks.
+local midnight = setmetatable({
+  hubFrame = hex("566c7e"), hubLine = hex("455f72"), hubLine2 = hex("304555"),
+  hubBar = hex("1b2b39"), hubWell = hex("0a131b"), hubWin = hex("263949"),
+  hubPanel = hex("182733"), hubPanel2 = hex("213b4b"), hubShade = hex("101a24"),
+  hubText = hex("e3edf5"), hubDim = hex("b2c8dc"), hubFaint = hex("93adbf"), hubGold = hex("ffcf75"),
+  close = hex("773829"), closeHover = hex("a9412d"),
+  pgPaper = hex("15202b"), pgShade = hex("1d2f3d"), pgCard = hex("1b2c39"),
+  pgLink = hex("83ceff"), pgPic = hex("101a24"), pgOnAccent = hex("0b151d"),
+  -- the prototype's --accent (#72deca), for a heading among a table's rows (places-a-drops.png: "Quest needs"). The
+  -- parchment has no such ink: a caller falls back to pgGold there.
+  pgAccent = hex("72deca"),
+}, { __index = Skin.C })
+midnight.pgLine, midnight.pgLine2 = midnight.hubLine, midnight.hubLine2
+midnight.pgGold, midnight.pgTitle = midnight.hubGold, midnight.hubGold
+midnight.pgText, midnight.pgDim, midnight.pgFaint = midnight.hubText, midnight.hubDim, midnight.hubFaint
+Skin.MIDNIGHT = midnight
+
 ---------------------------------------------------------------------------------------------------------------
 
-local FRIZ, NARROW, MORPH = "Fonts\\FRIZQT__.TTF", "Fonts\\ARIALN.TTF", "Fonts\\MORPHEUS.TTF"
+-- M1-116. Learn the client's three icon escapes once, on the UI side. The formatters below
+-- are pure, including when called from a page model or a filter summary. Never infer a coin
+-- from arbitrary text or ask the client for the texture of a zero denomination.
+local function coinUnit(value, fallback)
+  local currency = rawget(_G, "C_CurrencyInfo")
+  local function probe(fn)
+    if not isFn(fn) then return end
+    local ok, s = pcall(fn, value)
+    if ok and type(s) == "string" then return s:match("|T.-|t") or s:match("|A.-|a") end
+  end
+  return probe(isTable(currency) and currency.GetCoinTextureString) or probe(rawget(_G, "GetCoinTextureString")) or fallback
+end
+local gold, silver, copper = coinUnit(10000, "g"), coinUnit(100, "s"), coinUnit(1, "c")
+
+function Skin.coins(c)
+  if not c or c <= 0 then return "" end
+  local g, s, k = floor(c / 10000), floor(c / 100) % 100, floor(c) % 100
+  local a = g > 0 and ((NS.Xp and NS.Xp.num(g) or tostring(g)) .. gold) or ""
+  local b = s > 0 and ((g > 0 and " " or "") .. s .. silver) or ""
+  return a .. b .. (k > 0 and ((g + s > 0 and " " or "") .. k .. copper) or "")
+end
+
+-- Friz for floating text, the client's reputation blue on paper. Dark surfaces need
+-- lighter equivalents. The violet, loss, honor and skill shades are approximations.
+local onDark = { xp = Skin.C.hubXp, rep = hex("a5ccff"), loss = hex("ffab95"),
+  honor = hex("ffa68c"), skill = hex("ffd362"), money = Skin.C.hubGold }
+local onPaper = { xp = hex("693c88"), rep = { 0.1, 0.1, 1 }, loss = hex("86180c"),
+  honor = hex("86180c"), skill = hex("684109"), money = Skin.C.ink }
+Skin.factReward = { Experience = "xp", XP = "xp", Honor = "honor", ["Honor this week"] = "honor", Skill = "skill", Standing = "rep", Reputation = "rep" }
+function Skin.rewardColour(kind, paper)
+  return (paper and onPaper or onDark)[kind]
+end
+
+function Skin.rewardText(kind, value, paper)
+  local c = Skin.rewardColour(kind, paper)
+  if not c or not value or value == "" then return value end
+  return string.format("|cff%02x%02x%02x%s|r", floor(c[1]*255+.5), floor(c[2]*255+.5), floor(c[3]*255+.5), value)
+end
+
+-- The pair is one layout unit. Its amount is first and the smaller caption below it.
+-- Both font strings belong to the caller's pool (including links on a wiki page).
+Skin.rewardHeight = 32
+function Skin.factionPair(parent, amount, label, value, name, x, y, width, paper)
+  Skin.font(amount, "body", 14)
+  Skin.ink(amount, Skin.rewardColour(value:sub(1,1) == "-" and "loss" or "rep", paper))
+  Skin.font(label, "line")
+  for _, fs in ipairs({ amount, label }) do
+    call(fs, "ClearAllPoints")
+    call(fs, "SetPoint", "TOPLEFT", parent, "TOPLEFT", x, -y - (fs == amount and 0 or 16))
+    call(fs, "SetJustifyH", "CENTER")
+    call(fs, "SetWidth", width)
+    call(fs, "SetText", fs == amount and value or name)
+    call(fs, "Show")
+  end
+end
+
+-- Tables scroll by quest. Count the whole rows that fit, starting at either end of
+-- the viewport, so the very last quest remains reachable after a sort or resize.
+function Skin.factions(row)
+  local rep = row and not row.wide and (row.visibleReps or row.rep)
+  return isTable(rep) and (rep.changes or rep) or nil
+end
+
+-- Measure once per distinct caption and column width. Narrow lists wrap the name.
+function Skin.factionMeasure(list, width)
+  if not width then return nil end
+  if list.measureWidth == width then return list.measureCaption end
+  local fs = list.captionFs or Skin.text(list.frame, "line")
+  list.captionFs, list.measureWidth = fs, width
+  call(fs, "Hide")
+  local digits = list.digitFs or Skin.text(list.frame, "body")
+  list.digitFs = digits
+  Skin.font(digits, "body", 14)
+  call(digits, "Hide")
+  -- (M1-236) the layouts are kept with the kit's faceEpoch: one measured in the fall back's letters is forgotten
+  -- once the small face has taken (a caption wraps at another place, a pair fits or no longer does). The check
+  -- is in the measure itself, so a list that keeps it between layouts forgets too.
+  local layouts, epoch = setmetatable({}, { __mode = "k" }), Skin.faceEpoch
+  list.measureCaption = function(items)
+    if epoch ~= Skin.faceEpoch then layouts, epoch = setmetatable({}, { __mode = "k" }), Skin.faceEpoch end
+    if layouts[items] then return layouts[items] end
+    local layout = {}
+    local y, i = 0, 1
+    while i <= #items do
+      local half = floor(width / 2)
+      local pair = items[i+1] ~= nil
+      if pair then
+        call(fs, "SetWidth", 0)
+        call(fs, "SetWordWrap", false)
+        for j = i, i+1 do
+          local change = items[j]
+          call(fs, "SetText", change.name)
+          call(digits, "SetText", (change.amount > 0 and "+" or "") .. (change.amountText or change.amount))
+          if max(Skin.textWidth(fs, "line"), (Skin.textWidth(digits, "body"))) + 10 > half then pair = false end
+        end
+      end
+      local h = Skin.rewardHeight
+      if not pair then
+        call(fs, "SetWordWrap", true)
+        call(fs, "SetWidth", width)
+        call(fs, "SetText", items[i].name)
+        h = max(h, 18 + math.ceil(Skin.textHeight(fs, "line")))
+      end
+      layout[i] = { x = 0, y = y, w = pair and half or width, h = h }
+      if pair then layout[i+1] = { x = half, y = y, w = half, h = h } end
+      i, y = i + (pair and 2 or 1), y + h
+    end
+    layout.height = y
+    layouts[items] = layout
+    return layout
+  end
+  return list.measureCaption
+end
+
+function Skin.rewardRowHeight(row, base, room, measure)
+  local items = Skin.factions(row)
+  if not items or #items == 0 then return base end
+  return min(room, max(base, measure(items).height))
+end
+
+function Skin.fitRewards(rows, first, step, count, base, room, measure)
+  local used = 0
+  for i = 1, count do
+    local row = rows[first + step * (i - 1)]
+    if not row then return max(1, i - 1) end
+    used = used + Skin.rewardRowHeight(row, base, room, measure)
+    if used > room then return max(1, i - 1) end
+  end
+  return count
+end
+
+function Skin.hideFactions(p)
+  if not p.factions then return end
+  for _, x in ipairs(p.factions) do call(x.amount, "Hide") call(x.label, "Hide") end
+end
+
+-- A viewport shorter than a quest's rewards shows the remaining count and keeps
+-- every amount on hover. A loss always gets its own sign and ink.
+function Skin.factionCell(p, row, x, h, paper, measure)
+  local items = Skin.factions(row)
+  if not items or #items == 0 or h < Skin.rewardHeight then return false end
+  p.factions = p.factions or {}
+  local layout = measure(items)
+  for i, change in ipairs(items) do
+    local box = layout[i]
+    if box.y + box.h > h then return i > 1 end
+    local slot = p.factions[i]
+    if not slot then
+      slot = { amount = Skin.text(p.b, "body"), label = Skin.text(p.b, "line") }
+      p.factions[i] = slot
+    end
+    local value = (change.amount > 0 and "+" or "") .. (change.amountText or change.amount)
+    local nextBox = layout[i+1]
+    if nextBox and nextBox.y + nextBox.h > h then
+      value = value .. " (+" .. (#items - i) .. ")"
+    end
+    Skin.ink(slot.label, paper and Skin.C.pgText or Skin.C.hubText)
+    call(slot.label, "SetWordWrap", true)
+    Skin.factionPair(p.b, slot.amount, slot.label, value, change.name, x + box.x, box.y, box.w, paper)
+  end
+  return true
+end
+
+-- Faces: by FILE and size. The game's four files are recorded as accepted by Forever (PLAN.md 7, 2026-11-17).
+---------------------------------------------------------------------------------------------------------------
+
+-- THE SMALL TEXT'S FACE (ticket M1-236, the owner's ruling of 2026-12-16 on M3-011-D1: "Go ahead and ship
+-- expressway"). One file, shipped in the addon's own folder, carries every role that was Arial Narrow: rows, column
+-- titles, counts, chips, buttons, the search box, our tooltips, the Compendium's body, facts and labels.
+--   SMALL          the file. TO SWAP THE FACE, CHANGE THIS ONE LINE (and put the file in KoboldsCandle/Fonts; a new
+--                  file is seen by the game only after a full restart; then run tools/fontwidths.py for the
+--                  pictures: notes/small-face.md). The path form is the one other addons on Forever use for a font
+--                  of their own ("Interface\\AddOns\\<folder>\\...\\<file>.ttf").
+--   SMALL_OFFSET   the points added to EVERY small-text size: ONE number. A size written for a small-text role, in
+--                  the tables below or by a caller of Skin.font, is the size Arial Narrow had; Skin.font adds the
+--                  offset when it sets the small face. Expressway is 13% wider than Arial Narrow, so the text is one
+--                  point smaller (a row's 12 is drawn at 11, the smallest label's 10 at 9).
+--   ARIALN         the fall back, the game's own file: used at the size written (no offset, exactly as before
+--                  M1-236) when the client cannot load SMALL, on the clients whose script the faces lack
+--                  (Skin.SCRIPT_LOCALES), and for the "mark" role: signs the small face has no letter for.
+local FRIZ, MORPH = "Fonts\\FRIZQT__.TTF", "Fonts\\MORPHEUS.TTF"
+local ARIALN = "Fonts\\ARIALN.TTF"
+local SMALL = "Interface\\AddOns\\KoboldsCandle\\Fonts\\Expressway.ttf"
+Skin.SMALL_FACE, Skin.SMALL_FALLBACK = SMALL, ARIALN
+Skin.SMALL_OFFSET = -1
 Skin.FACES = {
   title = { FRIZ, 17 }, zone = { FRIZ, 18 }, name = { FRIZ, 15 }, body = { FRIZ, 13 }, crumbZone = { FRIZ, 13 },
-  line = { NARROW, 12 }, head = { NARROW, 12 }, count = { NARROW, 12 }, status = { NARROW, 12 }, crumb = { NARROW, 13 },
-  button = { NARROW, 13 }, chip = { NARROW, 12 }, input = { NARROW, 13 }, key = { NARROW, 12 }, small = { NARROW, 11 },
-  badge = { NARROW, 10 }, num = { NARROW, 11, "OUTLINE" }, chain = { NARROW, 11 }, tip = { NARROW, 12 },
-  sheetTitle = { MORPH, 20 }, sheetHead = { MORPH, 15 }, sheetBody = { FRIZ, 13 }, sheetSmall = { NARROW, 12 },
+  line = { SMALL, 12 }, head = { SMALL, 12 }, count = { SMALL, 12 }, status = { SMALL, 12 }, crumb = { SMALL, 13 },
+  button = { SMALL, 13 }, chip = { SMALL, 12 }, input = { SMALL, 13 }, key = { SMALL, 12 }, small = { SMALL, 11 },
+  badge = { SMALL, 10 }, num = { SMALL, 11, "OUTLINE" }, chain = { SMALL, 11 }, tip = { SMALL, 12 },
+  sheetTitle = { MORPH, 20 }, sheetHead = { MORPH, 15 }, sheetBody = { FRIZ, 13 }, sheetSmall = { SMALL, 12 },
   glyph = { FRIZ, 18, "OUTLINE" },
+  -- signs the small face has no letter for (the sort triangles U+25B2 / U+25BC of TableView and WikiList): they
+  -- stay in Arial Narrow at "small"'s size, exactly as they were drawn before M1-236
+  mark = { ARIALN, 11 },
 }
 
 -- The Compendium's faces (ticket M1-035): the prototype's one small type scale (page title 22, section heading 15,
--- small capital labels 10.5, body 13) in the game's three files. Kept apart from Skin.FACES so the status line's
--- roles stay as they are (/candle lang lists Skin.FONT_ROLES); Skin.font takes either table's roles.
+-- small capital labels 10.5, body 13) in Friz Quadrata and the small face. Kept apart from Skin.FACES so the status
+-- line's roles stay as they are (/candle lang lists Skin.FONT_ROLES); Skin.font takes either table's roles.
 Skin.WIKI_FACES = {
-  wkBrand = { FRIZ, 15 }, wkCrumb = { NARROW, 13 }, wkTree = { NARROW, 13 }, wkTreeHead = { NARROW, 10 },
-  pgTitle = { FRIZ, 20 }, pgKind = { NARROW, 10 }, pgSub = { NARROW, 12 }, pgLead = { FRIZ, 13 },
-  pgHead = { FRIZ, 14 }, pgBody = { NARROW, 13 }, pgFact = { NARROW, 13 }, pgLabel = { NARROW, 10 },
-  pgNote = { NARROW, 11 }, pgBoxLabel = { NARROW, 11 }, pgBoxValue = { NARROW, 12 }, pgPic = { NARROW, 12 },
+  wkBrand = { FRIZ, 15 }, wkCrumb = { SMALL, 13 }, wkTree = { SMALL, 13 }, wkTreeHead = { SMALL, 10 },
+  pgTitle = { FRIZ, 20 }, pgKind = { SMALL, 10 }, pgSub = { SMALL, 12 }, pgLead = { FRIZ, 13 },
+  pgHead = { FRIZ, 14 }, pgBody = { SMALL, 13 }, pgFact = { SMALL, 13 }, pgLabel = { SMALL, 10 },
+  pgNote = { SMALL, 11 }, pgBoxLabel = { SMALL, 11 }, pgBoxValue = { SMALL, 12 }, pgPic = { SMALL, 12 },
 }
 
 -- The roles in the order the status line lists them.
 Skin.FONT_ROLES = { "title", "zone", "name", "body", "crumbZone", "line", "head", "count", "status", "crumb", "button",
   "chip", "input", "key", "small", "badge", "num", "chain", "tip", "sheetTitle", "sheetHead", "sheetBody", "sheetSmall",
-  "glyph" }
+  "glyph", "mark" }
 
 -- When a face cannot be set (SetFont answers false or raises, or the font string has no font afterwards: a client
 -- whose language lacks these files, review R15), the client's own font file is used at the same size: the global
@@ -176,7 +395,7 @@ forRoles(Skin.FALLBACK_FONT_OBJECTS_FOR, "GameFontHighlight", "body")
 forRoles(Skin.FALLBACK_FONT_OBJECTS_FOR, "QuestTitleFont", "sheetTitle sheetHead")
 forRoles(Skin.FALLBACK_FONT_OBJECTS_FOR, "QuestFont", "sheetBody")
 forRoles(Skin.FALLBACK_FONT_OBJECTS_FOR, "ChatFontNormal",
-  "line head count status crumb button chip input key small badge chain tip sheetSmall")
+  "line head count status crumb button chip input key small badge chain tip sheetSmall mark")
 forRoles(Skin.FALLBACK_FONT_OBJECTS_FOR, "GameFontNormalLarge", "wkBrand pgTitle")
 forRoles(Skin.FALLBACK_FONT_OBJECTS_FOR, "GameFontHighlight", "pgLead pgHead")
 forRoles(Skin.FALLBACK_FONT_OBJECTS_FOR, "ChatFontNormal",
@@ -286,18 +505,612 @@ end
 local function faceOf(role) return Skin.FACES[role] or Skin.WIKI_FACES[role] end
 Skin.faceOf = faceOf
 
-function Skin.font(fs, role, size)
+-- The small face (M1-236). smallState: nil = not asked yet, true = the client loads the file, false = it has not
+-- so far.
+--
+-- A REFUSAL IS NEVER FINAL. Seen in game 2026-12-17 (PLAN.md 7): SetFont answered false for our file and for every
+-- other addon font file tried but the one another addon draws with (that the answer hangs on whether something
+-- draws with a file early is inferred, not seen); the build of that day asked once, late, and kept the no for
+-- the session. Which moment or which kind of ask makes this client read a
+-- file is NOT known, so the file is asked for early, often, and in every way we know of:
+--   * with THE STANDING TEXTS (round five): two font strings of ours with words, side by side on a frame of ours
+--     that is shown and sits far outside the screen, set to the file as this file loads and never given another
+--     font. The guess they cover: the client reads a font file only while a text that is really drawn stays set
+--     to it. ONE IS LEFT ALONE: given the file once, then only read (GetFont) at each ask, never asked again (a
+--     new SetFont might start the client's reading over). THE OTHER IS ASKED AGAIN with the same file at each ask,
+--     after being read. When either names the file by itself, and a new ask agrees, that is a take. (The place, a shown 1 x 1 frame anchored far outside UIParent, is the idea of
+--     EllesmereUI's texture preload in EllesmereUI.lua; not alpha 0 and not hidden, since either may skip the draw.)
+--   * with ONE hidden font string of ours (the probe) as this file loads, before the first loading screen ends
+--     (the idea, and the moments below, are EllesmereUI's: EllesmereUI_Fonts.lua, its retest of a font path);
+--   * on a text of ours that is on the screen with words in it, when there is one (the idea is Details': its
+--     window sets a title's font again a second later). A shown text that refuses is given Arial Narrow back in
+--     the same breath: a font string whose SetFont failed can be left with no font at all on the owner's client.
+-- No code of either addon is here. The moments: this file's load; PLAYER_LOGIN; PLAYER_ENTERING_WORLD; every
+-- LOADING_SCREEN_DISABLED; once a second for Skin.SMALL_RETRY_SECONDS after the first loading screen that ends with
+-- the file still refused; whenever the window opens, and once a second for Skin.SMALL_OPEN_SECONDS after that
+-- (Window.lua). Once it has taken nothing is asked again (each handler returns on its first line); a file that
+-- never loads costs one SetFont on the standing text, one on the probe (and one on a shown text) at each of those
+-- moments.
+--
+-- RAISE AGAINST FALSE (round five; EllesmereUI_Startup.lua's note, its author's, not seen by us): on this client
+-- SetFont is said to RAISE for a path the client cannot find ("... file not found") and its false is said to be no
+-- evidence that the file cannot load. So each answer is kept apart: raised (with the message), false, nil, true, and
+-- what GetFont named afterwards. A raise that says "not found" at the last ask is told plainly in the status: the
+-- client does not see the file, when every font string asked raised it.
+--
+-- A READ-BACK IS NOT BELIEVED LIGHTLY (round six, the review's echo client). A false whose font string then names
+-- the file counts as taken ONLY when the size read back is the size asked (a refused font string was seen in game
+-- with a size of -1566.5; a client could name the path beside it), and for a standing text only when its words
+-- have a width. And any take decided from a read-back is CONFIRMED before one text is switched: a fresh font
+-- string of the kit's own, with no font before, is set to the file and must name it at the size asked and measure
+-- its words. A font that never loaded behind a path that reads back would otherwise leave the window's small
+-- text blank, with no fall back.
+--
+-- A text drawn while the answer is "not yet" is drawn in the fall back and HELD (smallHeld: the font string, its
+-- role, the size written, its floor). When the file takes late every held font string takes the small face at its
+-- size in place, then the listeners of Skin.onSmallFace run: whatever measured or laid out with the fall back's
+-- widths and sizes forgets it and is drawn again (the window: one full paint). Skin.fontStatus tells the story of
+-- the asks in its second line, so one screenshot shows which of the guesses above this client follows.
+local smallState = nil
+local smallAsks, smallLast = 0, nil    -- how often asked; the moment last asked
+local smallTook = nil       -- the take: { moment =, by =, n =, phase =, at = } (nil: not taken)
+local smallRun = nil        -- the timed asks running now: { asks left, moment, whether the first run } (nil: none)
+local smallFirstRun = nil   -- the timed asks after the first loading screen: nil = not begun, true = begun, false = over
+local smallProbe = nil      -- the hidden font string the file is asked with (false: the client gave none)
+local smallGen = 0          -- raised by Skin.reset: a timed ask of before it does nothing
+local smallHeld = setmetatable({}, { __mode = "k" })
+local smallFns, smallLastFns = {}, {}
+local smallLoadAt = nil     -- GetTime() as this file loaded
+local smallPhase = "before login"
+local smallHist, smallHistBy = {}, {}   -- per moment, in the order first seen: { moment, asks, seconds, phase }
+local smallShownAsks, smallShownAt, smallShownFs = 0, nil, nil    -- the asks made on a shown text
+local smallProbeAfter = nil -- what the probe named when read before the ask that followed its first refusal
+local smallUnkept = 0       -- a yes that no held text of ours confirmed (not counted as a take)
+local smallStand = nil      -- the standing text: a font string with words on a shown frame (false: the client gave none)
+local smallStandFrame, smallStandFrom = nil, nil    -- its frame; the face it was given before ours (false: none took)
+local smallStandRead = nil  -- what it named when read before the last ask
+local smallStill = nil      -- the standing text LEFT ALONE: given the file once, then only read (false: none)
+local smallStillSet, smallStillRead = false, nil    -- whether it was given the file; what it named before the last ask
+local smallNamedOnly = 0    -- it named the file while a new ask on the probe still got no (not counted as a take)
+local smallConfirms, smallConfirmFs = 0, nil        -- the fresh font strings made to confirm a read-back; the last one
+local smallUnconfirmed = 0  -- read-backs a fresh font string did not confirm (not counted as a take)
+Skin.SMALL_CONFIRMS = 8     -- no more fresh font strings than this a session: after it the last one is used again
+local smallFirstAns, smallLastAns = nil, nil        -- the answers at the first ask and at the last: { who, how, got }...
+local smallRaises, smallUnseen = 0, nil             -- asks where SetFont raised; the "not found" message of the last ask
+Skin.STAND_WORDS = "Kobold's Candle"
+Skin.STAND_OFF = 10000      -- how far outside UIParent's top left corner the standing text sits
+Skin.SMALL_RETRY_SECONDS = 30
+Skin.SMALL_OPEN_SECONDS = 5
+Skin.faceEpoch = 0          -- raised each time the small face takes after texts were drawn in the fall back
+local function pathKey(file) return type(file) == "string" and file:lower():gsub("/", "\\") or nil end
+
+-- The first time the small face is set: a sure answer, on any client. SetFont answering false, raising, or leaving
+-- the font string with no font is a refusal (setFont above). A client whose SetFont answers NOTHING is read back:
+-- a font string that still names the other file it had before the call did not take ours (it would otherwise keep
+-- that face silently, the game's own when the string came from a template).
+--
+-- -> took, how, got, notFound. how = what SetFont did: "raised: " and the first 80 characters of the message (our
+-- own long path in it written "<the file>", so the words after it are kept) | "false" | "nil" | "true" (or whatever
+-- else it answered, as text). got = the file GetFont named afterwards | "no font" | "not read". notFound = it
+-- raised and the message says "not found". ONE more yes (round five): SetFont answered false and the font string names OUR file afterwards. The
+-- answer false is said not to be evidence on this client (EllesmereUI_Startup.lua); what the font string holds is.
+-- Seen in game on 2026-12-17 a font string whose SetFont answered false had no font, so this changes nothing there.
+local function fontOf(fs)
+  if not isFn(fs.GetFont) then return nil, false end
+  local ok, got, size = pcall(fs.GetFont, fs)
+  if not ok then return nil, false end
+  return got, true, size
+end
+-- What a font string HOLDS, read back: our file, at the size asked (within 0.5), and with `measure` its words have
+-- a width above 0 (GetStringWidth). The only ground on which a false, or a file named by itself, is believed.
+local function holds(fs, sz, measure)
+  local got, read, size = fontOf(fs)
+  if not read or pathKey(got) ~= pathKey(SMALL) then return false end
+  if type(size) ~= "number" or size - sz > 0.5 or sz - size > 0.5 then return false end
+  if measure then
+    if not isFn(fs.GetStringWidth) then return false end
+    local ok, w = pcall(fs.GetStringWidth, fs)
+    if not (ok and type(w) == "number" and w > 0) then return false end
+  end
+  return true
+end
+-- What GetFont names, for the status: the file | "no font" | "not read"; our file at another size than sz says so.
+local function namedBy(fs, sz)
+  local got, read, size = fontOf(fs)
+  if not read then return "not read" end
+  if type(got) ~= "string" or got == "" then return "no font" end
+  if sz and pathKey(got) == pathKey(SMALL) and not (type(size) == "number" and size - sz <= 0.5 and sz - size <= 0.5) then
+    return got .. " at size " .. tostring(size)
+  end
+  return got
+end
+-- -> took, how, got, notFound, readBack (true when the yes is a false believed from what the font string holds)
+local function setSmall(fs, sz, flags, measure)
+  local had = fontOf(fs)
+  local ok, ret = pcall(fs.SetFont, fs, SMALL, sz, flags)
+  local got, read = fontOf(fs)
+  local name = namedBy(fs, sz)
+  if not ok then
+    local msg = tostring(ret)
+    local a, b = msg:find(SMALL, 1, true)
+    if a then msg = msg:sub(1, a - 1) .. "<the file>" .. msg:sub(b + 1) end
+    return false, "raised: " .. msg:sub(1, 80), name, msg:lower():find("not found", 1, true) ~= nil
+  end
+  local how = tostring(ret)
+  if ret == false then
+    local yes = holds(fs, sz, measure)
+    return yes, how, name, false, yes
+  end
+  if read and got == nil then return false, how, name end
+  if read and ret ~= true and had ~= nil and pathKey(got) == pathKey(had) and pathKey(had) ~= pathKey(SMALL) then
+    return false, how, name
+  end
+  return true, how, name
+end
+-- A text of ours takes the small face once the file is in: setFont's rule, and the one more yes above.
+local function faceSmall(fs, sz, flags)
+  local ok, ret = pcall(fs.SetFont, fs, SMALL, sz, flags)
+  if not ok then return false end
+  local got, read = fontOf(fs)
+  if ret == false then return holds(fs, sz, false) end
+  if read and got == nil then return false end
+  return true
+end
+
+local function probe()
+  if smallProbe == nil then
+    smallProbe = false
+    local make = rawget(_G, "CreateFrame")
+    if isFn(make) then
+      local ok, holder = pcall(make, "Frame")
+      if ok and isTable(holder) then
+        call(holder, "Hide")
+        if isFn(holder.CreateFontString) then
+          local okF, fs = pcall(holder.CreateFontString, holder)
+          if okF and isTable(fs) and isFn(fs.SetFont) then smallProbe = fs end
+        end
+      end
+    end
+  end
+  return smallProbe or nil
+end
+
+-- THE STANDING TEXTS: made once, at the first ask (as this file loads): two font strings on one frame, the one
+-- asked again (smallStand) and under it the one left alone (smallStill), made alike. A frame of the kit's own with no parent,
+-- 1 x 1, anchored Skin.STAND_OFF outside UIParent's top left corner and SHOWN (never hidden, its alpha untouched);
+-- on it one font string, anchored to the frame, given Friz Quadrata by its file first (the kit's own title face,
+-- seen to load in game: so it has a font, and takes words, BEFORE our file is asked for) and Skin.STAND_WORDS. askSmall sets it to the small face's file; nothing ever
+-- gives it another font. Nothing of it can be seen: it is two screens away from the corner.
+local function standWords(fs)
+  if not isFn(fs.SetText) then return end
+  if isFn(fs.GetText) then
+    local ok, t = pcall(fs.GetText, fs)
+    if ok and t == Skin.STAND_WORDS then return end
+  end
+  pcall(fs.SetText, fs, Skin.STAND_WORDS)
+end
+local function standing()
+  if smallStand == nil then
+    smallStand, smallStandFrame, smallStandFrom, smallStill = false, nil, false, false
+    local make = rawget(_G, "CreateFrame")
+    if isFn(make) then
+      local ok, f = pcall(make, "Frame")
+      if ok and isTable(f) and isFn(f.CreateFontString) then
+        local off = Skin.STAND_OFF
+        local ui = rawget(_G, "UIParent")
+        call(f, "SetSize", 1, 1)
+        if isTable(ui) then call(f, "SetPoint", "TOPLEFT", ui, "TOPLEFT", -off, off)
+        else call(f, "SetPoint", "TOPLEFT", -off, off) end
+        call(f, "Show")
+        local function text(y)
+          local okF, made = pcall(f.CreateFontString, f, nil, "OVERLAY")
+          if not (okF and isTable(made) and isFn(made.SetFont)) then return nil end
+          call(made, "SetPoint", "TOPLEFT", f, "TOPLEFT", 0, y)
+          if setFont(made, FRIZ, 12, "") then smallStandFrom = "Friz Quadrata" end
+          standWords(made)
+          return made
+        end
+        local fs = text(0)
+        if fs then
+          smallStand, smallStandFrame = fs, f
+          smallStill = text(-20) or false
+        end
+      end
+    end
+  end
+  return smallStand or nil
+end
+
+-- THE CONFIRMATION of a take decided from a read-back: a FRESH font string on the standing texts' frame, with no
+-- font before (so its width can only come from our file), set to the file, then given words. It must name the file
+-- at the size asked and measure. -> yes, how, got. After Skin.SMALL_CONFIRMS of them the last one is used again
+-- (a font string cannot be given back to the client).
+local function confirm()
+  local f = smallStandFrame
+  local fs = nil
+  if smallConfirms >= Skin.SMALL_CONFIRMS then fs = smallConfirmFs
+  elseif isTable(f) and isFn(f.CreateFontString) then
+    local okF, made = pcall(f.CreateFontString, f, nil, "OVERLAY")
+    if okF and isTable(made) and isFn(made.SetFont) then
+      smallConfirms = smallConfirms + 1
+      call(made, "SetPoint", "TOPLEFT", f, "TOPLEFT", 0, -20 * (smallConfirms + 1))
+      fs, smallConfirmFs = made, made
+    end
+  end
+  if not fs then return false, "no font string to confirm with", "not read" end
+  local ok, ret = pcall(fs.SetFont, fs, SMALL, 12, "")
+  standWords(fs)
+  local how = ok and tostring(ret) or "raised"
+  return ok and holds(fs, 12, true), how, namedBy(fs, 12)
+end
+
+local function clock()
+  local fn = rawget(_G, "GetTime")
+  if isFn(fn) then
+    local ok, t = pcall(fn)
+    if ok and tonumber(t) then return tonumber(t) end
+  end
+  return nil
+end
+local function sinceLoad()
+  local t = clock()
+  if t and smallLoadAt then return t - smallLoadAt end
+  return nil
+end
+
+-- A held text that is on the screen with words in it (the last one found is tried first), or nil
+local function isShown(fs)
+  if not isFn(fs.IsVisible) or not isFn(fs.GetText) then return false end
+  local ok, v = pcall(fs.IsVisible, fs)
+  if not ok or not v then return false end
+  local okT, t = pcall(fs.GetText, fs)
+  return okT and type(t) == "string" and t ~= ""
+end
+local function shownText()
+  local fs = smallShownFs
+  if fs and smallHeld[fs] and isShown(fs) then return fs end
+  smallShownFs = nil
+  for f in pairs(smallHeld) do
+    if isShown(f) then
+      smallShownFs = f
+      return f
+    end
+  end
+  return nil
+end
+
+-- The small face took after texts were drawn in the fall back: each of them takes it, at its own size, in place.
+-- A font string that refuses it alone goes back to Arial Narrow at the size written (a refused SetFont would leave
+-- it with no font). -> false when texts were held and NOT ONE took it: the yes was not the file's, nothing changed.
+local function reface()
+  local n, took = 0, 0
+  for fs, h in pairs(smallHeld) do
+    local f = faceOf(h[1]) or Skin.FACES.body
+    local at = Skin.smallSize(h[2], h[3] or nil)
+    n = n + 1
+    if faceSmall(fs, at, f[3] or "") then
+      took = took + 1
+      h[4] = at
+    else
+      setFont(fs, ARIALN, h[2], f[3] or "")
+      h[4] = nil
+    end
+  end
+  if n > 0 and took == 0 then return false end
+  for fs, h in pairs(smallHeld) do
+    if h[4] then noteRole(h[1], SMALL, h[4], "Candle's face", "Candle's own face") end
+    smallHeld[fs] = nil
+  end
+  return true
+end
+-- ... then whoever asked to hear of it (Skin.onSmallFace) draws again: the parts first, each its own layout, then
+-- the hosts that place them (the window's full paint), so a host lays out parts that already have their new sizes
+local function tellFace()
+  Skin.faceEpoch = Skin.faceEpoch + 1
+  for _, list in ipairs({ smallFns, smallLastFns }) do
+    for i = 1, #list do
+      local ok, err = pcall(list[i])
+      if not ok and isFn(NS.caught) then NS.caught("the small face taken late", err) end
+    end
+  end
+end
+-- (the tests) everyone told as a late take tells them, the face unchanged: what a late take is compared with
+Skin.tellSmallFace = tellFace
+
+-- One ask, at `moment` (words for the status lines): the standing text left alone (read), the standing text asked
+-- again, then the probe, then a shown text of ours when there is one; the first yes ends it. -> true when the file
+-- is loaded. Nothing once it has taken.
+local STILL, STAND = "the standing text left alone", "the standing text asked again"
+local PROBE, SHOWN, FRESH = "the hidden probe", "a shown text", "a fresh font string"
+local function askSmall(moment)
+  if smallState == true then return true end
+  if not Skin.latin() then return false end
+  local st = standing()
+  local fs = probe()
+  local shown = shownText()
+  if not st and not fs and not shown then return false end
+  local at = sinceLoad()
+  smallAsks, smallLast = smallAsks + 1, moment
+  local rec = smallHistBy[moment]
+  if not rec then
+    rec = { moment, 0, at, smallPhase }
+    smallHistBy[moment] = rec
+    smallHist[#smallHist + 1] = rec
+  end
+  rec[2] = rec[2] + 1
+  local by, byHow, byGot = nil, nil, nil
+  local ans, raised, unseen = {}, false, nil
+  local sets, notFounds, readBack = 0, 0, false
+  local function answer(who, took, how, got, notFound, back)
+    ans[#ans + 1] = { who, how, got }
+    sets = sets + 1
+    if how:sub(1, 7) == "raised:" then
+      raised = true
+      if notFound then notFounds, unseen = notFounds + 1, how:sub(9) end
+    end
+    if took and not by then
+      by, byHow, byGot = who, how, got
+      if back then readBack = true end
+    end
+    return took
+  end
+  local probed, namedOnly = false, false
+  -- A standing text names the file by itself: a new ask on the probe must agree (a font string that names a file no
+  -- other text can be given is not a take).
+  local function agree(who, how, named)
+    ans[#ans + 1] = { who, how, named }
+    if not fs then by, byHow, byGot, readBack = who, how, named, true return end
+    if not probed then
+      probed = true
+      if answer(PROBE, setSmall(fs, 12, "")) then
+        by, byHow, readBack = who, "it named the file when read; then the hidden probe's " .. byHow, true
+      end
+    end
+    if not by then namedOnly = true end
+  end
+  local still = st and smallStill or nil
+  if still then
+    -- THE ONE LEFT ALONE: given the file ONCE, at the first ask (as this file loads). From then it is only read:
+    -- no SetFont ever again, so nothing of ours can start the client's reading of the file over.
+    smallStillRead = namedBy(still, 12)
+    if not smallStillSet then
+      smallStillSet = true
+      answer(STILL, setSmall(still, 12, "", true))
+      standWords(still)
+    elseif holds(still, 12, true) then
+      agree(STILL, "not asked, it named the file when read", SMALL)
+    else
+      ans[#ans + 1] = { STILL, "not asked, only read", smallStillRead }
+    end
+  end
+  if st and not by then
+    -- THE ONE ASKED AGAIN: read first (does it name the file by itself?), else asked again with the same file
+    smallStandRead = namedBy(st, 12)
+    if holds(st, 12, true) then
+      agree(STAND, "not asked again, it named the file when read", SMALL)
+    else
+      answer(STAND, setSmall(st, 12, "", true))
+      standWords(st)
+    end
+  end
+  if namedOnly then smallNamedOnly = smallNamedOnly + 1 end
+  if not by and fs and not probed then
+    if smallState == false and smallProbeAfter == nil then
+      -- told in the status only: whether the client gave the probe the file by itself after saying no
+      local got = nil
+      if isFn(fs.GetFont) then
+        local okG, g = pcall(fs.GetFont, fs)
+        if okG then got = g end
+      end
+      smallProbeAfter = type(got) == "string" and got or "no font"
+    end
+    answer(PROBE, setSmall(fs, 12, ""))
+  end
+  local shownYes = false
+  if not by and shown then
+    local h = smallHeld[shown]
+    local f = faceOf(h[1]) or Skin.FACES.body
+    smallShownAsks = smallShownAsks + 1
+    if smallShownAt == nil then smallShownAt = at or false end
+    if not answer(SHOWN, setSmall(shown, Skin.smallSize(h[2], h[3] or nil), f[3] or "")) then
+      setFont(shown, ARIALN, h[2], f[3] or "")
+    else
+      shownYes = true
+    end
+  end
+  if by and readBack then
+    -- decided from a read-back: nothing is switched before a fresh font string confirms it
+    local yes, how, got = confirm()
+    ans[#ans + 1] = { FRESH, how, got }
+    if not yes then
+      by = nil
+      smallUnconfirmed = smallUnconfirmed + 1
+      if shownYes then
+        -- the shown text was the one read back: it is not left in a font nothing confirmed
+        local h = smallHeld[shown]
+        local f = faceOf(h[1]) or Skin.FACES.body
+        setFont(shown, ARIALN, h[2], f[3] or "")
+      end
+    end
+  end
+  smallFirstAns, smallLastAns = smallFirstAns or ans, ans
+  if raised then smallRaises = smallRaises + 1 end
+  -- "the client does not see the file" only when EVERY font string asked at this ask raised "not found"
+  smallUnseen = (sets > 0 and notFounds == sets) and unseen or nil
+  if by then
+    local late = next(smallHeld) ~= nil
+    smallState = true
+    if not late or reface() then
+      smallTook = { moment = moment, by = by, n = smallAsks, phase = smallPhase, at = at, how = byHow, got = byGot }
+      smallUnseen = nil
+      smallRun = nil
+      fontLog[SMALL] = "took"
+      if late then tellFace() end
+      return true
+    end
+    smallUnkept = smallUnkept + 1
+  end
+  smallState = false
+  fontLog[SMALL] = "refused, Arial Narrow used"
+  return false
+end
+
+-- The timed asks: one a second, begun by the first loading screen that ends with the file still refused
+-- (Skin.SMALL_RETRY_SECONDS of them, once a session) and by the window opening (Skin.SMALL_OPEN_SECONDS). One chain
+-- at a time: a run begun while one is going only lengthens it. A client with no timer (NS.after answers false) has
+-- none.
+local function runTick(gen)
+  local run = smallRun
+  if gen ~= smallGen or not run then return end
+  if askSmall(run[2]) then return end
+  run[1] = run[1] - 1
+  if run[1] <= 0 or not (isFn(NS.after) and NS.after(1, function() runTick(gen) end)) then
+    if run[3] then smallFirstRun = false end
+    smallRun = nil
+  end
+end
+local function beginRun(seconds, moment, first)
+  if smallState ~= false then return end
+  local n = max(0, floor(tonumber(seconds) or 0))
+  if first then smallFirstRun = true end
+  local run = smallRun
+  if run then
+    if n > run[1] then run[1] = n end
+    if first then run[3] = true end
+    return
+  end
+  local gen = smallGen
+  if n > 0 and isFn(NS.after) and NS.after(1, function() runTick(gen) end) then
+    smallRun = { n, moment, first or false }
+  elseif first then
+    smallFirstRun = false
+  end
+end
+
+-- Skin.askSmall(moment [, seconds]) -> whether the small face is loaded, asking once more when it is not, and for
+-- `seconds` more seconds, once a second (the window calls it when it opens).
+-- Skin.onSmallFace(fn [, last]): fn() runs each time the face takes after texts were drawn in the fall back, when
+-- every one of them has the face already. A PART that measures text lays itself out again there, with what it was
+-- last given; a HOST that places parts (a window) asks with last = true and runs after every part. A measure KEPT
+-- between layouts needs no listener: it is kept with Skin.faceEpoch and forgotten when that number has moved.
+function Skin.askSmall(moment, seconds)
+  if smallState == true then return true end
+  moment = type(moment) == "string" and moment or "when asked"
+  if askSmall(moment) then return true end
+  if seconds then beginRun(seconds, "in the seconds after: " .. moment, false) end
+  return false
+end
+function Skin.onSmallFace(fn, last)
+  if not isFn(fn) then return end
+  local list = last and smallLastFns or smallFns
+  list[#list + 1] = fn
+end
+-- How the asking stands (the tests read it): state (true | false | nil), asks, the moment last asked, the take
+-- ({ moment, by, n, phase, at, how, got } | nil), the font strings held in the fall back (a count), the asks made on
+-- a shown text, and the timed asks: "not begun" | "running" | "over" for the run after the first loading screen,
+-- `left` = the asks left in the run going now (0: none). Round five: the standing texts (stand = the one asked
+-- again, still = the one left alone, their frame, the face they were given before ours), the times it named the file while a new ask got no, the asks where SetFont raised, the
+-- "not found" message of the last ask (nil: none), and the answers of the first ask and of the last.
+function Skin.smallAsking()
+  local held = 0
+  for _ in pairs(smallHeld) do held = held + 1 end
+  return { state = smallState, asks = smallAsks, last = smallLast, took = smallTook, held = held,
+    shown = smallShownAsks, unkept = smallUnkept, phase = smallPhase,
+    stand = smallStand or nil, still = smallStill or nil, standFrame = smallStandFrame, standFrom = smallStandFrom or nil,
+    namedOnly = smallNamedOnly, raises = smallRaises, unseen = smallUnseen, first = smallFirstAns, lastAns = smallLastAns,
+    unconfirmed = smallUnconfirmed, confirms = smallConfirms,
+    timed = smallFirstRun == nil and "not begun" or (smallFirstRun and "running" or "over"),
+    left = smallRun and smallRun[1] or 0 }
+end
+
+local smallScreens = nil    -- whether the client took LOADING_SCREEN_DISABLED (false: entering the world stands in)
+local function screenEnded(moment)
+  smallPhase = "in the world"
+  askSmall(moment)
+  if smallFirstRun == nil then beginRun(Skin.SMALL_RETRY_SECONDS, "in the timed asks", true) end
+end
+local function onLoadMoment(event)
+  if smallState == true then return end
+  if event == "PLAYER_LOGIN" then
+    if smallPhase == "before login" then smallPhase = "after login, the first loading screen up" end
+    askSmall("at login")
+  elseif event == "PLAYER_ENTERING_WORLD" then
+    if smallScreens == false then screenEnded("entering the world") else askSmall("entering the world") end
+  else
+    screenEnded("at a loading screen's end")
+  end
+end
+-- the first ask of a client that gave no frame when this file loaded (and of the tests after Skin.reset)
+local function firstAsk()
+  if smallState == nil and not (smallProbe == false and smallStand == false) then askSmall("at the first text") end
+end
+
+-- Skin.smallSize(size [, least]) -> the size a small-text role's text is drawn at in the small face: size +
+-- Skin.SMALL_OFFSET (never under 1). Skin.sizeOf(role [, size [, least]]) -> the size Skin.font draws that role at
+-- on this client now: the small face's own for a small-text role while the face is in use, else the size written.
+-- `least` is a caller's own floor (a letter fitted into a map mark: "never under 8"): the offset never takes the
+-- drawn size under it (nor is a size written under the floor raised to it). Without it the offset took a mark's
+-- letter at its floor of 8 down to 7 (M1-236, second review): not meant, the floor is there to keep it readable.
+function Skin.smallSize(size, least)
+  local off = tonumber(Skin.SMALL_OFFSET) or 0
+  local at = max(1, size + off)
+  if tonumber(least) then at = max(at, min(least, size)) end
+  return at
+end
+function Skin.sizeOf(role, size, least)
+  local f = faceOf(role) or Skin.FACES.body
+  local sz = size or f[2]
+  if f[1] == SMALL and Skin.latin() then
+    firstAsk()
+    if smallState == true then return Skin.smallSize(sz, least) end
+  end
+  return sz
+end
+-- Whether the small face is in use: true, false (the client has not loaded it so far, or its language takes the
+-- client's own fonts: Arial Narrow's path, as before M1-236), nil = not asked yet.
+function Skin.smallFace()
+  if not Skin.latin() then return false end
+  return smallState
+end
+
+function Skin.font(fs, role, size, least)
   local f = faceOf(role) or Skin.FACES.body
   local file, sz, flags = f[1], size or f[2], f[3] or ""
   if not isTable(fs) or not isFn(fs.SetFont) then return false end
   local key = faceOf(role) and role or "body"
-  if not Skin.latin() and not Skin.SYMBOL_ROLES[key] then
-    local own, via = scriptFont(key)
-    if own and setFont(fs, own, sz, flags) then
-      fontLog[file] = "not used: the client's font for its language"
-      noteRole(key, own, sz, via, "the client's font for " .. tostring(Skin.SCRIPT_LOCALES[localeRead]))
-      return true
+  local small = file == SMALL
+  if smallState ~= true and not small then smallHeld[fs] = nil end    -- a held font string given another role
+  if not Skin.latin() then
+    -- a client whose script our faces lack does exactly what it did before M1-236: the small face is never asked
+    -- for, a small-text role's own file is Arial Narrow there, at the size written
+    if small then file, small = ARIALN, false end
+    if not Skin.SYMBOL_ROLES[key] then
+      local own, via = scriptFont(key)
+      if own and setFont(fs, own, sz, flags) then
+        fontLog[file] = "not used: the client's font for its language"
+        noteRole(key, own, sz, via, "the client's font for " .. tostring(Skin.SCRIPT_LOCALES[localeRead]))
+        return true
+      end
     end
+  end
+  if small then
+    firstAsk()
+    if smallState == true then
+      local at = Skin.smallSize(sz, least)
+      if faceSmall(fs, at, flags) then
+        noteRole(key, SMALL, at, "Candle's face", "Candle's own face")
+        return true
+      end
+      -- one odd font string refusing a file that loads changes nothing for the others
+    else
+      -- not taken (yet): the fall back below, and the font string is held so a late take can give it the face
+      local h = smallHeld[fs]
+      if not h then h = {} smallHeld[fs] = h end
+      h[1], h[2], h[3] = key, sz, least or false
+    end
+    -- THE FALL BACK: Arial Narrow at the size written, exactly as before M1-236. The lines below set it, and reach
+    -- the client's own font only when Arial Narrow is refused too: never the game's default face by accident
+    file = ARIALN
   end
   local took = setFont(fs, file, sz, flags)
   local how = took and "took" or "refused"
@@ -306,6 +1119,8 @@ function Skin.font(fs, role, size)
     if other and other ~= file and setFont(fs, other, sz, flags) then how = "refused, the client's font used" end
     noteRole(key, how == "refused" and file or other, sz, how == "refused" and "Candle's face" or (Skin.parts.font or "the client's font"),
       how)
+  elseif small then
+    noteRole(key, file, sz, "Candle's fall back", smallState == true and "this text refused the small face" or "the small face is not loaded")
   else
     noteRole(key, file, sz, "Candle's face", latin and "Candle's own face" or "a symbol role, or the client gave no font")
   end
@@ -320,8 +1135,98 @@ function Skin.fontStatus()
   local loc, script = Skin.locale()
   local out = {}
   if lat then
+    -- ONE line, three answers: drawn in the small face; not taken yet and still asked for; given up
+    local n = smallAsks .. (smallAsks == 1 and " time" or " times")
+    local small
+    if smallState == true then
+      small = "the small face, " .. SMALL .. ": loaded (asked " .. n .. ", it took " .. smallTook.moment .. ")"
+    elseif smallState == nil then
+      small = "the small face, " .. SMALL .. ", not asked for yet"
+    elseif smallUnseen then
+      -- SetFont RAISED "... not found" at the last ask: said of this client to mean the file is not there for it
+      small = "Arial Narrow: the client does not see the file, " .. SMALL .. " (SetFont raised: " .. smallUnseen
+        .. "; asked " .. n .. ", last " .. tostring(smallLast) .. "; no ask can help while the client does not see it)"
+    elseif smallFirstRun == false and not smallRun then
+      small = "Arial Narrow: the small face's file could not be loaded, " .. SMALL .. " (asked " .. n .. ", last "
+        .. tostring(smallLast) .. "; given up for this session but for the asks at a loading screen's end and"
+        .. " when the window opens)"
+    else
+      small = "Arial Narrow for now: the small face's file is not loaded yet, " .. SMALL .. " (asked " .. n .. ", last "
+        .. tostring(smallLast) .. "; still asking)"
+    end
     out[1] = "locale: " .. (loc or "not read (GetLocale gave nothing)") .. ": Candle's own faces (Friz Quadrata,"
-      .. " Arial Narrow, Morpheus), as on the owner's client"
+      .. " Morpheus, and for the small text " .. small .. ")"
+    -- the story of the asks, one line: when the first was, whether and how it took, how many at which moment
+    local function when(phase, at)
+      return tostring(phase) .. ", " .. (at and ("%.1f s after this file loaded"):format(at) or "time not read")
+    end
+    local parts = {}
+    if smallAsks == 0 then
+      parts[1] = "none yet" .. ((smallProbe == false and smallStand == false) and " (the client gave no frame to ask with)" or "")
+    else
+      local first = smallHist[1]
+      parts[1] = smallAsks .. "; the first " .. first[1] .. " (" .. when(first[4], first[3]) .. ")"
+      if smallTook then
+        parts[#parts + 1] = "TOOK at ask " .. smallTook.n .. ", " .. smallTook.moment .. " ("
+          .. when(smallTook.phase, smallTook.at) .. "), by " .. smallTook.by
+      else
+        parts[#parts + 1] = "none took"
+      end
+      local by = {}
+      for i = 1, #smallHist do
+        local h = smallHist[i]
+        by[i] = h[1] .. " " .. h[2] .. (h[3] and (" (%.1f s)"):format(h[3]) or "")
+      end
+      parts[#parts + 1] = "by moment: " .. table.concat(by, ", ")
+      parts[#parts + 1] = smallShownAsks == 0 and "on a shown text: none (no text of Candle's was shown at an ask)"
+        or ("on a shown text: " .. smallShownAsks .. (smallShownAt and (", the first %.1f s"):format(smallShownAt) or ""))
+      if smallProbeAfter then parts[#parts + 1] = "the probe after its first no: " .. smallProbeAfter end
+      if smallUnkept > 0 then parts[#parts + 1] = "a yes no text of ours took: " .. smallUnkept end
+      -- RAISE AGAINST FALSE: what SetFont did and what GetFont named, at the first ask and at the last
+      local function answers(list)
+        local o = {}
+        for i, a in ipairs(list or {}) do
+          o[i] = a[1] .. " SetFont " .. tostring(a[2]) .. ", GetFont " .. tostring(a[3])
+        end
+        return #o > 0 and table.concat(o, " / ") or "nothing asked"
+      end
+      if smallTook and smallTook.how then
+        parts[#parts + 1] = "the answer that took: SetFont " .. smallTook.how .. ", GetFont " .. tostring(smallTook.got)
+      end
+      parts[#parts + 1] = "the first ask's answers: " .. answers(smallFirstAns)
+      if smallAsks > 1 then parts[#parts + 1] = "the last ask's answers: " .. answers(smallLastAns) end
+      parts[#parts + 1] = "SetFont raised at " .. smallRaises .. " of the asks"
+        .. (smallUnseen and " (at the last every font string asked said not found: the client does not see the file)" or "")
+      -- the standing texts: how they were made, and how each stands now
+      local st = smallStand
+      if st then
+        local vis = "not read"
+        if isFn(st.IsVisible) then
+          local okV, v = pcall(st.IsVisible, st)
+          if okV then vis = v and "yes" or "NO" end
+        end
+        local function stands(fs, read)
+          local words = "not read"
+          if isFn(fs.GetText) then
+            local okT, t = pcall(fs.GetText, fs)
+            if okT then words = (type(t) == "string" and t ~= "") and "yes" or "NO" end
+          end
+          return "words " .. words .. ", named " .. tostring(read) .. " before the last ask, now " .. namedBy(fs, 12)
+        end
+        parts[#parts + 1] = "the standing texts: made " .. (smallStandFrom and ("in " .. smallStandFrom) or "with no font")
+          .. ", shown " .. vis .. " / left alone: " .. (smallStill and stands(smallStill, smallStillRead) or "none")
+          .. " / asked again: " .. stands(st, smallStandRead)
+        if smallNamedOnly > 0 then
+          parts[#parts + 1] = "one named the file while a new ask still got no: " .. smallNamedOnly
+        end
+        if smallUnconfirmed > 0 then
+          parts[#parts + 1] = "a read-back a fresh font string did not confirm: " .. smallUnconfirmed
+        end
+      else
+        parts[#parts + 1] = "the standing texts: none (the client gave no frame or no font string)"
+      end
+    end
+    out[2] = "  the small face's asks: " .. table.concat(parts, "; ")
   else
     out[1] = "locale: " .. loc .. " (" .. script .. "): Candle's faces lack these letters, so each kind of text"
       .. " takes the client's own font file at Candle's size; digits and the ! ? signs keep Candle's face"
@@ -332,12 +1237,16 @@ function Skin.fontStatus()
     if r then
       out[#out + 1] = ("  %s: %s %s, %s (%s)"):format(role, tostring(r.file), tostring(r.size), r.via, r.why)
     else
-      local file, via = face[1], "Candle's face"
+      local file, via, sz = face[1], "Candle's face", face[2]
+      if file == SMALL then
+        if lat and smallState ~= false then sz = Skin.smallSize(sz)
+        else file, via = ARIALN, lat and "Candle's fall back" or via end
+      end
       if not lat and not Skin.SYMBOL_ROLES[role] then
         local f2, v2 = scriptFont(role)
         if f2 then file, via = f2, v2 end
       end
-      out[#out + 1] = ("  %s: not drawn yet; would take %s %d, %s"):format(role, tostring(file), face[2], via)
+      out[#out + 1] = ("  %s: not drawn yet; would take %s %s, %s"):format(role, tostring(file), tostring(sz), via)
     end
   end
   return out
@@ -443,8 +1352,10 @@ function Skin.button(parent, text, onClick)
   return b
 end
 
-function Skin.chip(parent, text, onClick)
-  local b, s = hugger(parent, text, onClick, "chip", 9, 4)
+-- small (M1-237): the chip of a settings row that holds many (the small face, 7 and 3 of padding); each such chip is
+-- lit or dark on its own (Skin.setOn): nothing in the kit makes a row of chips single choice, its owner does.
+function Skin.chip(parent, text, onClick, small)
+  local b, s = hugger(parent, text, onClick, small and "small" or "chip", small and 7 or 9, small and 3 or 4)
   Skin.edgeColour(s.edge, Skin.C.chipEdge)
   function s.paint()
     Skin.fill(s.bg, s.on and Skin.C.chipOn or (s.hover and Skin.C.cardHover or Skin.C.chip))
@@ -455,9 +1366,54 @@ function Skin.chip(parent, text, onClick)
   return b
 end
 
+-- Full screen and restore share the same small target. Draw the four corners ourselves so the control
+-- is independent of font glyphs and atlas availability. The empty label box is the chip's usual anchor.
+function Skin.fullButton(parent, onClick)
+  local b = Skin.chip(parent, "", onClick)
+  local s = state[b]
+  s.iconSize, s.corners = 14, {}
+  call(s.fs, "SetSize", s.iconSize, s.iconSize)
+  for x = -1, 1, 2 do
+    for y = -1, 1, 2 do
+      local h, v = Skin.rect(b, Skin.C.gold, "ARTWORK"), Skin.rect(b, Skin.C.gold, "ARTWORK")
+      call(h, "SetSize", 5, 2)
+      call(v, "SetSize", 2, 5)
+      s.corners[#s.corners + 1] = { x = x, y = y, h = h, v = v }
+    end
+  end
+  Skin.fullIcon(b, false)
+  return b
+end
+
+function Skin.fullIcon(b, restore)
+  local s = state[b]
+  if not s or s.restore == restore then return end
+  s.restore = restore
+  local offset = restore and 3 or 6
+  for _, c in ipairs(s.corners) do
+    call(c.h, "ClearAllPoints")
+    call(c.v, "ClearAllPoints")
+    call(c.h, "SetPoint", "CENTER", b, "CENTER", c.x * 4.5, c.y * offset)
+    call(c.v, "SetPoint", "CENTER", b, "CENTER", c.x * offset, c.y * 4.5)
+  end
+end
+
 function Skin.place(b, point, rel, relPoint, x, y) local s = state[b] if s then s.place(point, rel, relPoint, x, y) end end
 function Skin.setLabel(b, text) local s = state[b] if s then call(s.fs, "SetText", text or "") end end
 function Skin.setOn(b, on) local s = state[b] if s then s.on = on == true; s.paint() end end
+
+-- The click only. Readers, paints, tooltips and keyboard navigation never enter here.
+function Skin.itemPress(button, id, questReward, variant)
+  if button ~= "LeftButton" or not tonumber(id) or not isTable(NS.Game) then return false end
+  if questReward == true and isFn(NS.Game.tryOnReward) then
+    local ok, handled = pcall(NS.Game.tryOnReward, id)
+    if not ok or handled then return true end
+  end
+  if not isFn(NS.Game.chatLink) then return false end
+  local ok, did = pcall(NS.Game.chatLink, id, variant)
+  if not ok and isFn(NS.caught) then NS.caught("an item link", did) end
+  return ok and did == true
+end
 
 -- A text that can be clicked: the button is drawn around the text (no width is estimated). -> button, font string
 function Skin.link(parent, role, colour, onClick)
@@ -482,7 +1438,8 @@ end
 
 Skin.QCOLOUR = { grey = hex("9d9d9d"), green = hex("40c040"), yellow = hex("ffd100"), orange = hex("ff8040"),
   blue = hex("4aa3ff"), red = hex("e0453a"), done = hex("8a8170"), never = hex("8a8170") }
-Skin.GAME_KEY = { grey = "trivial", green = "standard", yellow = "difficult", orange = "verydifficult" }
+Skin.QCOLOUR.impossible = Skin.QCOLOUR.red
+Skin.GAME_KEY = { grey = "trivial", green = "standard", yellow = "difficult", orange = "verydifficult", impossible = "impossible" }
 
 -- The colour of a quest's "!" or "?" where it stands beside the quest's name (a row, the quest page, a chain box),
 -- from the quest's mark and its colour key. A low level (grey) quest the character HAS, not finished ("progress") or
@@ -517,6 +1474,20 @@ end
 function Skin.colourSource()
   Skin.colour("green")
   return colourSrc or "ours"
+end
+
+-- The game's impossible red is for quest levels only. Locks and creatures keep Candle's red.
+function Skin.questLevelColour(key)
+  return Skin.colour(key == "red" and "impossible" or key)
+end
+
+-- Only the quest level at the start of the detail line gets a colour. Darken the same hue on parchment.
+function Skin.questLevelLine(text, key, paper)
+  local word = text:match("^Level %d+") or text:match("^Level scales") or text:match("^Scales with your level")
+  if not key or not word then return text end
+  local c, scale = Skin.questLevelColour(key), paper and 140 or 255
+  return string.format("|cff%02x%02x%02x%s|r", floor(c[1] * scale + 0.5), floor(c[2] * scale + 0.5),
+    floor(c[3] * scale + 0.5), word) .. text:sub(#word + 1)
 end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -697,11 +1668,9 @@ function Skin.resolve(key)
     elseif not Skin.SIGN_OWN[kk] then r.how, r.fallback = "none", "the bare disc (no sign of ours for this kind)"
     else r.how, r.file, r.ours, r.fallback = "file", Skin.SIGN_FILE .. kk, true, "our sign (Art/sign_" .. kk .. ")" end
   elseif kind == "corpse" then
-    -- the character's body (MARKS2): a headstone atlas from the client's table (NOT seen on Forever), else ours
+    -- M1-103: a whole headstone. The Classic map sheet crop gave a jumble on Forever.
     r.label = "Your body"
-    local a = firstAtlas(Skin.CORPSE_ATLAS)
-    if a then r.how, r.atlas, r.found = "atlas", a, true
-    else r.how, r.file, r.ours, r.fallback = "file", Skin.TOMB_FILE, true, "a headstone of ours (Art/tomb)" end
+    r.how, r.file, r.ours, r.fallback = "file", Skin.TOMB_FILE, true, "our headstone (Art/tomb)"
   elseif kind == "creature" then
     -- a creature's kind (the hub's Monsters tab): its family's icon, else its type's, else the neutral one. Always a
     -- file (it cannot be probed): r.neutral says the kind had no icon of its own
@@ -838,6 +1807,8 @@ function Skin.mark(parent)
   return o
 end
 
+-- No square behind the ready "?" (M1-229; the owner in game, 2026-12-15: "Remove that its deff not good"): a ready
+-- hand-in is the game's yellow "?", an unfinished one the grey "?", as the game draws them.
 -- what = "art" | "glyph" | nil (the setting). -> how it was drawn ("atlas:<name>" | "glyph" | "drawn")
 function MarkProto:Set(mark, colourKey, size, what)
   local f, s = self.frame, tonumber(size) or self.size
@@ -960,15 +1931,22 @@ Skin.SPOT_ATLAS = {
 }
 Skin.SIGN_OWN = { kill = true, loot = true, object = true, talk = true, go = true }   -- Art/sign_<kind>.tga exists
 Skin.SIGN_FILE = "Interface\\AddOns\\KoboldsCandle\\Art\\sign_"
-Skin.TOMB_FILE = "Interface\\AddOns\\KoboldsCandle\\Art\\tomb"
-Skin.CORPSE_ATLAS = { "Navigation-Tombstone-Icon", "deathrecap-icon-tombstone" }
--- The game's own body mark on its map (Blizzard's UI source, classic branch, DeathMapDataProvider.xml,
--- CorpsePinTemplate: 24 x 24, this file and these coordinates; read 2026-11-20, NOT compared in game yet). A file
--- cannot be probed: if Forever's sheet differs the wrong picture shows, and `Skin.CORPSE_GAME = false` goes back.
-Skin.CORPSE_POI = { file = "Interface\\Minimap\\POIIcons", 0.875, 1.0, 0.0, 0.125 }
-Skin.CORPSE_GAME = true
+Skin.TOMB_FILE = "Interface\\AddOns\\KoboldsCandle\\Art\\tomb.tga"
 Skin.SIGN_INK = { 0.10, 0.07, 0.04 }           -- our sign, dark on the disc
 local RING = "Interface\\AddOns\\KoboldsCandle\\Art\\pin_ring.tga"
+
+-- The quest card still reads "Part 10/12" if the client refuses our links.
+function Skin.chainLinks(parent)
+  local ok, t = call(parent, "CreateTexture", nil, "ARTWORK")
+  if not ok or not t then return nil end
+  call(t, "Hide")
+  local loaded, accepted = call(t, "SetTexture", "Interface\\AddOns\\KoboldsCandle\\Art\\chain.tga")
+  local read, file = call(t, "GetTexture")
+  if not loaded or accepted == false or not read or not file or file == "" or file == 0 then return nil end
+  local c = Skin.C.hubGold
+  call(t, "SetVertexColor", c[1], c[2], c[3], 1)
+  return t
+end
 
 local BadgeProto = {}
 BadgeProto.__index = BadgeProto
@@ -991,61 +1969,211 @@ function Skin.badge(f)
   return o
 end
 
--- size: the badge's size (its rim); the disc is 3 less, the sign two thirds. mode: "art" | "glyph" | nil (the
--- setting): the glyph mode always draws our sign. -> how the sign was drawn ("atlas:<name>" | "file:<path>" | "none")
+-- The grouped look (M1-230; the owner's chosen picture, crowded-markers-c.png). A badge given a quest's letters
+-- (obj:Group) is one of two things:
+--   a FLAG   the group's badge: a dark pennant edged in the quest's colour, the sign of what to do there at its left,
+--            the quest's letters at its right, both in the quest's colour (the game's own sign keeps its colours);
+--   a DOT    another spot of the same group: a small plain dot in the quest's colour, and a dotted line of beads from
+--            it to its badge. The beads are textures of the dot's own frame, so they move with it: a drag or a zoom
+--            costs them nothing.
+-- A badge never grouped stays the disc of MARKS2. Grouped with "" (the key under the map) it is the flag with its
+-- sign alone. The frame's own size is the host's and is not touched: the flag is wider than it, so the frame's
+-- mouse rectangle is widened to the flag's (SetHitRectInsets, told only when it changes) and the hover's ring is
+-- as wide as the flag.
+local FLAG = "Interface\\AddOns\\KoboldsCandle\\Art\\badge_flag.tga"
+local LINK = "Interface\\AddOns\\KoboldsCandle\\Art\\link.tga"
+Skin.BADGE_PILL = "Interface\\AddOns\\KoboldsCandle\\Art\\badge_pill.tga"
+Skin.FLAG_W = 1.55             -- a flag is this much wider than high (the picture's 26 x 17)
+Skin.FLAG_INK = { 0.94, 0.91, 0.78 }           -- a pinned thing's edge and letter (the picture's cream)
+
+-- What the hosts' grouping needs to know of a badge of size s (Marks.grouping's o): half its flag's box, and how
+-- large a bead of its dotted line is
+function Skin.flagBox(s, chars)
+  if chars == 0 then return s + 2, s end           -- the sign alone (the key)
+  local w = floor(s * Skin.FLAG_W + 0.5) + ((chars or 1) > 1 and floor(s * 0.38 + 0.5) or 0)
+  return w, s
+end
+function Skin.beadPx(s) return max(2.5, floor(s * 0.18 * 2 + 0.5) / 2) end      -- 3 on the map (17), 2.5 on the minimap (12)
+
+-- The beads of one dotted line on `frame` (its small dot's own frame): list = { { x, y } ... } from the frame's centre
+-- (Marks.linkPoints), each a bead of ours in `rgb` with a dark rim. Beads past the list are hidden. -> the beads
+function Skin.joinDots(frame, dots, list, rgb, px)
+  dots = dots or {}
+  local n = isTable(list) and #list or 0
+  for i = 1, n do
+    local dot = dots[i]
+    if not dot then
+      local ok, t = call(frame, "CreateTexture", nil, "BACKGROUND")
+      if not ok or not t then return dots end
+      call(t, "SetTexture", LINK)
+      dot = t
+      dots[i] = dot
+    end
+    call(dot, "ClearAllPoints")
+    call(dot, "SetPoint", "CENTER", frame, "CENTER", list[i][1], list[i][2])
+    call(dot, "SetSize", px, px)
+    call(dot, "SetVertexColor", rgb[1], rgb[2], rgb[3], 1)
+    call(dot, "Show")
+  end
+  for i = n + 1, #dots do call(dots[i], "Hide") end
+  return dots
+end
+
+-- size: the badge's height (a disc's rim; a flag's height). mode: "art" | "glyph" | nil (the setting): the glyph mode
+-- always draws our sign. -> how the sign was drawn ("atlas:<name>" | "file:<path>" | "none")
 function BadgeProto:Set(kind, rgb, size, mode)
   local s = tonumber(size) or self.size
   self.size, self.kind = s, Skin.BADGE_WORD[kind] and kind or "go"
   local c = isTable(rgb) and rgb or Skin.C.gold
-  call(self.rim, "SetSize", s, s)
-  call(self.disc, "SetSize", s - 3, s - 3)
-  call(self.disc, "SetVertexColor", c[1] or c.r or 1, c[2] or c.g or 1, c[3] or c.b or 1, 1)
-  call(self.ring, "SetSize", s + 9, s + 9)
-  local sg = max(6, floor(s * 0.66 + 0.5))
-  call(self.sign, "SetSize", sg, sg)
+  self.rgb = { c[1] or c.r or 1, c[2] or c.g or 1, c[3] or c.b or 1 }
   local r = Skin.resolve("spot:" .. self.kind)
   mode = mode or Skin.marksMode()
   local own = Skin.SIGN_OWN[self.kind] == true
+  self.ownSign = false
   if (mode ~= "glyph" or not own) and r.how == "atlas" and setAtlas(self.sign, r.atlas) then
-    call(self.sign, "SetVertexColor", 1, 1, 1, 1)
     self.how = "atlas:" .. r.atlas
   elseif not own then
-    self.how = "none"                                  -- no sign of ours for this kind: the bare disc
+    self.how = "none"                                  -- no sign of ours for this kind: the bare badge
   else
     local file = Skin.SIGN_FILE .. self.kind
     if setFile(self.sign, file) then
-      call(self.sign, "SetVertexColor", Skin.SIGN_INK[1], Skin.SIGN_INK[2], Skin.SIGN_INK[3], 1)
-      self.how = "file:" .. file
+      self.how, self.ownSign = "file:" .. file, true
     else
       self.how = "none"
     end
   end
-  self:Show()
-  if self.how == "none" then call(self.sign, "Hide") end
+  self.hidden = false
+  self:Look()
   return self.how
 end
-function BadgeProto:Ring(on)
-  self.ringOn = on == true
-  if self.ringOn then call(self.ring, "Show") else call(self.ring, "Hide") end
-  return self.ringOn
+
+local function sameWay(a, b)
+  if a == b then return true end
+  if not (isTable(a) and isTable(b)) then return false end
+  local abs = math.abs
+  return abs(a.x - b.x) < 0.01 and abs(a.y - b.y) < 0.01 and #(a.dots or {}) == #(b.dots or {})
 end
-function BadgeProto:Hide()
-  for _, t in ipairs({ self.ring, self.rim, self.disc, self.sign }) do call(t, "Hide") end
+
+-- initial: the quest's letters (nil: a plain disc). offset: nil for the group's badge, else the way to it from this
+-- spot, { x, y [, dots = { { x, y } ... } ] } (Marks.grouping). card: the badge stands in a list, where two letters
+-- may not make it wider (the name beside it does not move). The same answer twice lays nothing out again.
+function BadgeProto:Group(initial, offset, card)
+  if not initial and not self.initial then return end
+  offset = isTable(offset) and offset or nil
+  if self.initial == initial and (self.card == true) == (card == true) and sameWay(self.offset, offset) then return end
+  self.initial, self.offset, self.card = initial, offset, card == true
+  self:Look()
 end
-function BadgeProto:Show()
-  call(self.rim, "Show"); call(self.disc, "Show")
-  if self.how ~= "none" then call(self.sign, "Show") end
+
+-- Everything the badge shows, from what it was last told (Set, Group, Ring, Hide)
+function BadgeProto:Look()
+  local s, c = self.size, self.rgb or Skin.C.gold
+  local small = self.initial and self.offset and not self.ringOn
+  local look = self.hidden and "none" or (not self.initial and "disc" or (small and "small" or "flag"))
+  self.look = look
+  if look == "none" then
+    for _, t in ipairs({ self.ring, self.rim, self.disc, self.sign, self.tag }) do call(t, "Hide") end
+    for _, dot in ipairs(self.join or {}) do call(dot, "Hide") end
+    if (self.hit or 0) ~= 0 then call(self.frame, "SetHitRectInsets", 0, 0, 0, 0) end   -- the frame may serve another mark
+    self.hit = 0
+    return
+  end
+  local art = look == "flag" and FLAG or DOT
+  if self.art ~= art then
+    call(self.disc, "SetTexture", art)
+    self.art = art
+  end
+  call(self.disc, "SetVertexColor", c[1], c[2], c[3], 1)
+  call(self.disc, "ClearAllPoints")
+  call(self.disc, "Show")
+  local wide = 0                                      -- how far the flag reaches past the frame's square, each side
+  if look == "flag" then
+    local two, bare = #self.initial > 1, #self.initial == 0
+    local w = Skin.flagBox(s, #self.initial)
+    local x = 0
+    local up = floor(s * 0.12 + 0.5)                  -- the box above the point: where the sign and letters sit
+    local sg = max(6, floor(s * 0.58 + 0.5))
+    local pad = max(2, floor(s * 0.15 + 0.5))
+    if self.card and two then w, sg = Skin.flagBox(s, 1) + 2, sg - 2 end
+    if self.how == "none" then sg, pad = 0, pad - 1 end
+    if bare then sg = max(6, floor(s * 0.66 + 0.5)) pad = (w - sg) / 2 end      -- the sign alone, in the middle
+    wide = max(0, (w - s) / 2)
+    call(self.disc, "SetSize", w, s)
+    call(self.disc, "SetPoint", "CENTER", self.frame, "CENTER", x, 0)
+    call(self.rim, "Hide")
+    call(self.sign, "ClearAllPoints")
+    call(self.sign, "SetSize", sg, sg)
+    call(self.sign, "SetPoint", "CENTER", self.frame, "CENTER", x - w / 2 + pad + sg / 2, up)
+    if self.ownSign then call(self.sign, "SetVertexColor", c[1], c[2], c[3], 1)
+    else call(self.sign, "SetVertexColor", 1, 1, 1, 1) end
+    call(self.sign, self.how == "none" and "Hide" or "Show")
+    if bare then
+      call(self.tag, "Hide")
+    else
+      if not self.tag then
+        self.tag = Skin.text(self.frame, "num", Skin.C.text)
+        call(self.tag, "SetJustifyH", "CENTER")
+      end
+      Skin.font(self.tag, "num", max(8, floor(s * (two and (self.card and 0.5 or 0.56) or 0.62))), 8)
+      call(self.tag, "SetText", self.initial)
+      call(self.tag, "SetTextColor", c[1], c[2], c[3], 1)
+      call(self.tag, "ClearAllPoints")
+      call(self.tag, "SetPoint", "CENTER", self.frame, "CENTER", x - w / 2 + (pad + sg + w - 2) / 2, up)
+      call(self.tag, "Show")
+    end
+    call(self.ring, "SetSize", w + 9, s + 9)          -- the hover's ring around the whole flag
+  else
+    local d = look == "small" and max(7, floor(s * 0.53 + 0.5)) or s
+    call(self.rim, "SetSize", d, d)
+    call(self.rim, "Show")
+    call(self.disc, "SetSize", d - 3, d - 3)
+    call(self.disc, "SetPoint", "CENTER", self.frame, "CENTER", 0, 0)
+    local sg = max(6, floor(s * 0.66 + 0.5))
+    call(self.sign, "ClearAllPoints")
+    call(self.sign, "SetSize", sg, sg)
+    call(self.sign, "SetPoint", "CENTER", self.frame, "CENTER", 0, 0)
+    if self.ownSign then call(self.sign, "SetVertexColor", Skin.SIGN_INK[1], Skin.SIGN_INK[2], Skin.SIGN_INK[3], 1)
+    else call(self.sign, "SetVertexColor", 1, 1, 1, 1) end
+    call(self.sign, (look == "small" or self.how == "none") and "Hide" or "Show")
+    call(self.tag, "Hide")
+    call(self.ring, "SetSize", s + 9, s + 9)
+  end
+  -- the mouse's rectangle: the flag's whole width (the frame is the old square, `s` wide). Told only on a change.
+  if (self.hit or 0) ~= wide then call(self.frame, "SetHitRectInsets", -wide, -wide, 0, 0) end
+  self.hit = wide
+  -- the dotted line stays while the quest is pointed at (the spot then shows its whole flag over the line's start)
+  local way = self.initial and self.offset or nil
+  if way and isTable(way.dots) and #way.dots > 0 then
+    self.join = Skin.joinDots(self.frame, self.join, way.dots, c, Skin.beadPx(s))
+  else
+    for _, dot in ipairs(self.join or {}) do call(dot, "Hide") end
+  end
   if self.ringOn then call(self.ring, "Show") else call(self.ring, "Hide") end
 end
 
--- The character's body (MARKS2): the game's headstone atlas when the client has it, else ours (light on a dark disc).
--- No mouse.
+function BadgeProto:Ring(on)
+  local changed = self.ringOn ~= (on == true)
+  self.ringOn = on == true
+  if changed and self.offset and not self.hidden then self:Look() end
+  if self.ringOn and not self.hidden then call(self.ring, "Show") else call(self.ring, "Hide") end
+  return self.ringOn
+end
+function BadgeProto:Hide()
+  self.hidden = true
+  self:Look()
+end
+function BadgeProto:Show()
+  self.hidden = false
+  self:Look()
+end
+
+-- Light headstone on a dark disc. Window checks the cursor position so the mark takes no mouse.
 local CorpseProto = {}
 CorpseProto.__index = CorpseProto
 function Skin.corpse(parent)
   local f = CreateFrame("Frame", nil, parent)
   call(f, "EnableMouse", false)
-  local o = setmetatable({ frame = f, size = 22 }, CorpseProto)
+  local o = setmetatable({ frame = f, size = 24 }, CorpseProto)
   o.rim = f:CreateTexture(nil, "ARTWORK", nil, 1)
   call(o.rim, "SetTexture", DOT)
   call(o.rim, "SetVertexColor", 0.08, 0.06, 0.04, 0.9)
@@ -1059,28 +2187,11 @@ function CorpseProto:Set(size)
   self.size = s
   call(self.frame, "SetSize", s, s)
   local r = Skin.resolve("corpse:you")
-  local poi = Skin.CORPSE_POI
-  call(self.tex, "SetTexCoord", 0, 1, 0, 1)
-  if Skin.CORPSE_GAME and isFn(self.tex.SetTexCoord) and setFile(self.tex, poi.file) then
-    call(self.rim, "Hide")
-    call(self.tex, "SetTexCoord", poi[1], poi[2], poi[3], poi[4])
-    call(self.tex, "SetSize", s, s)
-    call(self.tex, "SetVertexColor", 1, 1, 1, 1)
-    self.how = "game:" .. poi.file
-  elseif r.how == "atlas" and setAtlas(self.tex, r.atlas) then
-    call(self.rim, "Hide")
-    call(self.tex, "SetSize", s, s)
-    call(self.tex, "SetVertexColor", 1, 1, 1, 1)
-    self.how = "atlas:" .. r.atlas
-  else
-    call(self.rim, "SetSize", s + 2, s + 2)
-    call(self.rim, "Show")
-    setFile(self.tex, Skin.TOMB_FILE)
-    call(self.tex, "SetSize", s - 6, s - 6)
-    call(self.tex, "SetVertexColor", 0.88, 0.86, 0.80, 1)
-    self.how = "file:" .. Skin.TOMB_FILE
-  end
-  call(self.tex, "Show")
+  call(self.rim, "SetSize", s, s)
+  setFile(self.tex, r.file)
+  call(self.tex, "SetSize", s - 6, s - 6)
+  call(self.tex, "SetVertexColor", 0.96, 0.95, 0.90, 1)
+  self.how = "file:" .. r.file
   return self.how
 end
 
@@ -1150,7 +2261,7 @@ function KindProto:Set(k, size)
   end
   call(self.bg, "Show")
   for _, t in pairs(self.edge) do call(t, "Show") end
-  Skin.font(self.letter, "badge", max(8, floor(s * 0.62)))
+  Skin.font(self.letter, "badge", max(8, floor(s * 0.62)), 8)
   call(self.letter, "SetText", r.letter or "?")
   call(self.letter, "Show")
   self.how = "badge"
@@ -1384,6 +2495,13 @@ end
 -- quest is ever asked of the tooltip. Without them, a small frame of ours shows the same lines.
 -- rows: { "text" | { text = "...", colour = { r, g, b } } }; the first line is gold. -> "game" | "ours" | nil
 local tipFrame = nil
+-- The map's passive hovers need to know whose lines are showing even if GameTooltip refused SetOwner.
+function Skin.fallbackTipOwner() return tipFrame and tipFrame.owner or nil end
+local function hideFallbackTip()
+  if not tipFrame then return end
+  tipFrame.owner = nil
+  call(tipFrame.frame, "Hide")
+end
 local function tipRows(rows)
   local out = {}
   for i, r in ipairs(rows) do
@@ -1402,6 +2520,7 @@ function Skin.tipShow(owner, rows)
   if isTable(T) and isFn(T.SetOwner) and isFn(T.AddLine) and isFn(T.Show) then
     local ok = pcall(T.SetOwner, T, owner, "ANCHOR_RIGHT")
     if ok then
+      if Skin.fallbackTipOwner() then hideFallbackTip() end
       call(T, "ClearLines")
       for _, l in ipairs(lines) do pcall(T.AddLine, T, l.text, l.c[1], l.c[2], l.c[3], true) end
       call(T, "Show")
@@ -1440,6 +2559,7 @@ function Skin.tipShow(owner, rows)
   call(tipFrame.frame, "ClearAllPoints")
   call(tipFrame.frame, "SetPoint", "TOPLEFT", owner, "TOPRIGHT", 6, 0)
   call(tipFrame.frame, "SetPoint", "BOTTOMRIGHT", prev, "BOTTOMRIGHT", 8, -6)
+  tipFrame.owner = owner
   call(tipFrame.frame, "Show")
   Skin.parts.tooltip = "ours (no GameTooltip with SetOwner and AddLine)"
   Skin.tipLast = lines
@@ -1448,7 +2568,7 @@ end
 function Skin.tipHide()
   local T = rawget(_G, "GameTooltip")
   if Skin.parts.tooltip == "GameTooltip" and isTable(T) then call(T, "Hide") end
-  if tipFrame then call(tipFrame.frame, "Hide") end
+  hideFallbackTip()
 end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -1515,7 +2635,27 @@ end
 function Skin.reset()
   atlasLog, fileLog, resolved, colourCache, fontLog = {}, {}, {}, {}, {}
   colourSrc, desatHow, clientFont, latin = nil, nil, nil, nil
+  smallState, smallAsks, smallLast, smallTook, smallRun, smallFirstRun, smallProbe = nil, 0, nil, nil, nil, nil, nil
+  smallHist, smallHistBy, smallShownAsks, smallShownAt, smallShownFs = {}, {}, 0, nil, nil
+  smallProbeAfter, smallUnkept = nil, 0
+  if smallStandFrame then call(smallStandFrame, "Hide") end    -- (the tests: a forgotten standing text is not left drawn)
+  smallStand, smallStandFrame, smallStandFrom, smallStandRead, smallNamedOnly = nil, nil, nil, nil, 0
+  smallStill, smallStillSet, smallStillRead = nil, false, nil
+  smallConfirms, smallConfirmFs, smallUnconfirmed = 0, nil, 0
+  smallFirstAns, smallLastAns, smallRaises, smallUnseen = nil, nil, 0, nil
+  smallGen = smallGen + 1
+  for fs in pairs(smallHeld) do smallHeld[fs] = nil end    -- (a text drawn before a reset is forgotten: tests only)
 end
+
+-- THE FIRST ASK: now, as this file loads (the addon's files are read before PLAYER_LOGIN, so before the first loading
+-- screen ends), and the asks after it. Skin.reset (tests) forgets the answer; the handlers stay.
+if isFn(NS.on) then
+  NS.on("PLAYER_LOGIN", onLoadMoment)
+  NS.on("PLAYER_ENTERING_WORLD", onLoadMoment)
+  smallScreens = NS.on("LOADING_SCREEN_DISABLED", onLoadMoment) == true
+end
+smallLoadAt = clock()
+askSmall("when the addon loaded")
 
 ---------------------------------------------------------------------------------------------------------------
 -- Measuring a text and a small edit box (added for Filters.lua, wave C FILTERS, 2026-11-21)
@@ -1548,7 +2688,7 @@ end
 
 -- A small edit box of ours: the input colours, a 1 px edge, the role's face, no auto focus. Scripts are the
 -- caller's (wrap them as NS.caught asks). -> the EditBox, or nil when the client cannot make one
-function Skin.editBox(parent, role, width, height)
+function Skin.editBox(parent, role, width, height, palette)
   if not isFn(CreateFrame) then return nil end
   local ok, eb = pcall(CreateFrame, "EditBox", nil, parent)
   if not ok or not isTable(eb) then return nil end
@@ -1556,9 +2696,10 @@ function Skin.editBox(parent, role, width, height)
   call(eb, "SetSize", width or 44, height or 18)
   call(eb, "SetTextInsets", 4, 4, 0, 0)
   Skin.font(eb, role or "input")
-  call(eb, "SetTextColor", Skin.C.text[1], Skin.C.text[2], Skin.C.text[3], 1)
+  local colour = palette and palette.hubText or Skin.C.text
+  call(eb, "SetTextColor", colour[1], colour[2], colour[3], 1)
   call(eb, "EnableMouse", true)
-  call(Skin.rect(eb, Skin.C.input, "BACKGROUND"), "SetAllPoints", eb)
-  Skin.edge(eb, Skin.C.inputEdge)
+  call(Skin.rect(eb, palette and palette.hubWell or Skin.C.input, "BACKGROUND"), "SetAllPoints", eb)
+  Skin.edge(eb, palette and palette.hubLine or Skin.C.inputEdge)
   return eb
 end

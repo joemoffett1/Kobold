@@ -17,10 +17,8 @@ end
 -- path's end says so too)
 -- Both "draws the path" sentences name the Marks menu switch the path hangs on (Marks.LAYERS "spots"; review fix
 -- 2026-11-24: with that layer off no path is drawn). escort_mock.lua holds the words to the menu's.
-Labels.ESCORT_PATH = "The map draws the path while the quest is tracked or open, if \"Where your quests' objectives are\" is on in the Marks menu: the original game's path, which may differ here."
+Labels.ESCORT_PATH = "The map draws the path while the quest is tracked or open, if \"Where your quests' objectives are\" is on in the Marks menu."
 Labels.ESCORT_NO_PATH = "No path is known for this one, so the map draws none."
--- a path recorded in Forever (ticket P2-047, notes/trail.md): the data addon marks it `recorded`
-Labels.ESCORT_PATH_RECORDED = "The map draws the path while the quest is tracked or open, if \"Where your quests' objectives are\" is on in the Marks menu: recorded in Forever from one player's own walk, so it is rough."
 Labels.FLAG_RAID, Labels.FLAG_DAILY, Labels.FLAG_WEEKLY, Labels.FLAG_MONTHLY = 64, 4096, 32768, 65536
 Labels.SPECIAL_REPEATABLE = 1
 
@@ -141,11 +139,6 @@ local function tagOf(q)
   if type(t) == "string" then return t:lower() end
   return nil
 end
-local function tagFrom(q)
-  local src = type(q.src) == "table" and q.src.tag or nil
-  if src == "game" then return "your game" end
-  return "Wowhead's Forever quest page"
-end
 
 -- Labels.of(q [, side [, env]]) -> { {key, text, tip, estimate, group}, ... } in a fixed order (group = "objective" on
 -- the objective types and Escort, nil on the rest). env: the character (its race and class decide which variants
@@ -163,21 +156,20 @@ function Labels.of(q, side, env)
   -- Dungeon / Raid: the quest's own tag first (it names the quest, not the zone it is filed under), then the
   -- kind of its home zone, then questFlags 64.
   if tag == "raid" then
-    add("raid", "Raid", "Done in a raid: tagged so by " .. tagFrom(q) .. ".")
+    add("raid", "Raid", "Done in a raid.")
   elseif tag == "dungeon" then
-    add("dungeon", "Dungeon", "Done in a dungeon: tagged so by " .. tagFrom(q) .. ".")
+    add("dungeon", "Dungeon", "Done in a dungeon.")
   elseif z and z.kind == "raid" then
-    add("raid", "Raid", "Part of a raid instance (from the quest's zone in the data).")
+    add("raid", "Raid", "Part of a raid instance.")
   elseif z and z.kind == "dungeon" then
-    add("dungeon", "Dungeon", "Part of a dungeon (from the quest's zone in the data).")
+    add("dungeon", "Dungeon", "Part of a dungeon.")
   elseif hasBit(q.flags, Labels.FLAG_RAID) then
-    add("raid", "Raid", "Flagged as a raid quest in the data.")
+    add("raid", "Raid", "Raid quest.")
   end
   -- q.elite false is the game saying "not elite": it beats Wowhead's tag
   local elite = q.elite == true or (q.elite ~= false and (tag == "elite" or (type(q.tag) == "table" and q.tag.elite)))
   if elite then
-    add("elite", "Elite", q.elite == true and "The game calls this quest elite."
-      or ("Elite: tagged so by " .. tagFrom(q) .. "."))
+    add("elite", "Elite", "Elite quest.")
   end
   local gs = q.groupSize or (type(q.tag) == "table" and q.tag.group)
   if type(gs) == "number" and gs > 1 then
@@ -193,13 +185,12 @@ function Labels.of(q, side, env)
   if group == "seasonal" then
     add("seasonal", "Seasonal", "Belongs to a holiday or event. Candle cannot tell whether the event is running.")
   elseif tag == "world event" then
-    add("event", "World event", "Part of a world event: tagged so by " .. tagFrom(q)
-      .. ". Candle cannot tell whether the event is running.")
+    add("event", "World event", "Part of a world event. Candle cannot tell whether the event is running.")
   end
   if group == "pvp" then add("pvp", "PvP", "Belongs to a battleground or PvP category.")
-  elseif tag == "pvp" then add("pvp", "PvP", "A player-versus-player quest: tagged so by " .. tagFrom(q) .. ".")
+  elseif tag == "pvp" then add("pvp", "PvP", "A player-versus-player quest.")
   elseif z and z.kind == "battleground" then
-    add("pvp", "PvP", "Belongs to a battleground (from the quest's zone in the data).")
+    add("pvp", "PvP", "Belongs to a battleground.")
   end
   if hasBit(q.flags, Labels.FLAG_DAILY) then add("daily", "Daily", "Can be done once a day.")
   elseif hasBit(q.flags, Labels.FLAG_WEEKLY) then add("weekly", "Weekly", "Can be done once a week.")
@@ -225,15 +216,15 @@ function Labels.of(q, side, env)
     add("item", "Starts from an item", "Begins by using an item, not by talking to someone.")
   end
   if Labels.isBuyable(q) then
-    add("buyable", "Buyable", "Every item it asks for can be bought or is a common trade item: a guess.", true)
+    add("buyable", "Buyable", "You may be able to buy these items from vendors or other players.", true)
   end
   if escort(q) then
     -- whether the data has the walk of the person escorted (ticket P2-032): the map draws it, or says nothing
     local DB = NS.DB
     local okR, route = false, nil
     if DB and type(DB.escortRoute) == "function" and type(q.id) == "number" then okR, route = pcall(DB.escortRoute, q.id) end
-    add("escort", "Escort", "Its objective text mentions an escort: a guess. " .. ((okR and type(route) == "table")
-      and (route.recorded == true and Labels.ESCORT_PATH_RECORDED or Labels.ESCORT_PATH) or Labels.ESCORT_NO_PATH),
+    add("escort", "Escort", "This quest may involve an escort. " .. ((okR and type(route) == "table")
+      and Labels.ESCORT_PATH or Labels.ESCORT_NO_PATH),
       true, "objective")
   end
   if q.new then add("new", "New", "Not in the original game: new in WoW Forever.") end
@@ -253,7 +244,7 @@ function Labels.of(q, side, env)
   local types, guess = Labels.objectiveTypes(q)
   for _, t in ipairs(Labels.OBJECTIVE) do
     if types[t.key] then
-      add(t.key, t.text, t.tip .. (guess and " No objective is recorded for this new quest yet: a guess." or ""), guess, "objective")
+      add(t.key, t.text, t.tip .. (guess and " No objective is recorded for this new quest yet." or ""), guess, "objective")
     end
   end
   return out
@@ -262,6 +253,6 @@ end
 -- "Dungeon, Elite, Chain 2 of 5"
 function Labels.text(labels)
   local t = {}
-  for _, l in ipairs(labels) do t[#t + 1] = (l.estimate and "~" or "") .. l.text end
+  for _, l in ipairs(labels) do t[#t + 1] = l.text end
   return table.concat(t, ", ")
 end

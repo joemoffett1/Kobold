@@ -488,8 +488,8 @@ function Box.chainBlocks(id, env, all, opts)
   -- are its own notes ("Keep in mind", Box.NOTE_KINDS)
   local leads = view.leads or {}
   local named = line.named == true
-  local headText = (named and (tostring(line.name) .. (line.estimate and " ~" or "")) or "")
-  out[#out + 1] = { kind = "chain", text = headText,
+  local headText = named and tostring(line.name) or ""
+  out[#out + 1] = { kind = "chain", text = headText, estimate = line.estimate,
     count = (here and ("Step " .. here .. " of " .. #steps)) or (#steps .. " steps"),
     named = named, n = #steps, at = here, key = line.key, lead = (line.lead == id) or nil, renamed = line.renamed }
   local lists0 = isTable(opts) and isTable(opts.lists) and opts.lists or {}
@@ -612,16 +612,38 @@ function Box.timeText(secs)
   return s .. " s"
 end
 
+function Box.timerSeconds(id, env)
+  local state = isTable(env) and isTable(env.log) and env.log[id]
+  if not state or state == "failed" then return nil end
+  local secs = envCall(env, "questTimer", id)
+  if type(secs) == "number" and secs > 0 and secs < math.huge then return math.ceil(secs) end
+  return nil
+end
+
+function Box.timerText(secs, compact)
+  if not secs then return "" end
+  if compact then return string.format("%d:%02d", floor(secs / 60), secs % 60) end
+  local words = Box.timeText(secs)
+  if secs >= 3600 and secs % 60 > 0 then words = words .. " " .. (secs % 60) .. " s" end
+  return "Time left: " .. words
+end
+
+function Box.questFee(id, env)
+  if not (isTable(env) and isTable(env.log) and env.log[id] ~= nil) then return end
+  local copper = envCall(env, "questMoney", id)
+  if type(copper) == "number" and copper > 0 then return copper end
+end
+
 function Box.pageBlocks(id, env, q)
   local out = {}
   env = isTable(env) and env or {}
   local held = isTable(env.log) and env.log[id] ~= nil
   if held then
     if env.log[id] == "failed" then out[#out + 1] = { kind = "line", text = "This quest has failed.", tone = "warn", failed = true } end
-    local secs = envCall(env, "questTimer", id)
-    if type(secs) == "number" then out[#out + 1] = { kind = "line", text = "Time left: " .. Box.timeText(secs), timer = secs } end
-    local copper = envCall(env, "questMoney", id)
-    if type(copper) == "number" and copper > 0 then
+    local secs = Box.timerSeconds(id, env)
+    if secs then out[#out + 1] = { kind = "line", text = Box.timerText(secs), timer = secs, timerId = id } end
+    local copper = Box.questFee(id, env)
+    if copper then
       local M = NS.Model
       local text = (isTable(M) and isFn(M.money)) and M.money(copper) or (tostring(copper) .. "c")
       out[#out + 1] = { kind = "money", text = "Requires", copper = copper, money = text }
@@ -742,10 +764,11 @@ function Box.unknownBlocks(id, env)
   local out = {}
   local name = type(li.name) == "string" and li.name ~= "" and li.name or ("Quest " .. tostring(id))
   out[#out + 1] = { kind = "title", text = name, id = id, unknown = true }
-  local lv = type(li.level) == "number" and li.level > 0 and ("Level " .. li.level) or "Level not known"
+  local levelColour, level = NS.Rules.difficulty({ id = id, level = li.level }, env)
+  local lv = type(level) == "number" and level > 0 and ("Level " .. level) or "Level not known"
   local v = env.log[id]
   local word = v == "ready" and WORD.ready or (v == "failed" and "Failed" or WORD.active)
-  out[#out + 1] = { kind = "sub", text = lv, state = word, icon = v == "ready" and "turnin" or "log",
+  out[#out + 1] = { kind = "sub", text = lv, levelColour = levelColour, state = word, icon = v == "ready" and "turnin" or "log",
     tone = v == "ready" and "ready" or "active" }
   out[#out + 1] = { kind = "note", text = "Candle has no data for this quest. What the game says about it:" }
   out[#out + 1] = { kind = "head", text = "Objective" }
@@ -873,7 +896,6 @@ function Box.dungeonBlock(id, env)
   if not d then return nil end
   local e = d.entrance
   local place = (isFn(M.entranceWords) and M.entranceWords(d)) or M.NO_ENTRANCE or "Its entrance is not in the data yet."
-  if e and e.seen then place = place .. ", seen in game" end
   local hasPins = isTable(NS.Pins) and isFn(NS.Pins.add)
   return { kind = "where", role = "dungeon", name = Box.inDungeonWords(d), place = place, dungeon = d,
     pin = (hasPins and e) and { map = e.map, x = e.x, y = e.y, text = tostring(d.name) .. " entrance", quest = id,
@@ -881,8 +903,8 @@ function Box.dungeonBlock(id, env)
 end
 
 -- The things of a dungeon quest that the data left out of the dungeon's map by its 8-point rule (ticket P2-054):
--- one quiet line each, or nothing. The count is the original game's (not seen in Forever), and the line says so.
-Box.LEFT_OUT_WORDS = "places inside the dungeon, too many to mark on its map (the original game's data)"
+-- one quiet line each, or nothing.
+Box.LEFT_OUT_WORDS = "places inside the dungeon, too many to mark on its map"
 function Box.dungeonLeftOut(id, env, q)
   local D = NS.Dungeon
   q = q or (id and NS.DB.quest(id, (env or Box.env()).side)) or nil
@@ -915,6 +937,17 @@ function Box.boxBlocks(id, env, more, opts)
   rows = (ok and isTable(rows)) and rows or {}
   info = (ok and isTable(info)) and info or {}
   local st = info.state or "unknown"
+  -- Older parts of the sheet also name linked quests. Apply the Tree's visibility
+  -- rule to their text and click targets, without changing the eligibility verdict.
+  local function visible(x)
+    return not opts.compactLinks or NS.WikiQuest.linkedQuest(x, env) ~= nil
+  end
+  local function visibleReason(r)
+    if opts.compactLinks then
+      for _, x in ipairs(reasonIds(r)) do if not visible(x) then return false end end
+    end
+    return true
+  end
   local by, sec = { top = {} }, "top"
   for _, r in ipairs(rows) do
     if r.head == true then sec = r.text; by[sec] = by[sec] or {}
@@ -922,7 +955,6 @@ function Box.boxBlocks(id, env, more, opts)
   end
   local out = {}
   local function add(b) out[#out + 1] = b; return b end
-  local src = q.src or {}
   local zmap = zoneRec(q.home, env)
   zmap = zmap and zmap.map or nil
 
@@ -930,11 +962,10 @@ function Box.boxBlocks(id, env, more, opts)
   add({ kind = "title", text = q.name or ("quest " .. tostring(id)), id = id, tag = tag })
   local controls = Box.pageControls(id, env)
   if #controls > 0 then add({ kind = "controls", quest = id, items = controls, note = Box.overruledNote(id, env) }) end
-  local lv
-  if type(q.level) == "number" then lv = q.level < 0 and "Scales with your level" or ("Level " .. q.level)
+  local lv, level = nil, info.level or q.level
+  if type(level) == "number" then lv = level < 0 and "Scales with your level" or ("Level " .. level)
   else lv = "Level not known" end
-  if src.level == "classic" then lv = lv .. " ~" end
-  local need = q.minLevel and ("Available from level " .. q.minLevel .. (src.minLevel == "classic" and " ~" or ""))
+  local need = q.minLevel and ("Available from level " .. q.minLevel)
     or "Level needed not known"
   local stLine = Box.stateWord(st, q.minLevel)
   if st == "active" and isTable(env.log) and env.log[id] == "failed" then stLine = "Failed" end
@@ -943,6 +974,7 @@ function Box.boxBlocks(id, env, more, opts)
     if okL and type(line) == "string" then
       -- a reason that names several quests says how many, not every name (CHAIN2: the first view never grows by a list)
       for _, f in ipairs(info.reasons and info.reasons.fails or {}) do
+        if f.text == line and not visibleReason(f) then line = nil break end
         if f.text == line and #list(f.quests) >= 2 then
           line = Box.listLabel(line, f.quests, env, true) or line
           break
@@ -952,7 +984,7 @@ function Box.boxBlocks(id, env, more, opts)
     if okL and type(line) == "string" and line ~= stLine then stLine = stLine .. ": " .. line:gsub("^Locked out: ", "") end
   end
   add({ kind = "sub", text = lv .. Box.SEP .. need, state = tagText(stLine, reasonIds((info.reasons and info.reasons.fails and info.reasons.fails[1]) or {}), env),
-    icon = iconOf(st), tone = st })
+    icon = iconOf(st), tone = st, levelColour = info.levelColour })
 
   -- Not in the game yet (ticket P2-055): the data's mark, said on the page with its reason in plain words. Not said
   -- for a quest in the character's log or handed in: the game beats the mark (Model.notInGameNote).
@@ -966,12 +998,21 @@ function Box.boxBlocks(id, env, more, opts)
     end
   end
 
+  local page = Box.pageBlocks(id, env, q)
+  if opts.compactLinks then
+    local fee
+    for _, b in ipairs(page) do if b.kind == "money" then fee = b.copper end end
+    add({ kind = "fieldGuide", facts = NS.WikiQuest.rewardFacts(q, env, fee) })
+  end
+
   add({ kind = "head", text = "Objective" })
   add({ kind = "para", text = Box.readerText(q.text, Box.reader(env)) or "Not recorded.", tone = (not q.text) and "dim" or nil })
   -- a quest done in a dungeon: which one, and where its door is (with "Pin on map"), under the objectives
   local dgb = Box.dungeonBlock(id, env)
   if dgb then add(dgb) end
-  for _, b in ipairs(Box.pageBlocks(id, env, q)) do add(b) end
+  for _, b in ipairs(page) do
+    if not opts.compactLinks or b.kind ~= "money" then add(b) end
+  end
   -- Inside a dungeon (P2-054): a creature or object of this quest that stands in more than 8 places inside its
   -- dungeon gets no mark on the dungeon's map; it is named here, under the objectives, with how many places
   for _, b in ipairs(Box.dungeonLeftOut(id, env, q)) do add(b) end
@@ -988,7 +1029,7 @@ function Box.boxBlocks(id, env, more, opts)
     if #ps == 0 then add({ kind = "line", text = "Not known", tone = "dim" }) end
     local first
     for _, p in ipairs(ps) do
-      add({ kind = "where", role = role, name = p.name, place = p.place, unknown = p.unknown == true, npc = p.npc,
+      add({ kind = "where", role = role, name = p.name, place = p.place, unknown = p.unknown == true, npc = p.npc, item = p.item,
         pin = (hasPins and not p.unknown) and { map = p.map, x = p.x, y = p.y, key = p.key, text = p.plain, quest = id,
           kind = role } or nil })
       if not first and not p.unknown and p.map then first = p end
@@ -1002,46 +1043,51 @@ function Box.boxBlocks(id, env, more, opts)
   whereBlocks("Turn in", q.ends, { "npc", "object" }, "end")
 
   -- the chain, in the first view (owner, 2026-11-17: "For chains I'd like the other quests in the chain to show here")
-  local chain = Box.chainBlocks(id, env, opts.chainAll == true, opts)
+  local chain = opts.compactLinks and {} or Box.chainBlocks(id, env, opts.chainAll == true, opts)
   if #chain > 0 then
     add({ kind = "head", text = "Quest chain" })
     for _, b in ipairs(chain) do add(b) end
   end
 
-  -- rewards: what you choose, what you get, then XP and money with the game's icons, reputation as a line
-  add({ kind = "head", text = "Rewards", rule = true })
-  local rw = isTable(q.reward) and q.reward or {}
-  local function itemsOf(t)
-    local o = {}
-    for _, it in ipairs(list(t)) do
-      local rec = isFn(NS.DB.item) and NS.DB.item(it[1]) or nil
-      o[#o + 1] = { id = it[1], n = tonumber(it[2]) or 1, name = (rec and rec.name) or ("item " .. tostring(it[1])) }
+  if opts.compactLinks then
+    local chain, tree = NS.WikiQuest.relationships({ id = id, q = q, env = env, chain = NS.WikiQuest.chain(id, env) })
+    add({ kind = "questLinks", sections = { chain, tree } })
+  else
+    -- rewards: what you choose, what you get, then XP and money with the game's icons, reputation as a line
+    add({ kind = "head", text = "Rewards", rule = true })
+    local rw = isTable(q.reward) and q.reward or {}
+    local function itemsOf(t)
+      local o = {}
+      for _, it in ipairs(list(t)) do
+        local rec = isFn(NS.DB.item) and NS.DB.item(it[1]) or nil
+        o[#o + 1] = { id = it[1], n = tonumber(it[2]) or 1, name = (rec and rec.name) or ("item " .. tostring(it[1])) }
+      end
+      return o
     end
-    return o
-  end
-  local choices, fixed = itemsOf(rw.choices), itemsOf(rw.items)
-  if #choices == 1 then table.insert(fixed, 1, choices[1]); choices = {} end
-  if #choices > 0 then
-    add({ kind = "line", text = "Choose one reward:" })
-    add({ kind = "items", role = "choice", items = choices })
-  end
-  if #fixed > 0 then
-    add({ kind = "line", text = "You will receive:" })
-    add({ kind = "items", role = "fixed", items = fixed })
-  end
-  add({ kind = "line", text = (#choices > 0 or #fixed > 0) and "You will also receive:" or "You will receive:" })
-  local gains = { kind = "gains" }
-  if X.known(q) then gains.xp = X.num(X.full(q)) .. (q.xpSrc == "classic" and " ~" or "")
-  else gains.xp = "XP not known" end
-  if type(rw.money) == "number" and rw.money > 0 then gains.copper, gains.money = rw.money, M.money(rw.money) end
-  add(gains)
-  for _, rr in ipairs(list(q.repReward)) do
-    if isTable(rr) and rr[1] then
-      local v = tonumber(rr[2]) or 0
-      add({ kind = "line", rep = true, text = "Reputation: " .. (v >= 0 and "+" or "") .. v .. " " .. R.factionName(rr[1]) })
+    local choices, fixed = itemsOf(rw.choices), itemsOf(rw.items)
+    if #choices == 1 then table.insert(fixed, 1, choices[1]); choices = {} end
+    if #choices > 0 then
+      add({ kind = "line", text = "Choose one reward:" })
+      add({ kind = "items", role = "choice", items = choices })
     end
+    if #fixed > 0 then
+      add({ kind = "line", text = "You will receive:" })
+      add({ kind = "items", role = "fixed", items = fixed })
+    end
+    add({ kind = "line", text = (#choices > 0 or #fixed > 0) and "You will also receive:" or "You will receive:" })
+    local gains = { kind = "gains" }
+    if X.known(q) then gains.xp = X.num(X.full(q))
+    else gains.xp = "XP not known" end
+    if type(rw.money) == "number" and rw.money > 0 then gains.copper, gains.money = rw.money, M.money(rw.money) end
+    for _, rr in ipairs(list(q.repReward)) do
+      if isTable(rr) and rr[1] and tonumber(rr[2]) then
+        local v = tonumber(rr[2])
+        add({ kind = "line", rep = true, change = v, factionName = R.factionName(rr[1]), text = "Reputation: " .. (v >= 0 and "+" or "") .. v .. " " .. R.factionName(rr[1]) })
+      end
+    end
+    add(gains)
+    if q.reward == nil then add({ kind = "note", text = "Money and items: not read yet." }) end
   end
-  if q.reward == nil then add({ kind = "note", text = "Money and items: not read yet." }) end
 
   if more ~= true then return out, info end
 
@@ -1051,6 +1097,20 @@ function Box.boxBlocks(id, env, more, opts)
   head("Before this")
   local okB, before = pcall(C.before, id, env)
   before = okB and isTable(before) and before or {}
+  if opts.compactLinks then
+    -- Chains.before/after return fresh lists. Keep each surviving alternative.
+    for i = #before, 1, -1 do
+      local s = before[i]
+      if s.any then
+        for j = #s.any, 1, -1 do if not visible(s.any[j].id) then table.remove(s.any, j) end end
+        if #s.any == 0 then table.remove(before, i) end
+      elseif not visible(s.id) then table.remove(before, i) end
+    end
+    for i = #(before.cuts or {}), 1, -1 do
+      local cut = before.cuts[i]
+      if not visible(cut.from) or not visible(cut.to) then table.remove(before.cuts, i) end
+    end
+  end
   if #before == 0 then add({ kind = "line", more = true, tone = "dim", text = "Nothing" }) end
   local lists = isTable(opts.lists) and opts.lists or {}
   -- a list of two or more quests: its label is the block before it, then one item per quest (CHAIN2)
@@ -1085,22 +1145,23 @@ function Box.boxBlocks(id, env, more, opts)
   head("Opens")
   local okA, after = pcall(C.after, id, env.side)
   after = okA and isTable(after) and after or {}
+  for i = #after, 1, -1 do if not visible(after[i]) then table.remove(after, i) end end
   if #after == 0 then add({ kind = "line", more = true, tone = "dim", text = "Nothing recorded" }) end
   if #after >= 2 then items(after, "opens", 0)
   else
     for _, a in ipairs(after) do add({ kind = "line", more = true, text = tagged(a, env), quest = a }) end
   end
 
-  local reqMark
-  for _, r in ipairs(rows) do if r.head == true and r.text == "Requirements" then reqMark = r.mark end end
-  head("Requirements", reqMark)
+  head("Requirements")
   local notes, anyReq = {}, false
+  local reasons = {}
+  for _, r in ipairs(list(info.reasons)) do if visibleReason(r) then reasons[#reasons + 1] = r end end
   -- "Choice: not with X" for several X: one note with a label and the quests as items
   local choices = {}
-  for _, r in ipairs(list(info.reasons)) do
+  for _, r in ipairs(reasons) do
     if r.kind == "exclusive" and r.ok ~= false and type(r.quest) == "number" then choices[#choices + 1] = r.quest end
   end
-  for ri, r in ipairs(list(info.reasons)) do
+  for ri, r in ipairs(reasons) do
     local text = tagText(r.text, reasonIds(r), env)
     local many = #list(r.quests) >= 2 and Box.listLabel(text, r.quests, env) or nil
     if Box.NOTE_KINDS[r.kind] and r.ok ~= false then
@@ -1111,7 +1172,7 @@ function Box.boxBlocks(id, env, more, opts)
           notes[#notes + 1] = { ids = choices, key = "choice" }
         end
       else
-        notes[#notes + 1] = { kind = "note", more = true, text = text .. (r.kind == "suggest" and " ~" or ""), quest = r.quest,
+        notes[#notes + 1] = { kind = "note", more = true, text = text, quest = r.quest,
           tone = (r.kind == "breadcrumb") and "warn" or nil, reason = r.kind }
       end
     else
@@ -1142,22 +1203,20 @@ function Box.boxBlocks(id, env, more, opts)
     for _, b in ipairs(br) do
       local you = type(env.level) == "number" and env.level >= b[1] and env.level <= b[2]
       add({ kind = "pair", more = true, left = (b[1] == b[2] and ("Level " .. b[1]) or ("Levels " .. b[1] .. " to " .. b[2]))
-        .. (you and " (you)" or ""), right = (b[4] and "~" or "") .. X.num(b[3]), you = you or false })
+        .. (you and " (you)" or ""), xp = true, right = X.num(b[3]), you = you or false })
     end
   else
     add({ kind = "line", more = true, tone = "dim",
       text = (type(q.level) == "number" and q.level < 0) and "Scales with your level: not known" or "XP not known" })
   end
-  -- where each objective is: the likeliest source first, a drop's chance with ~ (the original game's figure)
+  -- Show the chance separately from the dropper's name.
   local found = {}
   for _, r in ipairs(by["Objectives"] or {}) do
     if r.kind == "objective" and r.objective == nil and q.text and r.text == q.text then
       -- the objective text: already the box's first paragraph
     elseif r.kind == "tsource" then
       local c = r.chance and M.chanceText(r.chance) or nil
-      local left = trim(r.text)
-      if c then left = left:gsub(", ~[%d%.]+%%$", "") end
-      found[#found + 1] = { kind = "pair", more = true, indent = 1, left = left, right = c and ("~" .. c) or "", chance = r.chance }
+      found[#found + 1] = { kind = "pair", more = true, indent = 1, left = trim(r.who or r.text), right = c or "", chance = r.chance }
     elseif r.kind == "tmore" then
       found[#found + 1] = { kind = "line", more = true, indent = 1, tone = "dim",
         text = trim(r.text):gsub("^%+ ", ""):gsub(" %(click to show%)$", "") .. " (not listed here)" }
@@ -1165,7 +1224,7 @@ function Box.boxBlocks(id, env, more, opts)
       local lead = #(tostring(r.text):match("^( *)") or "")
       local text = trim(r.text)
       if r.quest then text = tagText(text, { r.quest }, env) end
-      found[#found + 1] = { kind = "line", more = true, indent = floor(lead / 2), text = text .. (r.mark and (" " .. r.mark) or ""),
+      found[#found + 1] = { kind = "line", more = true, indent = floor(lead / 2), text = text,
         tone = (lead > 0 or r.kind ~= "objective") and "dim" or nil, quest = r.quest }
     end
   end

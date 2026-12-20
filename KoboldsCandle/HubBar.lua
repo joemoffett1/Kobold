@@ -5,7 +5,7 @@
 --
 -- It fills the slot "bar" (NS.Hub.slot{ key = "bar", build, layout, paint, hide }, registered at load) and draws what
 -- NS.HubBarData.model(host) answers, left to right, as the mock-up's hub_0.png (hub-a-spec.md parts 2 to 7):
---   the flame (Home), Back, Forward, the crumbs (a small arrow after each crumb that has a menu), the search box,
+--   the book (Home), Back, Forward, Quest index on the map, the crumbs (with arrows for menus), the search box,
 --   "About this zone" on the map or "Map" on a page or a view, a small Settings chip, Close.
 --
 --   NS.HubBar.onText(fn)     fn(text, userInput) on every change of the search box's text (S14 listens; userInput false
@@ -35,7 +35,7 @@ local NS = KoboldsCandleNS
 local HubBar = NS.HubBar or {}
 NS.HubBar = HubBar
 
-local type, ipairs, pcall, tostring, tonumber, rawget, unpack = type, ipairs, pcall, tostring, tonumber, rawget, unpack
+local type, ipairs, pcall, tostring, tonumber, rawget = type, ipairs, pcall, tostring, tonumber, rawget
 local floor, max, min = math.floor, math.max, math.min
 
 local function isTable(x) return type(x) == "table" end
@@ -47,27 +47,39 @@ local function caught(where, err) if isFn(NS.caught) then pcall(NS.caught, where
 -- The mock-up's numbers (hub-a-spec.md part 2: 14 px padding, 12 between items; the search box 29 high). The height
 -- was the mock-up's 52; since 2026-12-14 it is 38 (NS.Hub.SIZE.bar is the one the window lays out by): the owner asked
 -- for a bigger map with the room taken "from the margins at the top", and the 14 it gave up are the strip under the
--- map. Everything in the bar is centred on its middle line, so nothing else moved; the flame's button is 30 (was 32).
+-- map. Everything in the bar is centred on its middle line, so nothing else moved; the Home button is 30 (was 32).
 HubBar.SIZE = {
   h = 38, pad = 12, gap = 12, near = 8,          -- the bar's height; its padding; between items; between close neighbours
-  flameW = 26, flameH = 30, artW = 18, artH = 24, -- the flame's button and its picture (the mock-up's 18 x 24)
-  coreW = 9, coreH = 12,                         -- the flame's lighter heart (the mock-up's flame has two colours)
+  homeW = 26, homeH = 30, book = 24,            -- Open pages, option D in map-books.html
   sq = 24, close = 30, cross = 9,            -- Back and Forward; Close (the mock-up's 31 px box) and its thin cross
-  boxH = 29, boxMin = 220, pageBox = 230,        -- the search box: its height, its least width on the map, its width on a page
-  textL = 32, glassX = 10, glass = 13,          -- the box's text inset past the magnifier; where the magnifier is; its ring
-  crumbH = 26, crumbGap = 8, arrowGap = 8, arrowW = 9, arrowH = 14,
-  crumbSize = 14,                                -- the crumbs' type (the mock-up's 14 px; where you are in a heavier face)
+  icon = 16, ruleH = 18,                     -- (M1-243) an icon button's glyph; the thin rule between Zoom and the icons
+  boxH = 29, boxMin = 220, pageBox = 230, compactBox = 320,        -- the search box: its height, its least width on the map, its width on a page
+  typeW = 100, textL = 132, glassX = 110, glass = 13,          -- the box's text inset past the magnifier; where the magnifier is; its ring
+  crumbH = 26, crumbGap = 6, arrowGap = 5, arrowW = 9, arrowH = 14,   -- (M1-236) the gaps were 8 and 8: the wider small face
+  crumbSize = 13,                                -- the crumbs' type: (M1-243, the hub's mix) 13 px in the text face, where you are too (was 14, where you are in Friz)
+  crumbKeep = 90,                                -- (M1-238) what where-you-are keeps when it is cut for the coordinates' numbers
+  crumbSlack = 8,                                -- (M1-238) air kept after the trail on the map: where you are never ends at the clip's very edge
   btnPadX = 12, btnPadY = 6, chipPadX = 8, chipPadY = 4,
 }
 HubBar.GLASS = "Interface\\AddOns\\KoboldsCandle\\Art\\pin_ring.tga"   -- the magnifier's ring: our own art
 HubBar.NAME = "KoboldsCandleHubSearch"
-HubBar.FLAME = "Interface\\AddOns\\KoboldsCandle\\Art\\pin.tga"   -- our own art, tinted as the Compendium's flame
-HubBar.FLAME_CROP = { 0.25, 0.75, 5 / 64, 56 / 64 }                -- pin.tga's drop: x 16-48, y 5-56 of its 64 x 64
+local BOOK_ART = "Interface\\AddOns\\KoboldsCandle\\Art\\book_"
 HubBar.SEP = "\226\128\186"                                        -- the crumbs' separator, as the window's own crumb
+HubBar.DOTS = "..."                                                -- (M1-238) the crumb that stands for the ones put away
+HubBar.DOTS_TIP = "The places above this one: click for them."
+HubBar.RESTORE = "Exit full screen"                                -- (M1-238) shown only while the window is full screen
 HubBar.view = {}
+-- (M1-241) the bar on the map narrower than all its buttons (a window cut at the map's right edge): these go into
+-- the More list at the bar's right end, in this order, only as many as the bar needs (HubBar.arrange)
+HubBar.OVER = { "settings", "about", "questIndex", "zoom", "marks", "floor", "note" }
+HubBar.MORE_TIP = "More: what this narrow bar has no room for."
+HubBar.COORDS_OVER = 3     -- the first this many of HubBar.OVER go into More before the coordinates go
 HubBar.paints = 0
 
 local o = nil            -- the built bar (one window, one bar)
+local function colours()
+  return o and o.model and o.model.box == "wiki" and K().MIDNIGHT or K().C
+end
 local textFns = {}
 local arrowPiece = setmetatable({}, { __mode = "k" })   -- a crumb's small arrow -> its piece (our own frames)
 -- what each small arrow lists, its tooltip (S12 fix round: siblings, the spec's part 4)
@@ -120,7 +132,9 @@ local function button(parent, kind, text, role, onPress, tipLines, w, h)
   local padX = kind == "chip" and Z.chipPadX or Z.btnPadX
   local padY = kind == "chip" and Z.chipPadY or Z.btnPadY
   rec.padX, rec.padY = padX, padY
-  if kind == "square" then
+  local fixed = kind == "square" or kind == "icon"
+  if kind == "icon" then call(rec.fs, "Hide") end           -- (M1-243) its word is kept for the More list and tests, never drawn
+  if fixed then
     call(b, "SetSize", w, h)
     call(rec.fs, "SetJustifyH", "CENTER")
     call(rec.fs, "SetPoint", "CENTER", b, "CENTER", 0, 0)
@@ -134,19 +148,44 @@ local function button(parent, kind, text, role, onPress, tipLines, w, h)
   call(b, "EnableMouse", true)
   if isFn(b.RegisterForClicks) then pcall(b.RegisterForClicks, b, "LeftButtonUp") end
   function rec.paint()
+    local C = colours()
     local lit = rec.on
+    if kind == "icon" then
+      -- (M1-243, the hub's mix) no edge and no fill; under the mouse the well's fill and the glyph in the title's colour
+      Sk.edgeColour(rec.edge, C.hubLine, 0)
+      Sk.fill(rec.bg, C.hubWell, (lit and rec.hover) and 1 or 0)
+      if rec.glyph then
+        local g = (lit and rec.hover) and (C.hubTitle or C.hubText) or (lit and C.hubDim or C.hubFaint)
+        call(rec.glyph, "SetVertexColor", g[1], g[2], g[3], lit and 1 or 0.45)
+      end
+      return
+    end
     Sk.edgeColour(rec.edge, (lit and rec.hover) and C.hubGold or C.hubLine, lit and 1 or 0.5)
-    Sk.fill(rec.bg, (lit and rec.hover) and C.hubPanel2 or C.hubPanel, lit and 1 or 0.5)
+    local bg = (lit and rec.hover) and C.hubPanel2 or C.hubPanel
+    if rec == o.close and C.close then bg = rec.hover and C.closeHover or C.close end
+    -- (M1-238) rec.lit: the button whose menu is open (Marks) wears the chosen chip's colours
+    local chosen = lit and rec.lit == true
+    if chosen then bg = C.hubAccent end
+    Sk.fill(rec.bg, bg, lit and 1 or 0.5)
     local ink = lit and ((kind == "square") and C.hubDim or C.hubText) or C.hubFaint
+    if chosen then
+      ink = C.hubOnAccent
+      Sk.edgeColour(rec.edge, C.hubGold, 1)
+    end
     Sk.ink(rec.fs, ink, lit and 1 or 0.45)
     -- a mark drawn from textures in place of a letter (Close's cross): the label's colour, gold under the mouse
     for _, t in ipairs(rec.marks or {}) do Sk.fill(t, (lit and rec.hover) and C.hubGold or ink, lit and 1 or 0.45) end
     local soft = tonumber(HubBar.CROSS_SOFT) or 0
     for _, t in ipairs(rec.softMarks or {}) do Sk.fill(t, (lit and rec.hover) and C.hubGold or ink, (lit and 1 or 0.45) * soft) end
+    -- (M1-238) a look of the button's own, painted over this one (the note mark's gold letter: HubMapTools.lua)
+    if isFn(rec.after) then
+      local ok, err = pcall(rec.after, rec, C)
+      if not ok then caught("the hub's top bar (a button's own look)", err) end
+    end
   end
   -- hug: where the BUTTON's edge goes; its label is put inside it by the padding
   function rec.place(point, rel, relPoint, x, y)
-    if kind == "square" then
+    if fixed then
       call(b, "ClearAllPoints")
       call(b, "SetPoint", point, rel, relPoint or point, x or 0, y or 0)
       return
@@ -156,7 +195,7 @@ local function button(parent, kind, text, role, onPress, tipLines, w, h)
     call(rec.fs, "SetPoint", point, rel, relPoint or point, (x or 0) + dx, y or 0)
   end
   function rec.width()
-    if kind == "square" then return w end
+    if fixed then return w end
     return measure(rec.fs, role) + 2 * padX
   end
   setScript(b, "OnClick", function()
@@ -171,6 +210,27 @@ local function button(parent, kind, text, role, onPress, tipLines, w, h)
     if isTable(lines) then tip(me, lines) end
   end)
   setScript(b, "OnLeave", function() rec.hover = false rec.paint() untip() end)
+  rec.paint()
+  return rec
+end
+HubBar.button = button     -- (M1-238) the map's tools on this bar are built from the same button (HubMapTools.lua)
+
+-- (M1-243, the hub's mix) Quest index, About this zone and Settings are icon buttons: a square of SIZE.sq with a line
+-- glyph of our own art (tools/make_art.py) in its middle, SIZE.icon big; its tooltip says what it is. The button's
+-- word stays on rec.fs (hidden), so the More list, the tests and HubBar.action read it as before.
+HubBar.ICONS = { questIndex = "icon_qindex", about = "icon_info", settings = "icon_cog" }
+HubBar.ICON_ART = "Interface\\AddOns\\KoboldsCandle\\Art\\"
+local function iconButton(parent, key, text, onPress, tipLines)
+  local Z = HubBar.SIZE
+  local rec = button(parent, "icon", text, "button", onPress, tipLines, Z.sq, Z.sq)
+  local okT, g = pcall(rec.b.CreateTexture, rec.b, nil, "ARTWORK")
+  if okT and g then
+    rec.glyph = g
+    call(g, "SetTexture", HubBar.ICON_ART .. HubBar.ICONS[key] .. ".tga")
+    call(g, "SetSize", Z.icon, Z.icon)
+    call(g, "SetPoint", "CENTER", rec.b, "CENTER", 0, 0)
+  end
+  rec.icon = HubBar.ICONS[key]
   rec.paint()
   return rec
 end
@@ -243,6 +303,8 @@ local function arrowOf(parent)
   return a, parts
 end
 
+HubBar.arrowOf = arrowOf
+
 local function crumbPiece(i)
   local p = o.pieces[i]
   if p then return p end
@@ -272,7 +334,8 @@ local function crumbPiece(i)
   end)
   setScript(p.b, "OnLeave", function()
     local c = p.crumb
-    if isTable(c) then Sk.ink(p.fs, c.current and C.hubText or C.hubDim) end
+    local ink = colours()
+    if isTable(c) then Sk.ink(p.fs, c.current and ink.hubText or ink.hubDim) end
     untip()
   end)
   -- the small arrow: its list (S12, HubBar.menuPress); it takes the mouse only while HubBar.menuPress exists
@@ -381,10 +444,18 @@ function HubBar.menuPlace(left, winW, winH, n)
   return x, y, w, top + rows * M.row + M.pad, rows
 end
 
+-- where the list's first line starts: under the narrowing box, or (M1-241) at the top for a list opened without one
+-- (More: a handful of buttons, nothing to narrow)
+local function linesTop()
+  local M = HubBar.MENU
+  if mo and mo.noBox then return M.pad end
+  return M.pad + M.boxH + M.gap
+end
+
 -- the list's height for `rows` lines (its top stays where it is: the frame hangs from its TOPLEFT)
 local function menuHeight(rows)
   local M = HubBar.MENU
-  return M.pad + M.boxH + M.gap + max(1, rows) * M.row + M.pad
+  return linesTop() + max(1, rows) * M.row + M.pad
 end
 
 -- the list's parts (tests, scenes): its frame, its narrowing box, its line buttons, its thumb
@@ -510,7 +581,8 @@ local function menuBuild()
     call(me, "ClearFocus")
     local Dd = HD()
     if not (Dd and mo.list and tostring(mo.typed):match("%S")) then return end
-    local l = Dd.first(Dd.narrow(mo.list, mo.typed))
+    local lines = Dd.narrow(mo.list, mo.typed)
+    local l = mo.crumb and mo.crumb.options and lines[1] or Dd.first(lines)
     if l then HubBar.menuPick(l) end
   end)
   -- where in the list the lines shown are (no mouse; the wheel scrolls): a plain thumb on a faint track
@@ -556,7 +628,7 @@ function menuPaint()
   local okL, lv = call(mo.frame, "GetFrameLevel")
   lv = (okL and type(lv) == "number") and lv or nil
   if lv then call(mo.box, "SetFrameLevel", lv + 3) end     -- each part a level above the list's own (the popup rule)
-  local top = M.pad + M.boxH + M.gap
+  local top = linesTop()
   local scroll = #shown > rows
   local right = M.pad + (scroll and (M.thumb + 3) or 0)
   -- a heading never sits alone at the foot with its lines scrolled out of view: that row stays empty
@@ -571,6 +643,11 @@ function menuPaint()
     n = n + 1
     local r = menuRow(n)
     r.line = l
+    if l.pick and not r.highlight then
+      r.highlight = Sk.rect(r.b, C.hubGold, "HIGHLIGHT", nil, 0.09)
+      call(r.highlight, "SetAllPoints", r.b)
+    end
+    if r.highlight then call(r.highlight, l.pick and "Show" or "Hide") end
     placeRow(r, top + (i - 1) * M.row, right, lv)
     local text = tostring(l.text or "")
     if isTable(W) and isFn(W.safe) then local okS, s = pcall(W.safe, text) if okS and type(s) == "string" then text = s end end
@@ -583,16 +660,16 @@ function menuPaint()
       call(r.fs, "SetPoint", "RIGHT", r.b, "RIGHT", -M.countR, -1)
       call(r.b, "EnableMouse", false)
     else
-      if l.swap ~= nil then ct = HubBar.SEP                -- a continent: its places come in this same list
-      elseif D and not (l.back or l.about) and l.kind ~= "continent" then ct = D.count(l.key) end
+      if l.swap ~= nil or l.more then ct = HubBar.SEP      -- a continent: its places come in this same list; (M1-238) a list of its own
+      elseif D and not (l.back or l.about or l.pick or l.info) and l.kind ~= "continent" then ct = D.count(l.key) end
       Sk.font(r.fs, "body")
-      Sk.ink(r.fs, l.cur and C.hubGold or ((l.back or l.about) and C.hubDim or C.hubText))
+      Sk.ink(r.fs, l.cur and C.hubGold or ((l.back or l.about or l.info) and C.hubDim or C.hubText))
       call(r.fs, "SetText", text)
       call(r.fs, "SetPoint", "LEFT", r.b, "LEFT", (l.back and M.headX) or M.nameX, 0)
       -- the name ends at the count's own left edge (never at an estimated width), else at the line's
       if ct then call(r.fs, "SetPoint", "RIGHT", r.count, "LEFT", -M.countGap, 0)
       else call(r.fs, "SetPoint", "RIGHT", r.b, "RIGHT", -M.countR, 0) end
-      call(r.b, "EnableMouse", true)
+      call(r.b, "EnableMouse", not l.info)            -- (M1-241) a line to read (a map's note in More): no press
     end
     call(r.count, "SetText", ct or "")
     call(r.count, "SetShown", ct ~= nil)
@@ -609,7 +686,8 @@ function menuPaint()
     placeRow(r, top, M.pad, lv)
     Sk.font(r.fs, "body")
     Sk.ink(r.fs, C.hubDim)
-    call(r.fs, "SetText", ((D and D.NONE) or "No place called \"%s\""):format(tostring(mo.typed)))
+    local none = mo.crumb and (mo.crumb.none or (mo.crumb.options and mo.crumb.menu ~= "folded" and "No matching filters")) or nil
+    call(r.fs, "SetText", none or ((D and D.NONE) or "No place called \"%s\""):format(tostring(mo.typed)))
     call(r.fs, "SetPoint", "LEFT", r.b, "LEFT", M.nameX, 0)
     call(r.fs, "SetPoint", "RIGHT", r.b, "RIGHT", -M.countR, 0)
     call(r.count, "Hide")
@@ -641,7 +719,7 @@ function menuPaint()
   HubBar.menuLog.paints = HubBar.menuLog.paints + 1
   local v = HubBar.menuView
   v.lines, v.total, v.all, v.rows, v.off, v.typed, v.scroll = drawn, #shown, #mo.list, rows, mo.off, mo.typed, scroll
-  v.none, v.into, v.h = #shown == 0, mo.into, menuHeight(rows)
+  v.none, v.into, v.h, v.box = #shown == 0, mo.into, menuHeight(rows), not mo.noBox
 end
 
 -- the lines scrolled by `by` (whole lines; the wheel: 3 a notch) -> true when they moved
@@ -674,7 +752,7 @@ function HubBar.menuOpen(crumb, arrow)
     HubBar.menuLog.refused = HubBar.menuLog.refused + 1
     return false, "no window"
   end
-  local list = D.menu(crumb, o.host)
+  local list = crumb.options or D.menu(crumb, o.host)
   if not (isTable(list) and #list > 0) then
     HubBar.menuLog.refused = HubBar.menuLog.refused + 1
     return false, "an empty list"
@@ -686,13 +764,22 @@ function HubBar.menuOpen(crumb, arrow)
   mo.piece = arrow and arrowPiece[arrow] or nil
   -- every list opens with an empty box: it is hidden now, so nobody is typing in it (no keyboard taken or lost)
   local okF, has = call(mo.box, "HasFocus")
-  if not (okF and has == true) then call(mo.box, "SetText", "") call(mo.hint, "Show") end
+  local typing = okF and has == true
+  if not typing then call(mo.box, "SetText", "") call(mo.hint, "Show") end
+  -- (M1-241) a list of a handful of lines (More) has no narrowing box: hidden here, when the list opens, never in a
+  -- repaint, and never while it is typed in
+  mo.noBox = crumb.noBox == true and not typing
+  call(mo.box, mo.noBox and "Hide" or "Show")
   -- under its crumb, inside the window (the crumb's left edge read from the client, as the window's own units)
   local wf = winFrame()
   local left
-  local fl, wl = num(mo.piece and mo.piece.fs, "GetLeft"), num(wf, "GetLeft")
+  local fl, wl = num(crumb.anchor or mo.piece and mo.piece.fs, "GetLeft"), num(wf, "GetLeft")
   if fl and wl then left = fl - wl end
   local x, y, w, _, fit = HubBar.menuPlace(left, num(wf, "GetWidth"), num(wf, "GetHeight"), 100000)
+  if crumb.anchor then
+    local below = NS.SearchView.TOP
+    y, fit = y + below, max(1, fit - math.ceil(below / HubBar.MENU.row))
+  end
   mo.fit = fit
   mo.off = offToCurrent(list)
   call(mo.frame, "ClearAllPoints")
@@ -708,6 +795,30 @@ function HubBar.menuOpen(crumb, arrow)
   L.last = "open: " .. tostring(crumb.text)
   local v = HubBar.menuView
   v.shown, v.crumb, v.menu, v.x, v.y, v.w, v.left = true, crumb.text, crumb.menu, x, y, w, left
+  menuPaint()
+  return true
+end
+
+-- (M1-236) An open list hung again under its crumb, where the crumb is NOW, and its lines drawn again (what is
+-- typed, the scroll place and the keyboard untouched): the small face taken late moved the crumbs it hangs from and
+-- changed its lines' letters. The same place menuOpen gives it. Shut: nothing.
+function HubBar.menuAgain()
+  if not (mo and mo.crumb and HubBar.menuShown()) then return false end
+  local wf = winFrame()
+  local left
+  local fl, wl = num(mo.crumb.anchor or mo.piece and mo.piece.fs, "GetLeft"), num(wf, "GetLeft")
+  if fl and wl then left = fl - wl end
+  local x, y, w, _, fit = HubBar.menuPlace(left, num(wf, "GetWidth"), num(wf, "GetHeight"), 100000)
+  if mo.crumb.anchor then
+    local below = NS.SearchView.TOP
+    y, fit = y + below, max(1, fit - math.ceil(below / HubBar.MENU.row))
+  end
+  mo.fit = fit
+  call(mo.frame, "ClearAllPoints")
+  call(mo.frame, "SetPoint", "TOPLEFT", wf or o.frame, "TOPLEFT", x, -y)
+  call(mo.frame, "SetWidth", w)
+  local v = HubBar.menuView
+  v.x, v.y, v.w, v.left = x, y, w, left
   menuPaint()
   return true
 end
@@ -739,6 +850,7 @@ function HubBar.menuPick(l)
   HubBar.menuView.picked = l.text
   if l.swap ~= nil then return HubBar.menuSwap(l.swap) end -- a continent: the same list, its places
   if l.back then return HubBar.menuSwap(nil) end           -- "‹ Continents"
+  if l.pick then return HubBar.menuClose("picked") and l.pick() end
   HubBar.menuClose("picked")
   if l.cur then return true end                            -- the place shown now: nothing moves, no step
   if l.zone then
@@ -815,6 +927,225 @@ end
 -- the box's frame name is given once: a build tried again never makes a second frame of the same name
 local function freeName() if rawget(_G, "KoboldsCandleHubSearch") == nil then return HubBar.NAME end return nil end
 
+-- Keep the selector on the lifted edit box so it is still clickable above the popup catcher.
+-- The pending scope belongs to this box. Only Enter or changing the type on the results view
+-- submits it. A slash command or a search from another window does not inherit the pending filter.
+local function searchText()
+  local ok, text = call(o.box, "GetText")
+  return NS.State.trim(ok and text or "")
+end
+
+-- The edit box is a draft. Keep an immutable submission for repaints and
+-- history even if the player clears the text and resets the draft controls.
+local function submit(text, scope, includeSide, fromBook, filters)
+  o.submitted = { text = text, scope = scope, includeSide = includeSide, fromBook = fromBook, filters = filters }
+  o.filters = filters
+end
+
+function HubBar.closeFilters()
+  if mo and mo.crumb and mo.crumb.options then HubBar.menuClose("left results") end
+end
+
+function HubBar.filterResults(filters, text)
+  local st, s = o.host.state, o.submitted
+  if not (s and st.view == "search" and s.text == st.find) then return end
+  text = text or s.text
+  if text ~= s.text then
+    call(o.box, "ClearFocus")
+    NS.Hub.openResults(text, s.scope)
+    o.restoring = true
+    o.sb.sync(text)
+    o.restoring = nil
+  end
+  submit(text, s.scope, s.includeSide, s.fromBook, filters)
+  if text ~= s.text then st:setFind(text) end
+  if text ~= "" then NS.SearchView.setText(text) end
+  return true
+end
+
+-- Another text the player chose from a list of ours (M1-197: a name offered when a search found nothing): its
+-- results, opened as Enter opens them. The page left is remembered first, while the box still holds the words the
+-- player typed, so Back returns to them. On the results, with the box still holding the text they are for (an
+-- offer pressed in the results themselves), it is filterResults' own step with the new text. With other words in
+-- the box (typed over the results, the offer pressed in the list) it is Enter's path: the Type the bar shows now,
+-- which is the one the list counted under, so the count the offer said is the count that opens (review F1).
+function HubBar.searchFor(text)
+  text = NS.State.trim(text or "")
+  local st = o and o.host and o.host.state
+  if not (st and text ~= "") then return false end
+  local s = o.submitted
+  if st.view == "search" and s and s.text == st.find and searchText() == s.text then
+    return HubBar.filterResults(s.filters, text) == true
+  end
+  call(o.box, "ClearFocus")
+  NS.Hub.openResults(text, o.scope)
+  local where = NS.Hub.where()
+  if where ~= "view" then o.fromBook = where == "page" end
+  o.restoring = true
+  o.sb.sync(text)
+  o.restoring = nil
+  submit(text, o.scope, o.includeSide, o.fromBook, where == "view" and o.filters or nil)
+  st:setFind(text)
+  local sv = NS.State.searchView(st)
+  if sv and st.view ~= sv then st:setView(sv) end
+  if st.view == "search" then NS.SearchView.setText(text) end
+  return st.view == "search"
+end
+
+function HubBar.openBookSearch(text)
+  if not o then return end
+  NS.Hub.openResults(text)
+  o.fromBook, o.scope, o.includeSide = true, nil, nil
+  submit(text, nil, nil, true)
+  call(o.typeLabel, "SetText", NS.SearchKeys.SCOPES[1].label)
+end
+
+function HubBar.bookmark()
+  if not o then return end
+  local st, s = o.host.state, o.submitted
+  -- The results, left for the text they are for. Not when a name offered in the list over them is being opened
+  -- (M1-197, origin.draft): the box then holds other words the player typed, and Back returns to those and the list.
+  local origin = NS.HubSuggest and NS.HubSuggest.bookmark()
+  local draft = origin and origin.draft and s and searchText() ~= s.text
+  if st and st.view == "search" and s and s.text == st.find and not draft then
+    return { text = s.text, scope = s.scope, submitted = s, includeSide = s.includeSide, fromBook = s.fromBook }
+  end
+  return { text = searchText(), scope = o.scope, submitted = s,
+    includeSide = o.includeSide, fromBook = o.fromBook,
+    origin = NS.HubSuggest and NS.HubSuggest.bookmark() }
+end
+
+function HubBar.restore(b)
+  if not o then return end
+  o.submitted, o.filters = b.submitted, b.submitted and b.submitted.filters
+  local _, focus = call(o.box, "HasFocus")
+  if focus then return end
+  o.restoring = true
+  o.sb.sync(b.text)
+  o.restoring = nil
+  local option = NS.SearchKeys.scope(b.scope) or NS.SearchKeys.SCOPES[1]
+  o.scope = option.key
+  o.includeSide, o.fromBook = b.includeSide, b.fromBook
+  call(o.typeLabel, "SetText", option.label)
+  -- A list open without the keyboard (one that Back opened again, M1-197) belongs to the visit that opened it: any
+  -- visit restored shuts it, and only this visit's own bookmark opens one again (review R2-1: it stayed up, with the
+  -- words of another visit, through Forward and Back between two results).
+  if NS.HubSuggest and NS.HubSuggest.close then NS.HubSuggest.close("restore") end
+  if b.origin then NS.HubSuggest.returnTo(b.origin) end
+end
+
+function HubBar.searchScope(text)
+  -- All types has a nil key. Keep the submission separate from the filter itself.
+  local s = o and o.submitted
+  if s and NS.Hub.on() and text == s.text then return s.scope, true, s.includeSide, s.fromBook, s.filters end
+end
+
+function HubBar.setResultSide(includeSide)
+  local s = o and o.submitted
+  if not s then return end
+  if searchText() == s.text then o.includeSide = includeSide end
+  submit(s.text, s.scope, includeSide, s.fromBook, s.filters)
+end
+
+function HubBar.setScope(scope, heading)
+  local option = NS.SearchKeys.scope(scope)
+  if not (o and option) then return end
+  local st = o.host and o.host.state
+  local s = o.submitted
+  if heading then
+    -- A results heading always acts on the query that produced its count.
+    if not (s and st and st.view == "search" and s.text == st.find) then return false end
+    call(o.box, "ClearFocus")
+    HubBar.restore(HubBar.bookmark())
+  end
+  local apply = st and st.view == "search" and st.find == searchText()
+  if apply and not scope and NS.SearchView.view.drill then return NS.Hub.back() end
+  if apply and (not s or scope ~= s.scope) then NS.Hub.openResults(st.find, scope) end
+  o.scope = option.key
+  call(o.typeLabel, "SetText", option.label)
+  if apply then
+    submit(st.find, scope, o.includeSide, o.fromBook, o.filters)
+    return NS.SearchView.setText(st.find)
+  end
+end
+
+local function buildTypeButton()
+  local Sk, Z, C = K(), HubBar.SIZE, K().C
+  local b = CreateFrame("Button", nil, o.box)
+  o.typeButton = b
+  call(o.box, "Show")
+  call(b, "Show")
+  call(b, "SetSize", Z.typeW, Z.boxH - 2)
+  call(b, "SetPoint", "LEFT", o.box, "LEFT", 1, 0)
+  call(b, "EnableMouse", true)
+  o.typeBg = Sk.rect(b, C.hubPanel2, "BACKGROUND")
+  call(o.typeBg, "SetAllPoints", b)
+  call(Sk.rect(b, C.hubGold, "HIGHLIGHT", 0, 0.12), "SetAllPoints", b)
+  local edge = Sk.rect(b, C.hubLine, "BORDER")
+  o.typeEdge = edge
+  call(edge, "SetSize", 1, Z.boxH - 2)
+  call(edge, "SetPoint", "RIGHT", b, "RIGHT")
+  local arrow = arrowOf(b)
+  call(arrow, "SetPoint", "RIGHT", b, "RIGHT", -7, 0)
+  call(arrow, "EnableMouse", false)
+  o.typeLabel = Sk.text(b, "pgBody", C.hubGold)
+  call(o.typeLabel, "SetPoint", "LEFT", b, "LEFT", 8, 0)
+  call(o.typeLabel, "SetPoint", "RIGHT", arrow, "LEFT", -3, 0)
+  call(o.typeLabel, "SetText", NS.SearchKeys.SCOPES[1].label)
+  setScript(b, "OnClick", function() NS.HubSuggest.toggleTypes() end)
+  -- No frame keyboard hook. Only the focused edit box receives arrows, when supported.
+  local function results()
+    local st = o.host.state
+    return st.view == "search" and st.find == searchText() and not NS.HubSuggest.shown() and NS.SearchView
+  end
+  local function browse(me, key)
+    local view = NS.WikiView
+    local page = view and view.page
+    if not (page and page.kind == "home" and view.shown()) then return false end
+    if key ~= "CLEAR" then
+      local _, focused = call(me, "HasFocus")
+      if not focused or searchText() ~= "" or NS.HubSuggest.shown() then return false end
+    end
+    return page:doorKey(key)
+  end
+  setScript(o.box, "OnArrowPressed", function(me, key)
+    local sv = results()
+    if sv then sv.navigate(key)
+    elseif not browse(me, key) then NS.HubSuggest.arrow(key) end
+  end)
+  setScript(o.box, "OnTabPressed", function(me) browse(me, "TAB") end)
+  setScript(o.box, "OnKeyDown", function(me, key)
+    if key == "HOME" or key == "END" or key == "PAGEUP" or key == "PAGEDOWN" then
+      local sv = results()
+      if sv then sv.navigate(key) else browse(me, key) end
+    end
+  end)
+  hook(o.box, "OnEditFocusLost", function(me) browse(me, "CLEAR") end)
+  hook(o.box, "OnTextChanged", function(me, user) if user then browse(me, "CLEAR") end end)
+  local ok, enter = call(o.box, "GetScript", "OnEnterPressed")
+  if ok and isFn(enter) then
+    setScript(o.box, "OnEnterPressed", function(me, ...)
+      if NS.HubSuggest.choose() then return end
+      if browse(me, "ENTER") then call(me, "ClearFocus") return end
+      local sv = results()
+      if sv and sv.view.keyboard and sv.view.selected then
+        call(me, "ClearFocus")
+        sv.activate(sv.view.lines[sv.view.selected], "LeftButton")
+        return
+      end
+      NS.Hub.openResults(searchText(), o.scope)
+      -- Capture the origin before Enter moves the window to Search. Refining there
+      -- keeps the same faction policy, even if the words are unchanged.
+      local where = NS.Hub.where()
+      if where ~= "view" then o.fromBook = where == "page" end
+      submit(searchText(), o.scope, o.includeSide, o.fromBook, where == "view" and o.filters or nil)
+      enter(me, ...)
+      local st = o.host and o.host.state
+      if st and st.view == "search" then NS.SearchView.setText(st.find) end
+    end)
+  end
+end
+
 function HubBar.build(parent, host)
   local Sk, C, Z = K(), K().C, HubBar.SIZE
   o = { host = host, pieces = {}, w = nil, where = nil }
@@ -824,49 +1155,49 @@ function HubBar.build(parent, host)
   o.bg = Sk.rect(f, C.hubBar, "BACKGROUND")
   call(o.bg, "SetAllPoints", f)
   local rule = Sk.rect(f, C.hubLine2, "BORDER")
+  o.rule = rule
   call(rule, "SetPoint", "BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
   call(rule, "SetPoint", "BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
   call(rule, "SetHeight", 1)
 
-  -- at the left: the flame (Home), Back, Forward
-  local flame = CreateFrame("Button", nil, f)
-  o.flame = flame
-  call(flame, "SetSize", Z.flameW, Z.flameH)
-  call(flame, "SetPoint", "LEFT", f, "LEFT", Z.pad, 0)
-  o.flameArt = flame:CreateTexture(nil, "ARTWORK")
-  call(o.flameArt, "SetTexture", HubBar.FLAME)
-  local fc = C.flame or C.hubGold
-  call(o.flameArt, "SetVertexColor", fc[1], fc[2], fc[3], 1)
-  call(o.flameArt, "SetSize", Z.artW, Z.artH)
-  call(o.flameArt, "SetTexCoord", unpack(HubBar.FLAME_CROP))   -- the drop alone, without the art's empty border
-  call(o.flameArt, "SetPoint", "CENTER", flame, "CENTER", 0, 0)
-  -- its lighter heart: the same art of ours, smaller, low in the flame (the mock-up's flame has two colours)
-  o.flameCore = flame:CreateTexture(nil, "ARTWORK", nil, 1)
-  call(o.flameCore, "SetTexture", HubBar.FLAME)
-  local hc = C.gold or C.hubGold
-  call(o.flameCore, "SetVertexColor", hc[1], hc[2], hc[3], 1)
-  call(o.flameCore, "SetSize", Z.coreW, Z.coreH)
-  call(o.flameCore, "SetTexCoord", unpack(HubBar.FLAME_CROP))
-  call(o.flameCore, "SetPoint", "BOTTOM", o.flameArt, "BOTTOM", 0, 2)
-  o.flameEdge = Sk.edge(flame, C.hubGold)
-  Sk.edgeColour(o.flameEdge, C.hubGold, 0)
-  call(flame, "EnableMouse", true)
-  if isFn(flame.RegisterForClicks) then pcall(flame.RegisterForClicks, flame, "LeftButtonUp") end
-  setScript(flame, "OnClick", function() hubCall("go", "home") end)
-  setScript(flame, "OnEnter", function(me)
-    Sk.edgeColour(o.flameEdge, C.hubGold, 1)
+  -- at the left: the book (Home), Back, Forward
+  local home = CreateFrame("Button", nil, f)
+  o.home = home
+  call(home, "SetSize", Z.homeW, Z.homeH)
+  call(home, "SetPoint", "LEFT", f, "LEFT", Z.pad, 0)
+  o.book = {}
+  for i, layer in ipairs({ "cover", "pages", "ink", "ribbon" }) do
+    local art = home:CreateTexture(nil, "ARTWORK", nil, i - 1)
+    local colour = C["book_" .. layer]
+    call(art, "SetTexture", BOOK_ART .. layer .. ".tga")
+    call(art, "SetVertexColor", colour[1], colour[2], colour[3], 1)
+    call(art, "SetSize", Z.book, Z.book)
+    call(art, "SetPoint", "CENTER", home, "CENTER", 0, 0)
+    o.book[i] = art
+  end
+  o.homeEdge = Sk.edge(home, C.hubGold)
+  Sk.edgeColour(o.homeEdge, C.hubGold, 0)
+  call(home, "EnableMouse", true)
+  if isFn(home.RegisterForClicks) then pcall(home.RegisterForClicks, home, "LeftButtonUp") end
+  setScript(home, "OnClick", function() hubCall("go", "home") end)
+  setScript(home, "OnEnter", function(me)
+    Sk.edgeColour(o.homeEdge, C.hubGold, 1)
     tip(me, { { text = "Home" }, { text = "The Compendium's home page.", colour = C.hubDim } })
   end)
-  setScript(flame, "OnLeave", function() Sk.edgeColour(o.flameEdge, C.hubGold, 0) untip() end)
+  setScript(home, "OnLeave", function() Sk.edgeColour(o.homeEdge, C.hubGold, 0) untip() end)
 
   o.back = button(f, "square", "<", "button", function() hubCall("back") end, function(rec)
     return { { text = "Back" }, { text = rec.on and "Where you were before." or "Nowhere to go back to.", colour = C.hubDim } }
   end, Z.sq, Z.sq)
-  o.back.place("LEFT", flame, "RIGHT", 6, 0)
+  o.back.place("LEFT", home, "RIGHT", 6, 0)
   o.fwd = button(f, "square", ">", "button", function() hubCall("forward") end, function(rec)
     return { { text = "Forward" }, { text = rec.on and "Where you came back from." or "Nowhere to go forward to.", colour = C.hubDim } }
   end, Z.sq, Z.sq)
   o.fwd.place("LEFT", o.back.b, "RIGHT", 4, 0)
+  o.questIndex = iconButton(f, "questIndex", "Quest index", function() hubCall("go", "quests") end,
+    { { text = "Quest index" }, { text = "Filter quests across all zones by level, status and rewards.", colour = C.hubDim } })
+  o.questIndex.place("LEFT", o.fwd.b, "RIGHT", Z.near, 0)
+  call(o.questIndex.b, "Hide")
 
   -- at the right, right to left: Close, Settings, then "About this zone" or "Map"
   -- Close: the player's own act, so the keyboard goes back to the game first (the box may have it), then the window
@@ -878,20 +1209,76 @@ function HubBar.build(parent, host)
   end, { { text = "Close" } }, Z.close, Z.close)
   crossOf(o.close, Z.cross)
   o.close.place("RIGHT", f, "RIGHT", -Z.pad, 0)
-  o.settings = button(f, "chip", "Settings", "chip", function()
+  o.settings = iconButton(f, "settings", "Settings", function()
     local S = NS.Settings
     if isTable(S) and isFn(S.open) then S.open() end
   end, { { text = "Settings" }, { text = "Candle's settings.", colour = C.hubDim } })
-  o.settings.place("RIGHT", o.close.b, "LEFT", -Z.near, 0)
-  o.about = button(f, "hug", "About this zone", "button", function()
+  if isFn(rawget(_G, "KoboldsLoot_Open")) then
+    o.loot = button(f, "chip", "Loot", "chip", function() pcall(KoboldsLoot_Open) end,
+      { { text = "Personal loot by creature and session" } })
+    o.loot.place("RIGHT", o.close.b, "LEFT", -Z.near, 0)
+  end
+  o.settings.place("RIGHT", o.loot and o.loot.b or o.close.b, "LEFT", -Z.near, 0)
+  -- (M1-241) More: three short lines (a list), shown only while the bar has put buttons in it (HubBar.OVER)
+  o.more = button(f, "square", "", "button", function() HubBar.pressMore() end, function()
+    local rows = { { text = "More" }, { text = HubBar.MORE_TIP, colour = C.hubDim } }
+    for _, l in ipairs(HubBar.moreList()) do rows[#rows + 1] = { text = l.text, colour = C.hubDim } end
+    return rows
+  end, Z.sq, Z.sq)
+  -- its mark: the shelf's "More" arrow and the crumbs' (a down triangle of rows 5, 3 and 1 long, HubShelf.MORE_ARROW),
+  -- so both "what did not fit" controls read the same; whole pixels from the box's corner
+  o.more.marks = {}
+  local aw = (isTable(NS.HubShelf) and isTable(NS.HubShelf.MORE_ARROW) and NS.HubShelf.MORE_ARROW.w) or 5
+  local ax, ay = floor((Z.sq - aw) / 2), floor((Z.sq - 3) / 2)
+  for i = 1, 3 do
+    local t = Sk.rect(o.more.b, C.hubDim, "ARTWORK")
+    call(t, "SetSize", aw - 2 * (i - 1), 1)
+    call(t, "SetPoint", "TOPLEFT", o.more.b, "TOPLEFT", ax + (i - 1), -(ay + i - 1))
+    o.more.marks[i] = t
+  end
+  o.more.paint()
+  call(o.more.b, "Hide")
+  o.morePiece = { fs = o.more.b, b = o.more.b, i = math.huge }
+  arrowPiece[o.more.b] = o.morePiece
+  o.over, o.overK = {}, 0
+  o.about = iconButton(f, "about", "About this zone", function()
     local a = o.model and o.model.about
     if isTable(a) and isTable(a.link) then hubCall("go", a.link.kind, a.link.id, a.link.variant) end
   end, { { text = "About this zone" }, { text = "This zone's page in the Compendium.", colour = C.hubDim } })
   o.about.place("RIGHT", o.settings.b, "LEFT", -Z.near, 0)
+  o.battleground = button(f, "hug", "", "button", function()
+    local bg = o.model and o.model.battleground
+    if bg and isFn(host.enterBattleground) then host.enterBattleground(bg.id) end
+  end, { { text = "Open the battleground map" } })
+  call(o.battleground.b, "Hide")
   o.mapB = button(f, "hug", "Map", "button", function() hubCall("go", "hub") end,
     { { text = "Map" }, { text = "Back to the map.", colour = C.hubDim } })
   o.mapB.place("RIGHT", o.settings.b, "LEFT", -Z.near, 0)
   call(o.mapB.b, "Hide")
+  -- (M1-238) the way out of full screen. The hub has no full screen button any more (the owner, 2026-12-17), but a
+  -- window can still BE full screen: saved so by the old button, or by `/candle view full`. The resize corner is
+  -- hidden then, so this button is the way back that is on screen; it shows only while the window is full screen
+  -- (fullSync), left of Settings.
+  o.restore = button(f, "hug", HubBar.RESTORE, "button", function()
+    local W = NS.Window
+    if isTable(W) and isFn(W.setFull) then W.setFull(false) end
+  end, { { text = HubBar.RESTORE }, { text = "The window goes back to its own size and place.", colour = C.hubDim } })
+  o.restore.place("RIGHT", o.settings.b, "LEFT", -Z.near, 0)
+  call(o.restore.b, "Hide")
+  -- (M1-238) the map's tools: a note mark, the coordinates, Floor, Marks and Zoom, between the search box and
+  -- "About this zone" on the map (HubMapTools.lua builds them on this frame; arrange() gives them their room,
+  -- paint() their place)
+  local T = NS.HubMapTools
+  if isTable(T) and isFn(T.attach) then
+    local okT, tools = pcall(T.attach, f, host, function() if o and o.model and isFn(HubBar.arrange) then HubBar.arrange() end end)
+    if okT and isTable(tools) then o.tools = tools
+    elseif not okT then caught("the hub's top bar (the map's tools)", tools) end
+  end
+  -- (M1-243, the hub's mix) a thin rule between Zoom (the map's tools) and the icon buttons, in the middle of the gap
+  -- between them; on the map only, while the tools hang from an icon (ruleSync)
+  o.iconRule = Sk.rect(f, C.hubLine, "ARTWORK")
+  call(o.iconRule, "SetSize", 1, Z.ruleH)
+  call(o.iconRule, "Hide")
 
   -- the search box: a second Panel.searchBox, waiting for Enter (notes/hub.md 3.3.3)
   local st = isTable(host) and isTable(host.state) and host.state or nil
@@ -900,20 +1287,7 @@ function HubBar.build(parent, host)
   o.sb = NS.Panel.searchBox(f, st, { name = freeName(), commit = "enter", width = Z.boxMin, height = Z.boxH,
     hint = isTable(HD) and HD.HINT or nil })
   o.box = o.sb.box
-  -- Escape with the suggestions open closes them first; the box keeps the keyboard; a second Escape is the box's own
-  -- (gives the keyboard back). The window's Escape order (notes/hub-open-close.md) starts with the box: unchanged.
-  -- (S14's line, notes/hub-suggest.md, added by S11's fix round)
-  do
-    local own = isFn(o.box.GetScript) and o.box:GetScript("OnEscapePressed") or nil
-    setScript(o.box, "OnEscapePressed", function(me, ...)
-      local S = NS.HubSuggest
-      if isTable(S) and isFn(S.escape) then
-        local okE, took = pcall(S.escape)
-        if okE and took == true then return end
-      end
-      if isFn(own) then return own(me, ...) end
-    end)
-  end
+  buildTypeButton()
   -- the magnifier (hub_0.png, hub-a-spec.md part 5): a ring of our own art and a handle of three small squares, at a
   -- fixed place in the box. The typed text and the empty text start at a fixed inset past it (SIZE.textL, a number,
   -- not a width estimated from any text) and the empty text ends at the box's right edge (cut, never drawn past it).
@@ -940,33 +1314,154 @@ function HubBar.build(parent, host)
   call(o.boxBg, "SetAllPoints", o.box)
   o.boxEdge = Sk.edge(o.box, C.hubLine, "BORDER", 1)
   hook(o.box, "OnEditFocusGained", function() Sk.edgeColour(o.boxEdge, C.hubGold) end)
-  hook(o.box, "OnEditFocusLost", function() Sk.edgeColour(o.boxEdge, C.hubLine) end)
+  hook(o.box, "OnEditFocusLost", function()
+    Sk.edgeColour(o.boxEdge, colours().hubLine)
+    if NS.SearchView and NS.SearchView.clearKeyTip then NS.SearchView.clearKeyTip() end
+  end)
   -- what is typed, offered to whoever listens (S14's suggestions); the box itself is never touched here
   hook(o.box, "OnTextChanged", function(me, user)
-    if #textFns == 0 then return end
+    if #textFns == 0 or o.restoring then return end
+    if user and NS.SearchView then NS.SearchView.view.keyboard = nil end
     local okT, t = call(me, "GetText")
     t = (okT and type(t) == "string") and t or ""
+    if user == false or NS.State.trim(t) == "" then
+      local st = o.host and o.host.state
+      if not (st and st.view == "search" and o.submitted and st.find == o.submitted.text) then o.submitted = nil end
+      o.scope, o.includeSide, o.filters = nil, nil, nil
+      call(o.typeLabel, "SetText", NS.SearchKeys.SCOPES[1].label)
+    end
     for _, fn in ipairs(textFns) do
       local ok, err = pcall(fn, t, user)
       if not ok then caught("the hub's search box (a listener)", err) end
     end
   end)
 
-  -- the crumbs: a clipping frame from Forward to the search box (its right edge IS the box's left, less the gap)
+  -- The crumbs run from the last navigation button to the left edge of the search box.
   o.clip = CreateFrame("Frame", nil, f)
   call(o.clip, "SetHeight", Z.crumbH)
-  call(o.clip, "SetPoint", "LEFT", o.fwd.b, "RIGHT", Z.gap, 0)
-  call(o.clip, "SetPoint", "RIGHT", o.box, "LEFT", -Z.gap, 0)
+  -- Its two anchors are set on first paint and when the map shortcut appears or disappears.
   call(o.clip, "SetClipsChildren", true)
+  -- (M1-238) the crumb that stands for the leading ones put away where the bar is narrow ("... > The Barrens"):
+  -- pressed, a short list of them (HubBar.pressDots). It is its own piece: its list hangs from it as a crumb's does.
+  do
+    local d = {}
+    d.fs = Sk.text(o.clip, "wkCrumb", C.hubDim)
+    Sk.font(d.fs, "wkCrumb", Z.crumbSize)
+    call(d.fs, "SetText", HubBar.DOTS)
+    call(d.fs, "SetPoint", "LEFT", o.clip, "LEFT", 0, 0)
+    d.b = CreateFrame("Button", nil, o.clip)
+    call(d.b, "SetPoint", "TOPLEFT", d.fs, "TOPLEFT", 0, 4)
+    call(d.b, "SetPoint", "BOTTOMRIGHT", d.fs, "BOTTOMRIGHT", 3, -4)
+    call(d.b, "EnableMouse", true)
+    if isFn(d.b.RegisterForClicks) then pcall(d.b.RegisterForClicks, d.b, "LeftButtonUp") end
+    setScript(d.b, "OnClick", function()
+      local ok, err = pcall(HubBar.pressDots)
+      if not ok then caught("the hub's top bar (the crumbs put away)", err) end
+    end)
+    setScript(d.b, "OnEnter", function(me)
+      Sk.ink(d.fs, C.hubGold)
+      local names = {}
+      for i = 1, o.skip or 0 do
+        local c = o.model and o.model.crumbs and o.model.crumbs[i]
+        if isTable(c) then names[#names + 1] = tostring(c.text) end
+      end
+      tip(me, { { text = table.concat(names, " " .. HubBar.SEP .. " ") }, { text = HubBar.DOTS_TIP, colour = C.hubDim } })
+    end)
+    setScript(d.b, "OnLeave", function() Sk.ink(d.fs, colours().hubDim) untip() end)
+    call(d.fs, "Hide")
+    call(d.b, "Hide")
+    arrowPiece[d.b] = d
+    o.dots = d
+  end
   HubBar.anchorBox(o.about)
   return f
+end
+
+-- (M1-238) Is the window full screen now (what the window APPLIED, Win.view.full: a saved "full" it could not apply,
+-- no screen size, is not full screen)? The way out shows with it, and "About this zone" / "Map" stand left of it.
+-- (M1-241) the right end placed again from Close leftward: [Loot], More (while it holds something), Settings (unless
+-- it is in More), the way out of full screen, then "About this zone" / "Map" left of the last of them
+local function placeRight()
+  local Z = HubBar.SIZE
+  local at = o.loot or o.close
+  local over = o.over or {}
+  call(o.more.b, (o.overK or 0) > 0 and "Show" or "Hide")
+  if (o.overK or 0) > 0 then o.more.place("RIGHT", at.b, "LEFT", -Z.near, 0) at = o.more end
+  call(o.settings.b, over.settings and "Hide" or "Show")
+  if not over.settings then o.settings.place("RIGHT", at.b, "LEFT", -Z.near, 0) at = o.settings end
+  if o.full then o.restore.place("RIGHT", at.b, "LEFT", -Z.near, 0) at = o.restore end
+  o.about.place("RIGHT", at.b, "LEFT", -Z.near, 0)
+  o.mapB.place("RIGHT", at.b, "LEFT", -Z.near, 0)
+  o.rightAt = at
+end
+local function fullSync()
+  local W = NS.Window
+  local full = isTable(W) and isTable(W.view) and W.view.full ~= nil
+  if o.full ~= full then
+    o.full = full
+    call(o.restore.b, full and "Show" or "Hide")
+    placeRight()
+  end
+  return full
+end
+-- (M1-243) the thin rule left of the icon the map's tools hang from (About this zone, else Settings); hidden where
+-- the tools are not shown or hang from a word button (the way out of full screen, a battleground's, More)
+local function ruleSync()
+  local r = o and o.iconRule
+  if not r then return end
+  local at = o.toolsAt
+  local show = o.model and o.model.where == "hub" and o.tools ~= nil and isTable(at) and at.kind == "icon"
+  if show then
+    call(r, "ClearAllPoints")
+    call(r, "SetPoint", "CENTER", at.b, "LEFT", -floor(HubBar.SIZE.near / 2), 0)
+    call(r, "Show")
+  else
+    call(r, "Hide")
+  end
+  HubBar.view.rule = show == true
+end
+
+-- the last button at the right that is always there: Settings, or the way out of full screen left of it (More, or
+-- Close, while Settings is in More)
+local function rightEnd() return o.rightAt or (o.full and o.restore or o.settings) end
+
+-- (M1-238) The crumbs put away, as a short list under the "..." crumb: each one's name (pressed: that map, as the
+-- crumb itself) and, under it, its own list (pressed: that list opens in this one's place, hung from the same
+-- crumb). So nothing a crumb gave is lost while it is put away. -> list
+function HubBar.dotsList()
+  local list = {}
+  local m = o and o.model
+  for i = 1, (o and o.skip) or 0 do
+    local c, p = m.crumbs[i], o.pieces[i]
+    if isTable(c) and isTable(p) then
+      if c.open then list[#list + 1] = { text = tostring(c.text), pick = function() return HubBar.pressCrumb(c) end } end
+      if c.menu then
+        list[#list + 1] = { text = menuTip(c), more = true, pick = function() return HubBar.menuOpen(c, p.arrow) end }
+      end
+    end
+  end
+  return list
+end
+
+-- the "..." crumb pressed: its list opens; pressed again, it closes -> true when it opened
+function HubBar.pressDots()
+  local d = o and o.dots
+  if not (d and (o.skip or 0) > 0 and isTable(o.model)) then return false end
+  if mo and HubBar.menuShown() and mo.piece == d then
+    HubBar.menuClose("its crumb again")
+    return false
+  end
+  local last = o.model.crumbs[#o.model.crumbs]
+  -- (narrowed to nothing, the list says "No place called ...": menuPaint's own words, with what was typed)
+  d.crumb = { text = HubBar.DOTS, menu = "folded", options = HubBar.dotsList(), here = isTable(last) and last.here or nil }
+  return HubBar.menuOpen(d.crumb, d.b)
 end
 
 -- the button shown between the box and Settings: "About this zone" on the map (none when there is no zone, or the
 -- zone is a quest category), "Map" on a page or a view
 function HubBar.action(m)
   if not (o and isTable(m)) then return nil end
-  if m.where == "hub" then return isTable(m.about) and o.about or nil end
+  if m.where == "hub" then return (isTable(m.about) and not (o.over and o.over.about)) and o.about or nil end
   return isTable(m.map) and o.mapB or nil
 end
 
@@ -990,35 +1485,293 @@ local function barWidth(frame)
   return 1198
 end
 
+-- The search box's empty text, whole: its width as the client measures it on a ruler of ours (the same face, never
+-- shown, one anchor and no width; the empty text itself is anchored at both ends, so its own measure is what it was
+-- cut to). Measured once a text. -> width | nil (no measure)
+local function hintWidth(text)
+  -- (M1-236) the small face taken late (Skin.faceEpoch): the widths kept were measured in the fall back's letters
+  local e = K().faceEpoch
+  if o.hintEpoch ~= e then o.hintEpoch, o.hintW = e, nil end
+  o.hintW = o.hintW or {}
+  if o.hintW[text] == nil then
+    if not o.hintRule then
+      o.hintRule = K().text(o.box, "input", K().C.hubFaint, "ARTWORK")
+      call(o.hintRule, "SetPoint", "LEFT", o.box, "LEFT", 0, 0)
+      call(o.hintRule, "Hide")
+    end
+    call(o.hintRule, "SetText", text)
+    local ok, wd = call(o.hintRule, "GetStringWidth")
+    o.hintW[text] = (ok and type(wd) == "number" and wd > 0) and floor(wd + 0.999) or false
+  end
+  return o.hintW[text] or nil
+end
+
+-- (M1-238) "About this zone" as a button's width, and "About" (what it becomes where the bar is narrow): measured on
+-- the button's own label, kept a text (and forgotten at a late take of the small face). -> width | 0 (no measure)
+HubBar.ABOUT_SHORT = "About"
+function HubBar.aboutWidth(text)
+  if not o then return 0 end
+  local e = K().faceEpoch
+  if o.aboutEpoch ~= e then o.aboutEpoch, o.aboutW = e, {} end
+  if o.aboutW[text] == nil then
+    call(o.about.fs, "SetText", text)
+    o.aboutW[text] = o.about.width()
+    call(o.about.fs, "SetText", o.aboutText or text)
+  end
+  return o.aboutW[text] or 0
+end
+
+-- (M1-238) the first `skip` crumbs put away behind the "..." crumb (the bar on the map where it is narrow), the
+-- next one after it; skip 0: every crumb back as paintCrumbs anchored it, no "...". Only when it changed. A crumb put
+-- away keeps its place at the "..." crumb's left edge, so its own list (opened from the "..." list) hangs there.
+function HubBar.foldCrumbs(m, skip)
+  if not o then return end
+  local Z, d = HubBar.SIZE, o.dots
+  -- how many were put away the last time the bar was arranged (o.skip is 0 again after every paint of the crumbs):
+  -- a list hung from a crumb that goes or comes back closes; a bar painted again with the same crumbs away keeps it
+  -- (review 2) Not while the map follows the CHARACTER (zoneHow "follow"): the list's box may hold the keyboard, and
+  -- closing the list would hand the next letters to the game. menuFollow decides then, as for every list.
+  local was = o.skipWas or 0
+  if skip ~= was then
+    o.skipWas = skip
+    if zoneHow() ~= "follow" and mo and HubBar.menuShown() and mo.piece and (mo.piece == d or (mo.piece.i or 0) <= max(skip, was)) then
+      HubBar.menuClose("the bar changed")
+    end
+  end
+  if (o.skip or 0) == skip then return end
+  local prev = skip > 0 and d.fs or nil
+  for i, c in ipairs(m.crumbs or {}) do
+    local p = o.pieces[i]
+    call(p.sep, "ClearAllPoints")
+    call(p.fs, "ClearAllPoints")
+    if i <= skip then
+      for _, part in ipairs({ p.sep, p.fs, p.b, p.arrow }) do call(part, "Hide") end
+      call(p.fs, "SetPoint", "LEFT", d.fs, "LEFT", 0, 0)
+    else
+      if prev then
+        call(p.sep, "SetPoint", "LEFT", prev, "RIGHT", Z.crumbGap, 0)
+        call(p.sep, "Show")
+        call(p.fs, "SetPoint", "LEFT", p.sep, "RIGHT", Z.crumbGap, 0)
+      else
+        call(p.sep, "Hide")
+        call(p.fs, "SetPoint", "LEFT", o.clip, "LEFT", 0, 0)
+      end
+      call(p.fs, "Show")
+      call(p.b, "Show")
+      call(p.arrow, c.menu and "Show" or "Hide")
+      prev = c.menu and p.arrow or p.fs
+    end
+  end
+  call(d.fs, skip > 0 and "Show" or "Hide")
+  call(d.b, skip > 0 and "Show" or "Hide")
+  o.skip = skip
+end
+
 -- the pieces' widths: each crumb's text as the client measures it, the separators, the arrows, the gaps
-local function arrange()
+local function arrangeOnce()
   if not o then return end
   local Z, m = HubBar.SIZE, o.model or {}
   local w = barWidth()
   local action = HubBar.action(m)
-  local leftEnd = Z.pad + Z.flameW + 6 + Z.sq + 4 + Z.sq + Z.gap
-  local rightW = Z.pad + Z.close + Z.near + o.settings.width() + Z.gap
-  if action then rightW = rightW + Z.near + action.width() end
+  local leftEnd = Z.pad + Z.homeW + 6 + Z.sq + 4 + Z.sq + Z.gap
+  local over = o.over or {}
+  if o.showIndex and not over.questIndex then leftEnd = leftEnd + Z.near + o.questIndex.width() end
+  local rightW = Z.pad + Z.close + Z.gap
+  if not over.settings then rightW = rightW + Z.near + o.settings.width() end
+  if (o.overK or 0) > 0 then rightW = rightW + Z.near + o.more.width() end
+  if o.loot then rightW = rightW + Z.near + o.loot.width() end
+  if fullSync() then rightW = rightW + Z.near + o.restore.width() end   -- (M1-238) the way out of full screen
+  if action then
+    local aw = action.width()
+    -- (M1-238) "About this zone" at its whole label's width, whatever it reads now (it may be short: below)
+    if action == o.about and isTable(m.about) then
+      local lw = HubBar.aboutWidth(tostring(m.about.label or HD().ABOUT))
+      if lw > 0 then aw = lw end
+    end
+    rightW = rightW + Z.near + aw
+  end
+  if m.battleground then rightW = rightW + Z.near + o.battleground.width() end
   local room = max(0, w - leftEnd - rightW - Z.gap)          -- the crumbs, the gap, the box
   -- the trail's own width at its natural size
-  local fixed, texts = 0, {}
+  -- (M1-238) on the map the trail keeps SIZE.crumbSlack of air after it (counted with the separators and arrows)
+  local fixed, texts, sepW, arrowW = (m.where == "hub") and Z.crumbSlack or 0, {}, {}, {}
   for i, c in ipairs(m.crumbs or {}) do
     local p = o.pieces[i]
     call(p.fs, "SetWidth", 0)                                  -- natural width again before it is measured
     texts[i] = measure(p.fs, p.role, Z.crumbSize)
-    if i > 1 then fixed = fixed + 2 * Z.crumbGap + measure(p.sep, "wkCrumb", Z.crumbSize) end
-    if c.menu then fixed = fixed + Z.arrowGap + Z.arrowW end
+    sepW[i] = i > 1 and (2 * Z.crumbGap + measure(p.sep, "wkCrumb", Z.crumbSize)) or 0
+    arrowW[i] = c.menu and (Z.arrowGap + Z.arrowW) or 0
+    fixed = fixed + sepW[i] + arrowW[i]
   end
   local natural = fixed
   for _, t in ipairs(texts) do natural = natural + t end
+  -- (M1-238) the map's tools stand between the box and "About this zone" on the map. What gives way as the bar
+  -- narrows, in this order, each step by the client's own measures (none is estimated):
+  --   1  the search box's long empty text becomes its short prompt: the box takes what is spare, and nothing below
+  --      is given up for a placeholder (the box keeps SIZE.boxMin, its least width on the map)
+  --   2  the first note written beside its mark goes (the mark and its tooltip stay), unless it is the writer's own
+  --      short wording ("Pick the floor you are on."): that one stays through step 3
+  --   3  the leading crumbs go behind a "..." crumb, World first (where you are always stays; "..." lists them, so
+  --      this is cheap)
+  --   4  the coordinates: both places ("You x, y  .  Cursor x, y"), then one ("short": the cursor's while it is
+  --      over the map, else yours), then its two numbers alone ("bare"); each form is tried with the crumbs whole,
+  --      then with them put away, before the next. Through all of this the coordinates' place is as wide as the
+  --      widest town name of the map shown (need.town), so a town named there moves nothing.
+  --   5  that room for a town's name goes (a name wider than the numbers is then cut by the client); the Floor
+  --      button (a map with floors) reads "2 / 2" in place of "Floor 2 of 2"
+  --   6  the box gives, from SIZE.boxMin down to what holds its short prompt after the type button, and only as
+  --      much as is missing ("About this zone" stays whole as long as it can: the mock-up keeps it at 940 wide)
+  --   7  "About this zone" becomes "About" (the box takes back what that frees, up to its share)
+  --   8  where you are is cut for the numbers, never under SIZE.crumbKeep
+  --   9  the coordinates go, only where even that leaves them no room; then 4 to 7 again without them, each only
+  --      as far as is needed (the crumbs that fit come back, the Floor button's words, "About this zone", the box)
+  --  10  a crumb is cut, as before (below)
+  -- Room left at step 5 with the box still at SIZE.boxMin goes to the town's name first, then to the box.
+  -- A map that gives no coordinates (T.need's forms empty: a dungeon's own tiles) starts at 4 with none to place.
+  local boxFloor, form, aboutShort, floorShort, words, slot = Z.boxMin, nil, false, false, nil, nil
+  local tools, T = (m.where == "hub") and o.tools or nil, NS.HubMapTools
+  local canFold = (tools and o.dots and m.box ~= "wiki" and m.box ~= "small") and max(0, #texts - 1) or 0
+  local dotsW = canFold > 0 and measure(o.dots.fs, "wkCrumb", Z.crumbSize) or 0
+  local function trail(k)                                      -- the trail's width with its first k crumbs behind "..."
+    if k <= 0 then return natural end
+    local wd = natural + dotsW
+    for i = 1, k do wd = wd - texts[i] - arrowW[i] - (i > 1 and sepW[i] or 0) end
+    return wd
+  end
+  local skip = 0
+  if tools and isTable(T) and isFn(T.need) and isFn(T.setForm) then
+    local need = T.need(tools)
+    local save = 0                                             -- what "About" gives back
+    if action == o.about and isTable(m.about) then
+      local long, short = HubBar.aboutWidth(tostring(m.about.label or HD().ABOUT)), HubBar.aboutWidth(HubBar.ABOUT_SHORT)
+      if long > 0 and short > 0 and short < long then save = long - short end
+    end
+    local base = room - Z.near - need.fixed                    -- the trail, the box, the coordinates and the note's words
+    local promptW = hintWidth(HD().PAGE_HINT)
+    local least = promptW and min(Z.boxMin, Z.textL + 9 + promptW) or Z.boxMin
+    local floorSave = max(0, tonumber(need.floorSave) or 0)
+    local nT = #texts
+    local give = (nT > 0 and canFold == nT - 1) and max(0, texts[nT] - Z.crumbKeep) or 0
+    local forms = isTable(need.forms) and need.forms or { "long", "short", "bare" }
+    local town = max(0, tonumber(need.town) or 0)              -- the widest town name of this map, with its gap
+    local function cost(f) return max(need[f], town) end       -- a form's place, wide enough for a town's name
+    -- steps 4 to 8 for coordinates `cost` wide: the fewest that make room -> what was given up | nil (no room)
+    local function rest(cost)
+      local have = base - cost
+      for k = 0, canFold do
+        if have >= trail(k) + Z.boxMin then return { fold = k } end
+      end
+      local c = { fold = canFold }
+      if floorSave > 0 then
+        have, c.floorShort = have + floorSave, true
+        if have >= trail(canFold) + Z.boxMin then return c end
+      end
+      c.boxFloor = least
+      if have >= trail(canFold) + least then return c end
+      if save > 0 then
+        have, c.aboutShort = have + save, true
+        if have >= trail(canFold) + least then return c end
+      end
+      if cost > 0 and give > 0 and have >= trail(canFold) - give + least then return c end
+      return nil
+    end
+    local c = nil
+    if not need.measured then                                  -- no measure (no client): nothing is decided on a guess
+      form, c = forms[1] and "short" or "none", { fold = 0 }
+    else
+      local best = forms[1] or "none"
+      local bestCost = forms[1] and cost(best) or 0
+      local nw = isTable(need.words) and need.words or {}
+      for i, ww in ipairs(nw) do                               -- everything whole, and the note's words
+        if base - bestCost - ww >= natural + Z.boxMin then form, words, c = best, i, { fold = 0 } break end
+      end
+      local ws = tonumber(need.wordsShort)                     -- the writer's short wording outranks the leading crumbs
+      if not c and ws and nw[ws] then
+        for k = 1, canFold do
+          if base - bestCost - nw[ws] >= trail(k) + Z.boxMin then form, words, c = best, ws, { fold = k } break end
+        end
+      end
+      if not c then
+        for _, f in ipairs(forms) do                           -- each form: the whole trail, then crumbs put away
+          for k = 0, canFold do
+            if base - cost(f) >= trail(k) + Z.boxMin then form, c = f, { fold = k } break end
+          end
+          if c then break end
+        end
+      end
+      if c and #forms > 0 then slot = cost(form) end
+      if not c and #forms > 0 then                             -- the narrowest form alone, and what must give for it
+        form = forms[#forms]
+        c = rest(need[form])
+        if c then
+          slot = need[form]
+          if not c.boxFloor and town > slot then               -- what is left beside a box of boxMin: the town's name
+            local spare = base + (c.floorShort and floorSave or 0) - trail(c.fold) - Z.boxMin - slot
+            slot = slot + max(0, min(town - slot, floor(spare)))
+          end
+        end
+      end
+      if not c then                                            -- none: what must give without them
+        form = "none"
+        c = rest(0) or { fold = canFold, floorShort = floorSave > 0, aboutShort = save > 0, boxFloor = least }
+      end
+    end
+    aboutShort, floorShort, boxFloor, skip = c.aboutShort == true, c.floorShort == true, c.boxFloor or Z.boxMin, c.fold or 0
+    if form == "none" or not need.measured then slot = nil end
+    room = max(0, base - (slot or need[form]) - (words and need.words[words] or 0) + (aboutShort and save or 0) + (floorShort and floorSave or 0))
+    T.setForm(tools, form, floorShort, words, slot and (slot - (tonumber(T.SEP) or 0)) or nil)
+    HubBar.view.need = need
+    -- (M1-241) the least width this bar can be drawn at on this map: every step above taken (the coordinates gone,
+    -- every leading crumb behind "...", where you are cut to SIZE.crumbKeep, the Floor button's short words, "About",
+    -- the box at what holds "Search"). A window cut at the map's right edge (the column put away) is never narrower
+    -- (NS.Window reads HubBar.least()). The client's own measures, as above; nil where none could be read.
+    if need.measured then
+      local lastW = nT > 0 and (min(texts[nT], Z.crumbKeep) + arrowW[nT] + ((nT > 1 and canFold > 0) and sepW[nT] or 0)) or 0
+      local trailLeast = Z.crumbSlack + (canFold > 0 and dotsW or 0) + lastW
+      HubBar.view.least = floor(leftEnd + rightW + Z.gap + Z.near + need.fixed - save - floorSave + trailLeast + least + 0.999)
+    else
+      HubBar.view.least = nil
+    end
+  end
+  if isTable(m.about) then
+    local label = aboutShort and HubBar.ABOUT_SHORT or tostring(m.about.label or HD().ABOUT)
+    if o.aboutText ~= label then call(o.about.fs, "SetText", label) o.aboutText = label end
+  end
+  HubBar.view.form, HubBar.view.aboutShort, HubBar.view.boxFloor = form, aboutShort, boxFloor
+  HubBar.view.floorShort, HubBar.view.words, HubBar.view.slot = floorShort, words, slot
+  if skip > 0 then
+    -- the crumbs put away go with their arrows and the separators between them; "..." stands in their place
+    local folded = trail(skip)
+    for i = 1, skip do fixed = fixed - arrowW[i] - (i > 1 and sepW[i] or 0) end
+    fixed, natural = fixed + dotsW, folded
+  end
+  HubBar.foldCrumbs(m, skip)
   local boxW
-  if m.box == "small" then
+  if m.box == "wiki" then
+    -- The bar sits one unit inside the window on each side. Give the field its share
+    -- before clipping measured crumbs. The same edit box stays focused across resizes.
+    boxW = 320 + 140 * min(1, max(0, (w - 938) / 500))
+  elseif m.box == "small" then
     boxW = min(Z.pageBox, max(120, room - 120))
   else
-    boxW = max(Z.boxMin, room - natural)                       -- all the spare width (the mock-up's search box)
+    boxW = max(boxFloor, room - natural)                       -- all the spare width (the mock-up's search box)
   end
   boxW = floor(max(80, min(boxW, room)))
   call(o.box, "SetWidth", boxW)
+  local boxH = m.box == "wiki" and 30 or Z.boxH
+  call(o.box, "SetHeight", boxH)
+  call(o.typeButton, "SetHeight", boxH - 2)
+  call(o.typeEdge, "SetHeight", boxH - 2)
+  -- The compact map bar has room for the type selector and a short prompt. Leave typed text alone.
+  local hint = o.showIndex and boxW <= Z.compactBox and NS.HubBarData.PAGE_HINT or m.hint
+  -- (M1-236) and by measure: the long words only where the box holds them whole, else the short prompt. The small
+  -- face is wider than Arial Narrow, and a box a little over compactBox cut the long words.
+  if o.sb.hint and hint and hint ~= NS.HubBarData.PAGE_HINT then
+    local need = hintWidth(hint)
+    if need and need > boxW - Z.textL - 9 then hint = NS.HubBarData.PAGE_HINT end
+  end
+  if o.sb.hint and hint and o.hint ~= hint then call(o.sb.hint, "SetText", hint) o.hint = hint end
+  HubBar.view.hint = o.hint
   local crumbsW = max(0, room - boxW)
   -- cut: the room left for the texts, shared out. Where you are (the last crumb) keeps its width up to half the room;
   -- of the others a crumb shorter than its share keeps its width, the rest are cut to the share (the client draws the
@@ -1029,13 +1782,13 @@ local function arrange()
     local order = {}
     local nLast = #texts
     local left = max(0, budget)
-    if nLast > 1 then
+    if nLast > skip + 1 then
       local keep = min(texts[nLast], floor(left / 2))
       if keep < texts[nLast] then cut[nLast] = max(1, keep) end
       left = left - keep
-      for i = 1, nLast - 1 do order[i] = i end
+      for i = skip + 1, nLast - 1 do order[#order + 1] = i end
     else
-      order[1] = 1
+      order[1] = nLast
     end
     table.sort(order, function(a, b) return texts[a] < texts[b] end)
     local n = #order
@@ -1054,16 +1807,182 @@ local function arrange()
     if cut[i] then call(p.fs, "SetWidth", cut[i]) end
     c.cut = cut[i] ~= nil
     c.width = cut[i] or texts[i]
+    c.folded = i <= skip
+    if c.folded then c.cut, c.width = false, 0 end
   end
+  HubBar.view.skip = skip
   HubBar.view.room, HubBar.view.boxW, HubBar.view.crumbsW, HubBar.view.natural = room, boxW, crumbsW, natural
   HubBar.view.fixed = fixed                                    -- the separators, their gaps and the arrows (tests)
 end
+
+-- (M1-241) what each of HubBar.OVER gives back when it goes into the More list, at its narrowest (as the least width
+-- counts it: "About", not "About this zone"), by the client's own measures; and what More itself costs
+local function overSaves(m)
+  local Z, T, tools = HubBar.SIZE, NS.HubMapTools, o.tools
+  local saves = {}
+  saves.settings = Z.near + o.settings.width()
+  saves.about = (m.where == "hub" and isTable(m.about)) and (Z.near + HubBar.aboutWidth(HubBar.ABOUT_SHORT)) or 0
+  saves.questIndex = o.showIndex and (Z.near + o.questIndex.width()) or 0
+  local gap = isTable(T) and tonumber(T.GAP) or 4
+  local zw = tools and tools.zoomR and isFn(T.buttonWidth) and T.buttonWidth(tools, tools.zoomR) or 0
+  local mw = tools and tools.marksR and isFn(T.buttonWidth) and T.buttonWidth(tools, tools.marksR) or 0
+  local floorOn = tools and tools.floorText ~= nil
+  saves.zoom = zw + gap                                        -- Zoom and the gap Marks keeps from it
+  saves.marks = mw + (floorOn and gap or 0)                    -- Marks (and the gap Floor keeps from it)
+  -- Floor last, alone by then (Zoom and Marks are in More before it): its narrowest wording, no gap
+  saves.floor = (floorOn and isFn(T.floorLeast)) and T.floorLeast(tools) or 0
+  -- the note mark last (a map that says something: a dungeon's own tiles): the mark and the gap before it
+  saves.note = (tools and (tools.noteText or "") ~= "") and ((tonumber(T.SEP) or 8) + (tonumber(T.NOTE_W) or 20)) or 0
+  return saves, Z.near + o.more.width()
+end
+
+-- (M1-241) the first k of HubBar.OVER put in the More list: the buttons hidden, the right end and the map's tools
+-- placed again -> changed
+local function setOver(k)
+  if (o.overK or 0) == k then return false end
+  o.overK, o.over = k, {}
+  for i = 1, k do o.over[HubBar.OVER[i]] = true end
+  local T = NS.HubMapTools
+  if o.tools and isTable(T) and isFn(T.setOver) then T.setOver(o.tools, { zoom = o.over.zoom, marks = o.over.marks, floor = o.over.floor, note = o.over.note }) end
+  call(o.questIndex.b, (o.showIndex and not o.over.questIndex) and "Show" or "Hide")
+  call(o.clip, "ClearAllPoints")
+  call(o.clip, "SetPoint", "LEFT", (o.showIndex and not o.over.questIndex) and o.questIndex.b or o.fwd.b, "RIGHT", HubBar.SIZE.gap, 0)
+  call(o.clip, "SetPoint", "RIGHT", o.box, "LEFT", -HubBar.SIZE.gap, 0)
+  placeRight()
+  -- "About this zone" in or out of More: the map's tools hang from the button left of it now, the box from them
+  local m = o.model or {}
+  if m.where == "hub" then
+    call(o.about.b, (isTable(m.about) and not o.over.about) and "Show" or "Hide")
+    local action = HubBar.action(m) or rightEnd()
+    if m.battleground then
+      o.battleground.place("RIGHT", action.b, "LEFT", -HubBar.SIZE.near, 0)
+      action = o.battleground
+    end
+    if o.tools and o.toolsAt ~= action then
+      call(o.tools.root, "ClearAllPoints")
+      call(o.tools.root, "SetPoint", "RIGHT", action.b, "LEFT", -HubBar.SIZE.near, 0)
+      o.toolsAt = action
+    end
+  end
+  ruleSync()
+  if mo and HubBar.menuShown() and mo.piece == o.morePiece then HubBar.menuClose("the bar changed") end
+  return true
+end
+
+-- The bar arranged, and on the map as few buttons put in the More list as its width needs: arranged once with what
+-- is in More now, then the least width with none and with all of them is worked out from the measures (overSaves),
+-- and when another count fits better it is taken and the bar arranged again (once). HubBar.view.least is the least
+-- with every one of them in More: what a window cut at the map's right edge needs (NS.Window, HubBar.least).
+local function arrange()
+  if not o then return end
+  arrangeOnce()
+  local m = o.model or {}
+  local leastK = HubBar.view.least
+  if not (m.where == "hub" and o.tools and type(leastK) == "number") then
+    if (o.overK or 0) > 0 and m.where ~= "hub" then setOver(0) arrangeOnce() end
+    HubBar.view.over = o.overK or 0
+    return
+  end
+  local saves, moreCost = overSaves(m)
+  local k0 = o.overK or 0
+  local least0 = leastK - (k0 > 0 and moreCost or 0)
+  for i = 1, k0 do least0 = least0 + saves[HubBar.OVER[i]] end
+  local w = barWidth()
+  local want, lk = #HubBar.OVER, least0
+  for k = 0, #HubBar.OVER do
+    lk = least0 + (k > 0 and moreCost or 0)
+    for i = 1, k do lk = lk - saves[HubBar.OVER[i]] end
+    if w >= lk then want = k break end
+  end
+  local all = least0 + moreCost
+  for _, key in ipairs(HubBar.OVER) do all = all - saves[key] end
+  if want ~= k0 then
+    setOver(want)
+    arrangeOnce()
+  end
+  -- the coordinates outrank Settings, "About this zone" and Quest index (not Zoom or Marks): where they went (form
+  -- "none" on a map that gives some), one more of those three goes into More while that brings them back
+  local need = HubBar.view.need
+  local hasForms = isTable(need) and isTable(need.forms) and #need.forms > 0
+  if HubBar.view.form == "none" and hasForms and (o.overK or 0) < HubBar.COORDS_OVER then
+    local k = o.overK or 0
+    while HubBar.view.form == "none" and k < HubBar.COORDS_OVER do
+      k = k + 1
+      setOver(k)
+      arrangeOnce()
+    end
+    if HubBar.view.form == "none" and k ~= want then setOver(want) arrangeOnce() end
+  end
+  HubBar.view.leastNone = least0
+  HubBar.view.least = floor(all + 0.999)
+  HubBar.view.over = o.overK or 0
+end
 HubBar.arrange = arrange
+
+-- (M1-241) the More list: what the bar put in it, in the bar's own order from left to right -> list of { text, pick }
+function HubBar.moreList()
+  local list = {}
+  if not (o and (o.overK or 0) > 0) then return list end
+  local over, m, T, tools = o.over, o.model or {}, NS.HubMapTools, o.tools
+  if over.questIndex and o.showIndex then
+    list[#list + 1] = { text = "Quest index", pick = function() return hubCall("go", "quests") end }
+  end
+  -- the note mark's words: lines to read, not to press (More's tooltip has them whole)
+  if over.note and tools and (tools.noteText or "") ~= "" then
+    list[#list + 1] = { text = (isTable(T) and T.WORDS and T.WORDS.note) or "About this map", head = true }
+    for _, s in ipairs(tools.notes or {}) do list[#list + 1] = { text = s, info = true } end
+  end
+  if over.floor and tools and isTable(T) and tools.floorText ~= nil then
+    list[#list + 1] = { text = "Next floor (now " .. tostring(tools.floorWhole or tools.floorText) .. ")",
+      pick = function() return T.pressFloor(tools) end }
+  end
+  if over.marks and tools and isTable(T) then
+    list[#list + 1] = { text = "Marks on this map", pick = function() return T.pressMarks(tools, o.more.b) end }
+  end
+  if over.zoom and tools and isTable(T) then
+    local zoomed = isFn(T.zoomed) and T.zoomed() or false
+    list[#list + 1] = { text = zoomed and "Zoom: back to the whole map" or "Zoom in one step",
+      pick = function() return T.pressZoom(tools) end }
+  end
+  if over.about and isTable(m.about) and isTable(m.about.link) then
+    local a = m.about
+    list[#list + 1] = { text = tostring(a.label or HD().ABOUT), pick = function()
+      return hubCall("go", a.link.kind, a.link.id, a.link.variant)
+    end }
+  end
+  if over.settings then
+    list[#list + 1] = { text = "Settings", pick = function()
+      local S = NS.Settings
+      if isTable(S) and isFn(S.open) then S.open() return true end
+      return false
+    end }
+  end
+  return list
+end
+
+-- (M1-241) More pressed: its list opens, hung from it (the crumbs' own list); pressed again, it closes -> opened
+function HubBar.pressMore()
+  if not (o and (o.overK or 0) > 0) then return false end
+  if mo and HubBar.menuShown() and mo.piece == o.morePiece then
+    HubBar.menuClose("its button again")
+    return false
+  end
+  o.morePiece.crumb = { text = "More", menu = "more", options = HubBar.moreList(), noBox = true }
+  return HubBar.menuOpen(o.morePiece.crumb, o.more.b)
+end
+-- (M1-241) the bar's least width on the map, as its last arrangement measured it (nil: not arranged on a map yet,
+-- or no measure). The window cut for the column put away is never narrower.
+function HubBar.least()
+  local v = HubBar.view
+  return isTable(v) and type(v.least) == "number" and v.least or nil
+end
 
 function HubBar.layout(frame, w, h)
   if not o then return end
   if type(w) == "number" and w > 0 then o.w = w end
   arrange()
+  local S = NS.HubSuggest
+  if S and S.layout and o.where == "page" then S.layout() end
 end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -1071,7 +1990,7 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 local function paintCrumbs(m)
-  local Sk, C, Z = K(), K().C, HubBar.SIZE
+  local Sk, C, Z = K(), colours(), HubBar.SIZE
   local prev = nil
   local drawn = {}
   for i, c in ipairs(m.crumbs or {}) do
@@ -1085,7 +2004,9 @@ local function paintCrumbs(m)
     else
       call(p.sep, "Hide")
     end
-    local role = c.current and "crumbZone" or "wkCrumb"
+    -- (M1-243, the hub's mix) every crumb in the text face, where you are too (it was Friz, "crumbZone"); where you
+    -- are stands out by its ink alone
+    local role = "wkCrumb"
     if p.role ~= role then Sk.font(p.fs, role, Z.crumbSize) p.role = role end
     Sk.ink(p.fs, c.current and C.hubText or C.hubDim)
     local W = NS.WikiPage
@@ -1115,6 +2036,13 @@ local function paintCrumbs(m)
     p.crumb = nil
     call(p.sep, "Hide") call(p.fs, "Hide") call(p.b, "Hide") call(p.arrow, "Hide")
   end
+  o.skip = 0                                                   -- (M1-238) every crumb is back: arrange() folds again
+  if o.dots then
+    call(o.dots.fs, "Hide")
+    call(o.dots.b, "Hide")
+    local last = (m.crumbs or {})[#(m.crumbs or {})]
+    if o.dots.crumb then o.dots.crumb.here = isTable(last) and last.here or nil end   -- an open "..." list follows the zone
+  end
   return drawn
 end
 
@@ -1125,34 +2053,91 @@ function HubBar.paint(frame, scopes, env)
   local ok, m = pcall(HD.model, o.host)
   if not ok or not isTable(m) then caught("the hub's top bar (its model)", m) return end
   HubBar.paints = HubBar.paints + 1
+  if m.where == "view" and o.host.state and o.host.state.view == "search" then m.box = "wiki" end
+  local changed = o.where ~= m.where or (o.model and o.model.box ~= m.box)
   o.model, o.where = m, m.where
+  if changed then
+    local Sk, C = K(), colours()
+    Sk.fill(o.bg, C.hubBar)
+    Sk.fill(o.rule, C.hubLine2)
+    Sk.fill(o.boxBg, C.hubWell)
+    Sk.fill(o.typeBg, C.hubPanel2)
+    Sk.fill(o.typeEdge, C.hubLine)
+    Sk.ink(o.typeLabel, m.where == "page" and C.hubText or C.hubGold)
+    if o.sb.hint then Sk.ink(o.sb.hint, m.where == "page" and C.hubFaint or C.faint) end
+    local _, focus = call(o.box, "HasFocus")
+    Sk.edgeColour(o.boxEdge, focus and C.hubGold or C.hubLine)
+    for _, control in ipairs({o.back, o.fwd, o.settings, o.close, o.mapB}) do control.paint() end
+    if o.loot then o.loot.paint() end
+  end
   setOn(o.back, m.canBack == true)
   setOn(o.fwd, m.canForward == true)
+  local wiki = NS.Wiki
+  local showIndex = m.where == "hub" and isTable(wiki) and isFn(wiki.registered) and wiki.registered("quests") ~= nil
+  if o.showIndex ~= showIndex then
+    o.showIndex = showIndex
+    local idx = showIndex and not (o.over and o.over.questIndex)
+    call(o.questIndex.b, idx and "Show" or "Hide")
+    call(o.clip, "ClearAllPoints")
+    call(o.clip, "SetPoint", "LEFT", idx and o.questIndex.b or o.fwd.b, "RIGHT", HubBar.SIZE.gap, 0)
+    call(o.clip, "SetPoint", "RIGHT", o.box, "LEFT", -HubBar.SIZE.gap, 0)
+  end
   -- "About this zone" on the map, "Map" on a page or a view; the box's right edge follows the one shown
-  local showAbout = m.where == "hub" and isTable(m.about)
-  local action = HubBar.action(m) or o.settings
+  local showAbout = m.where == "hub" and isTable(m.about) and not (o.over and o.over.about)
+  fullSync()
+  local action = HubBar.action(m) or rightEnd()
   call(o.about.b, showAbout and "Show" or "Hide")
   call(o.mapB.b, (m.where ~= "hub" and isTable(m.map)) and "Show" or "Hide")
   if isTable(m.map) then call(o.mapB.fs, "SetText", tostring(m.map.label or "Map")) end
-  if isTable(m.about) then call(o.about.fs, "SetText", tostring(m.about.label or "About this zone")) end
+  call(o.battleground.b, m.battleground and "Show" or "Hide")
+  if m.battleground then
+    call(o.battleground.fs, "SetText", m.battleground.name)
+    o.battleground.place("RIGHT", action.b, "LEFT", -HubBar.SIZE.near, 0)
+    action = o.battleground
+  end
+  -- (M1-238) the map's tools: on the map only, left of that button; the box ends at their left (arrange() gives
+  -- them their room and writes "About this zone" whole or short)
+  local tools = o.tools
+  if tools then
+    local showTools = m.where == "hub"
+    call(tools.root, showTools and "Show" or "Hide")
+    if showTools then
+      if o.toolsAt ~= action then
+        call(tools.root, "ClearAllPoints")
+        call(tools.root, "SetPoint", "RIGHT", action.b, "LEFT", -HubBar.SIZE.near, 0)
+        o.toolsAt = action
+      end
+      action = tools.rec
+    end
+  end
+  ruleSync()
   if o.boxAt ~= action then HubBar.anchorBox(action) end
-  -- the box's empty text (a font string of the box's own maker; the box's own text is never set by a paint)
-  local hintFs = o.sb and o.sb.hint
-  if hintFs and m.hint and o.hint ~= m.hint then call(hintFs, "SetText", m.hint) o.hint = m.hint end
   paintCrumbs(m)
   arrange()
+  -- (M1-238) an open "..." list names the crumbs of THIS paint (its lines press them)
+  -- (with none put away any more, after a follow, the list keeps the lines it had: it is never emptied under a
+  -- player who is typing in it)
+  if mo and o.dots and mo.piece == o.dots and HubBar.menuShown() and isTable(mo.crumb) and mo.crumb == o.dots.crumb
+      and (o.skip or 0) > 0 then
+    mo.list = HubBar.dotsList()
+    mo.crumb.options = mo.list
+    menuPaint()
+  end
   HubBar.menuFollow()
   -- what was drawn (tests)
   local v = HubBar.view
   v.where, v.back, v.forward = m.where, m.canBack == true, m.canForward == true
   v.about = showAbout and m.about.label or nil
+  v.aboutText = showAbout and o.aboutText or nil               -- what the button reads ("About" where it is narrow)
+  v.tools = (tools ~= nil and m.where == "hub") or false
   v.map = (m.where ~= "hub" and isTable(m.map)) and m.map.label or nil
-  v.hint, v.settings, v.paints = m.hint, true, HubBar.paints
+  v.settings, v.paints = true, HubBar.paints
+  v.restore = o.full == true                                   -- the way out of full screen shows
   v.crumbs = {}
   for i, c in ipairs(m.crumbs or {}) do
     v.crumbs[i] = { text = c.text, open = c.open == true, current = c.current == true, cut = c.cut == true,
       width = c.width, menu = c.menu, zone = c.zone, link = c.link, arrow = c.menu ~= nil, level = c.level, key = c.key,
-      here = c.here }
+      here = c.here, folded = c.folded == true }
   end
 end
 
@@ -1186,4 +2171,18 @@ do
       paint = function(frame, scopes, env) HubBar.paint(frame, scopes, env) end,
       hide = function(frame) HubBar.hide(frame) end })
   end
+  -- (M1-236) the small face taken late: the crumbs and the buttons were measured in the fall back's letters, and the
+  -- search box had what they left. A bar that was painted arranges ITSELF again from the model it last drew (its
+  -- host may never do it: only a new width or a paint arranges). Once for the file: there is one bar.
+  local Sk = K()
+  if isTable(Sk) and isFn(Sk.onSmallFace) then
+    Sk.onSmallFace(function() if o and o.model then HubBar.layout(o.frame) end end)
+    -- a crumb's open list is a popup, not painted by the window: hung again LAST, when the crumbs have their places
+    Sk.onSmallFace(function() HubBar.menuAgain() end, true)
+  end
+end
+
+-- The bar loads after both the search view and the hub.
+if NS.Hub and NS.Hub.registerReturn and NS.SearchView then
+  NS.Hub.registerReturn("search", NS.SearchView.capture, NS.SearchView.restore)
 end

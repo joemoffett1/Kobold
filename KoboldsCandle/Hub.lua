@@ -7,26 +7,37 @@
 -- THE CONTRACT IS notes/hub.md (the build plan's Revision 2, section 3.3, and what this file adds to it). It is the
 -- one copy: the row fields, the column keys and the models are written there, not here. In short:
 --
---   Hub.on() / Hub.set(bool)         the switch (settings.hub == true). set tells "where"; true registers the wiki view
---   Hub.start()                      run by Core's starter list: with the hub on, registers the wiki view
+--   Hub.on() / Hub.set(bool)         the switch: settings.hub, ON when nothing is saved (Hub.ON_BY_DEFAULT, M1-081);
+--                                    only a saved false is off. set saves it, tells "where"; true registers the wiki view
+--   Hub.start()                      run by Core's starter list: with the hub on (saved true, or nothing saved: a new
+--                                    player's first login), registers the wiki view
 --   Hub.SIZE, Hub.EDGE, Hub.MAP_RATIO, Hub.FIT       the window's numbers; how the map sits in its box
 --   Hub.SHELF_FALLBACK               the shelf's three heights where HubShelf.lua is not loaded (the logic test)
 --   Hub.DEFAULT, Hub.defaultSize(screenW, screenH, minW, minH) -> w, h     a window nobody resized: 1440 x 966,
 --                                    never more than 88% of the screen
---   Hub.rects(w, h [, opts]) -> { bar, map, tools, shelf, side, shelfShut, fit, spare, rows }
+--   Hub.rects(w, h [, opts]) -> { bar, map, shelf, side, win, full, shelfShut, sideHidden, band, fit, spare, rows,
+--                                 rest }
 --                                    the map as large as the window allows, its column cut to the picture (no band);
---                                    `tools` is the strip of one line under the map; Hub.shelfMin([opts])
+--                                    nothing lies between the map and the shelf (M1-238: the strip of one line that
+--                                    was there is gone, its tools are on the top bar); Hub.shelfMin([opts]).
+--                                    opts.away = { shelf, column }: the window CUT at the map's edge (M1-241), the
+--                                    map's box unchanged; win is the cut window's size
 --   Hub.mapFit(w, h [, ratio [, how]]) -> rectangle  the map's picture in a box: whole (bands) or "fill" (cut)
 --   Hub.slot(def) / Hub.slots()      the five parts: bar, shelf, side, sidePage, mapTools
 --   Hub.host([t])                    what Window.lua hands in: { state, env, view, showView, openZone, show, shown, dirty }
 --   Hub.go(kind [, id [, variant [, tab]]]) -> ok    THE one way to move; "hub" (or none) is the map
 --   Hub.back() / Hub.forward() / Hub.canBack() / Hub.canForward()
 --   Hub.where() -> "hub" | "page" | "view"
---   Hub.zoneStep(key [, from])       (S11 review MF5) the player moved the map to another zone: one step on the history
+--   Hub.zoneStep(key [, from [, bgParent]])   the player moved the map to another zone: one step on the history
 --   Hub.showOnMap(spec) -> ok, why   spec = { zone (the key, required), map, x, y, floor, label }
 --   Hub.select(row) / Hub.selected() ; Hub.tab() / Hub.setTab(key)
---   Hub.listen(fn)                   fn(why): "where" | "pick" | "tab"; after the listeners the host's dirty(slot) is
---                                    called for each slot of Hub.DIRTY[why]
+--   Hub.sideContent(state) / Hub.setCardsHidden(bool) / Hub.toggleColumn(state)      the column beside the map: what
+--                                    it holds, and the top bar's switch that puts it away (saved: hideQuestCards);
+--                                    the window is then cut at the map's right edge (M1-241)
+--   Hub.shelfAway() / Hub.setShelfAway(bool)         the shelf under the map put away (saved: hideShelf); the window is
+--                                    then cut at the map's bottom edge (M1-241)
+--   Hub.listen(fn)                   fn(why): "where" | "pick" | "tab" | "column"; after the listeners the host's
+--                                    dirty(slot) is called for each slot of Hub.DIRTY[why]
 --   Hub.reset()                      forgets the pick and the tab (tests)
 --
 -- One history: Wiki.lua's page stack. The map is an entry in it, the page kind "hub" with the zone's key as its id
@@ -53,7 +64,8 @@ Hub.TAB = "take"               -- the shelf's first tab
 Hub.SLOTS = { "bar", "shelf", "side", "sidePage", "mapTools" }
 -- which slots the window repaints on the hub's own news (host.dirty(slot)); "side" is the side rectangle, whichever
 -- of the cards, the quest's page and the slot "sidePage" it holds
-Hub.DIRTY = { where = { "bar", "side" }, pick = { "shelf", "side", "mapTools" }, tab = { "shelf" } }
+Hub.DIRTY = { where = { "bar", "side" }, pick = { "shelf", "side", "mapTools" }, tab = { "shelf" },
+  column = { "side", "mapTools" } }
 Hub.log = { goes = 0, shows = 0, last = "none yet" }
 
 ---------------------------------------------------------------------------------------------------------------
@@ -104,8 +116,9 @@ local function tell(why, painted)
   telling = false
 end
 
--- The wiki view registers itself with the window only once the hub is on (never at load: a registered view gets a
--- chip in the old bar and cannot be taken out again). Asked again after it answered true: nothing.
+-- The wiki view registers itself with the window only once the hub is on (at the start when it is on then, which since
+-- M1-081 is also when nothing is saved; never while it is off: a registered view gets a chip in the old bar and
+-- cannot be taken out again). Asked again after it answered true: nothing.
 local viewIn = false
 local function wikiView()
   if viewIn then return true end
@@ -117,7 +130,17 @@ local function wikiView()
   return viewIn
 end
 
-function Hub.on() return settings().hub == true end
+-- (M1-081, "the flip", the owner's yes of 2026-12-20: "make the new candle window the default for friends. I wouldn't
+-- want them to have to run anything to set it up") The new layout is ON for a player with nothing saved: only a saved
+-- false (/candle hub off) is off. Asking writes nothing; a value that is not a boolean reads as the default. The old
+-- layout stays in the code until M1-082. (The stand-in client of the tests sets ON_BY_DEFAULT to false for the tests
+-- written for the old layout: tests/lua/client.lua, client.SHIPPED_HUB. Nothing in the addon sets it.)
+Hub.ON_BY_DEFAULT = true
+function Hub.on()
+  local v = settings().hub
+  if v == true or v == false then return v end
+  return Hub.ON_BY_DEFAULT == true
+end
 -- The switch, at run time (review of S07, MF1 and MF2). On: the wiki view registered, and an old Compendium frame
 -- left open puts itself away (Comp.hideOld: one window, and its Escape never reaches Candle's window). Off: a window
 -- on the wiki view goes to its map. Window.lua already does that on the "where" news (Win.applyHub: a built window,
@@ -137,8 +160,9 @@ function Hub.set(v)
   if v ~= true and Hub.leaveWiki then Hub.leaveWiki() end
   return v == true
 end
--- A starter (Core's NS.onStart list: run once the saved table is there, after every file): the hub on from the
--- last session registers the wiki view.
+-- A starter (Core's NS.onStart list: run once the saved table is there, after every file): the hub on registers the
+-- wiki view, whether it was saved on in the last session or nothing is saved at all (a new player's first login,
+-- M1-081: the same path). No old Compendium frame can be open yet, so Comp.hideOld (Hub.set's) is not needed here.
 function Hub.start()
   if not Hub.on() then return false end
   return wikiView()
@@ -151,8 +175,9 @@ end
 -- The window's numbers (2026-12-14, after the owner saw the hub in game: "the map itself is smaller ... we need to
 -- find a way to make the map a little bigger"; "Having buttons on top of the map as well is an issue"):
 --   w, h        the mock-up's window (the picture scenes lay themselves over its picture; NOT the default size)
---   bar         the top bar (it was 52: the air went to the strip under the map)
---   strip       the ONE line under the map that holds what used to lie on it: legend, notes, coordinates, buttons
+--   bar         the top bar (it was 52). Since M1-238 (the owner, 2026-12-17: "The row that has the 4 symbols cords
+--               zooms marks and full screen I want gone") it also holds what the strip under the map held:
+--               coordinates, Floor, Marks, Zoom; the map or the shelf has the strip's height (sideWant, freed)
 --   side        the least width of the right column
 --   rows        the least rows the shelf shows under the map (with its tab strip and its table's header)
 --   rowsWant    the rows the shelf has when the window is tall enough (the owner of the rows, 2026-12-14: "I'd like
@@ -161,15 +186,20 @@ end
 --   mapMin      the least height of the map while the window has the room
 --   leftMin     the least width of the map's column: what the smallest window (940 wide) leaves beside the side
 --               column's least, so the shelf and the strip are never narrower than they were before 2026-12-14
-Hub.SIZE = { w = 1200, h = 740, bar = 38, strip = 28, side = 410, rows = 6, rowsWant = 9, mapKeep = 580, mapMin = 220,
-  leftMin = 528 }
+--   sideWant    (M1-238) the width the right column's cards and lists were fitted at (M1-236): the map does not
+--               take the height of the row that stood under it where that would leave the column less
+--   freed       (M1-238) the height of that row (the strip of one line the owner had removed on 2026-12-17)
+Hub.SIZE = { w = 1200, h = 740, bar = 38, side = 410, rows = 6, rowsWant = 9, mapKeep = 580, mapMin = 220,
+  leftMin = 528, sideWant = 460, freed = 28 }
 -- The shelf's tab strip, table header and row are HubShelf's own numbers: NS.HubShelf.SIZE is read at every call
 -- (shelfSize below). These three stand in ONLY where that file is not loaded (this file alone, in the logic test);
 -- nothing in the game reads them.
 Hub.SHELF_FALLBACK = { tabs = 28, head = 20, row = 22 }
 -- The size of a window whose corner the player never dragged: `w` wide and as tall as gives a map `map` high (978 x
--- 652 at that width) over a shelf of SIZE.rowsWant rows (966 with the shelf's sizes of today: the height is worked
--- out from NS.HubShelf.SIZE, never written down), never more than `share` of the screen either way (Hub.defaultSize).
+-- 652 at that width), the height SIZE.freed and a shelf of SIZE.rowsWant rows (966 with the shelf's sizes of today:
+-- the height is worked out from NS.HubShelf.SIZE, never written down), never more than `share` of the screen either
+-- way (Hub.defaultSize). (M1-238: the same size as before it. SIZE.freed was the strip under the map; at this width
+-- the shelf has it, as a tenth row: see Hub.rects.)
 Hub.DEFAULT = { w = 1440, map = 652, share = 0.88 }
 Hub.EDGE = 1                   -- the window's own border: every box lies inside it
 Hub.MAP_RATIO = 3 / 2          -- a zone map's picture, width over height, when the caller names no other
@@ -225,12 +255,12 @@ function Hub.shelfWant(opts)
 end
 
 -- The size of the window when the player never dragged its corner: Hub.DEFAULT.w wide, and as tall as the bar, a
--- map DEFAULT.map high, the strip and a shelf of SIZE.rowsWant rows need (1440 x 966 today), never more than
+-- map DEFAULT.map high, SIZE.freed and a shelf of SIZE.rowsWant rows need (1440 x 966 today), never more than
 -- DEFAULT.share (88%) of the screen either way, never under the window's least (minW, minH: the caller's). A screen
 -- that cannot be read: that size uncut. -> w, h
 function Hub.defaultSize(screenW, screenH, minW, minH)
   local D, Z = Hub.DEFAULT, Hub.SIZE
-  local w, h = D.w, 2 * Hub.EDGE + Z.bar + D.map + Z.strip + Hub.shelfWant()
+  local w, h = D.w, 2 * Hub.EDGE + Z.bar + D.map + Z.freed + Hub.shelfWant()
   screenW, screenH = tonumber(screenW), tonumber(screenH)
   if screenW and screenW > 0 then w = min(w, floor(screenW * D.share)) end
   if screenH and screenH > 0 then h = min(h, floor(screenH * D.share)) end
@@ -238,8 +268,8 @@ function Hub.defaultSize(screenW, screenH, minW, minH)
 end
 
 -- THE MAP AS LARGE AS THE WINDOW ALLOWS, AND NO DARK BAND (the owner, in game, 2026-12-14).
--- Top to bottom at the left: the map, the strip of one line under it (`tools`), the shelf. At the right: the side
--- column, the whole height. The rule:
+-- Top to bottom at the left: the map, the shelf (M1-238: nothing between them; the strip of one line that was there
+-- is gone: see WHO HAS ITS HEIGHT below). At the right: the side column, the whole height. The rule:
 --   the shelf has SIZE.rowsWant rows (9) and the map the height that is left, while that leaves the map mapKeep
 --     (580) or more: a window of about 900 high and up. Under that the map keeps mapKeep and the SHELF gives rows,
 --     down to SIZE.rows (6); under that again the shelf keeps its six and the map gets smaller, never under mapMin
@@ -250,19 +280,35 @@ end
 --     is as tall as the picture is at that width and the height left over is the shelf's (more rows);
 --   a picture narrower than leftMin (a window under about 600 high, or a map much taller than wide): the column
 --     keeps leftMin, so the shelf under it stays usable, and the picture is centred in it. This is the only case
---     with a band: at the smallest window, 940 x 560, the map is 468 x 312 with 30 at each side.
--- At 1440 x 966 (the default): map 978 x 652, shelf 978 x 246 (nine rows of 22), side 460. At 1440 x 900: map
--- 879 x 586, nine rows. At 1200 x 740: map 738 x 492, six rows, side 460.
--- opts: shelfShut = true (the shelf folded), fit (else Hub.FIT; the boxes are the same for all three), ratio = the
--- map's own width over height (else 3 / 2), shelf = { tabs, head, row } (else NS.HubShelf.SIZE).
--- THE SHELF FOLDED (review of 2026-12-14, Must fix 1: its box kept everything the map could not use, 185 of
--- nothing at the default): its box is its tab strip ALONE, at every size. The map takes the height that frees, up
--- to what the side column's least lets it have (the picture's height at that width); the strip follows it down and
--- the tab strip sits right under the strip. Height the map could not use is in NO box: `rest` says how much, and it
--- is the window's own ground, under the tab strip (0 with the shelf open; 0 folded where the window is wide
--- enough). At 1440 x 966 folded: map 1028 x 685, tab strip 28, rest 185. At 1200 x 740: 788 x 525, 28, 119.
--- -> { bar, map, tools, shelf, side, shelfShut, fit, spare, rows, rest }
---    rows: the whole rows the open shelf has room for; rest: see above
+--     with a band: at the smallest window, 940 x 560, the map is 510 x 340 with 9 at each side.
+-- WHO HAS THE HEIGHT OF THE ROW THAT STOOD UNDER THE MAP (M1-238; SIZE.freed, 28). The map, by the rule above,
+-- wherever the side column still has SIZE.sideWant (460) beside it, and wherever the column is at its least or the
+-- map's own column at leftMin anyway (nothing to lose). Else the SHELF has it (one more row at 22): a map 28 taller
+-- is 42 wider (3 to 2), and those 42 would come out of the column, whose cards and lists were fitted at 460
+-- (M1-236). There the map is as tall as leaves the column 460, and never less tall than it was with the row under
+-- it. This is also what the pictures the owner was shown draw (prototype hub-tidy, design A: "the shelf gets one
+-- more row"). The ticket's own words were "the map takes the freed height": SIZE.sideWant = SIZE.side gives that
+-- everywhere (map 1020 x 680 and a column of 418 at 1440 x 966).
+-- At 1440 x 966 (the default): map 978 x 652, shelf 978 x 274 (ten rows of 22), side 460. At 1482 x 966: map 1020 x
+-- 680, nine rows, side 460. At 1440 x 900: map 921 x 614, nine rows. At 1200 x 740: map 738 x 492, seven rows, side
+-- 460. At 940 x 560: map 510 x 340 in a box of 528, six rows, side 410.
+-- opts: fit (else Hub.FIT; the boxes are the same for all three), ratio = the map's own width over height (else
+-- 3 / 2), shelf = { tabs, head, row } (else NS.HubShelf.SIZE), and the parts PUT AWAY (M1-241, below).
+-- PUTTING A PART AWAY CUTS THE WINDOW (M1-241; the owner, 2026-12-18: "pull up the part below the map (this would be
+-- a clean cut where the map is ...) And then the same for the quest tab being able to pull that in so that if a
+-- player just wanted they could have just a map"). (w, h) is the WHOLE window's size, the one saved; the layout is
+-- worked out for it as above, and a part put away is then cut off at the map's edge:
+--   opts.away = { shelf = true }    the window ends at the map's bottom edge: the shelf is 0 high and the side column
+--                                   ends at the same line (it scrolls as it does)
+--   opts.away = { column = true }   the window ends at the map's right edge: the side column is 0 wide
+--   both                            the top bar and the map
+-- The map keeps the box it has in the whole window, to the unit, so with the window's top left kept it does not
+-- move on the screen. opts.minW (the top bar's least width on the map, measured by the drawing; Window.lua hands it
+-- in): a window cut narrower than that keeps it, and the width past the map's is the window's own ground at the
+-- map's right (`band`). opts.shelfShut / opts.sideHidden are read as away.shelf / away.column.
+-- -> { bar, map, shelf, side, win = { w, h }, full = { w, h }, shelfShut, sideHidden, band, fit, spare, rows, rest }
+--    win: the cut window's size (the whole one with nothing away); full: (w, h); rows: the whole rows the shelf has
+--    room for (0 put away); rest: 0 (kept for older readers: no box leaves ground under it any more)
 function Hub.rects(w, h, opts)
   local Z, E = Hub.SIZE, Hub.EDGE
   opts = isTable(opts) and opts or nil
@@ -270,38 +316,63 @@ function Hub.rects(w, h, opts)
   local W, H = max(0, w - 2 * E), max(0, h - 2 * E)
   local bar = min(Z.bar, H)
   local body = H - bar
-  local strip = min(Z.strip, body)
-  local room = body - strip                                  -- the map and the shelf share this
-  local shut = opts ~= nil and opts.shelfShut == true
+  local room = body                                          -- the map and the shelf share this
+  local away = opts and isTable(opts.away) and opts.away or {}
+  local shelfAway = away.shelf == true or (opts ~= nil and opts.shelfShut == true)
+  local colAway = away.column == true or (opts ~= nil and opts.sideHidden == true)
   local ratio, fit = shapeOf(opts and opts.ratio), fitOf(opts and opts.fit)
   local tabs, head, row = shelfSize(opts)
-  local least = shut and tabs or (tabs + head + Z.rows * row)
-  local want = shut and tabs or (tabs + head + max(Z.rows, Z.rowsWant) * row)
-  local leftMax = max(0, W - min(Z.side, W))                 -- the side column keeps its least
+  local least = tabs + head + Z.rows * row
+  local want = tabs + head + max(Z.rows, Z.rowsWant) * row
+  local leftMax = max(0, W - min(Z.side, W))
   local widest = floor(leftMax / ratio + 0.5)                -- the whole picture's height at that width
   -- the shelf's wanted rows first, but never out of the map's mapKeep: there the shelf gives rows back, to its least
-  local map = max(room - want, min(Z.mapKeep, room - least))
-  map = min(map, widest)
-  map = max(map, min(Z.mapMin, room, widest))                -- a low window: the shelf gives way under its least
-  map = max(0, min(map, room))
+  local function mapIn(space)
+    local m = max(space - want, min(Z.mapKeep, space - least))
+    m = min(m, widest)
+    m = max(m, min(Z.mapMin, space, widest))                 -- a low window: the shelf gives way under its least
+    return max(0, min(m, space))
+  end
+  local map = mapIn(room)
+  -- (M1-238) the height of the row that stood under the map: the map's only while the side column keeps sideWant
+  -- beside it (or is at its least, or the map's column at leftMin, anyway); else the shelf's. Never a map less tall
+  -- than it was with the row under it.
+  -- (sideWant no more than the column's least: the rule above alone, the height is the map's everywhere.)
+  if Z.sideWant > Z.side then
+    local keepW = max(min(Z.leftMin, leftMax), W - min(Z.sideWant, W))
+    local keep = floor(keepW / ratio)                        -- the picture's height that leaves the column sideWant
+    if map > keep then map = max(mapIn(max(0, room - Z.freed)), min(map, keep)) end
+  end
   -- the column is the picture's own width at that height (Hub.mapFit rounds the same way: the box IS the picture)
   local left = min(leftMax, max(min(Z.leftMin, leftMax), floor(map * ratio + 0.5)))
   local shelf = room - map
-  if shut then shelf = min(tabs, shelf) end                  -- folded: the tab strip alone, never an empty box
-  local rest = room - map - shelf                            -- folded and stopped by the width: the window's ground
   local side = W - left
-  local rows = shut and 0 or max(0, floor((shelf - tabs - head) / row))
+  local rows = max(0, floor((shelf - tabs - head) / row))
+  -- (M1-241) the cut: the map's box stays where it is; a part put away is cut off at its edge
+  local winW, winH = w, h
+  if colAway then
+    winW = min(w, max(2 * E + left, whole(opts and opts.minW, 0)))
+    side = 0
+  end
+  if shelfAway then
+    winH = 2 * E + bar + map
+    shelf, rows = 0, 0
+  end
+  local cutW = max(0, winW - 2 * E)
   return {
-    bar = rect(E, E, W, bar),
+    bar = rect(E, E, cutW, bar),
     map = rect(E, E + bar, left, map),
-    tools = rect(E, E + bar + map, left, strip),
-    shelf = rect(E, E + bar + map + strip, left, shelf),
-    side = rect(E + left, E + bar, side, body),
-    shelfShut = shut,
+    shelf = rect(E, E + bar + map, left, shelf),
+    side = rect(E + left, E + bar, side, max(0, winH - 2 * E - bar)),
+    win = { w = winW, h = winH },
+    full = { w = w, h = h },
+    shelfShut = shelfAway,
+    sideHidden = colAway,
+    band = colAway and max(0, cutW - left) or 0,
     fit = fit,
     spare = leftMax - left,
     rows = rows,
-    rest = rest,
+    rest = 0,
   }
 end
 
@@ -336,7 +407,8 @@ function Hub.slot(def)
   if not slotKeys[def.key] then return false, "a slot's key is bar, shelf, side, sidePage or mapTools" end
   if not isFn(def.build) then return false, "a slot needs build(parent, host)" end
   slots[def.key] = { key = def.key, build = def.build, layout = isFn(def.layout) and def.layout or nil,
-    paint = isFn(def.paint) and def.paint or nil, hide = isFn(def.hide) and def.hide or nil }
+    paint = isFn(def.paint) and def.paint or nil, hover = isFn(def.hover) and def.hover or nil,
+    hide = isFn(def.hide) and def.hide or nil }
   return true
 end
 
@@ -459,7 +531,7 @@ end
 -- still the current entry is out of step: Back then shows that page again.)
 local function inStep()
   local where, e = Hub.where(), current()
-  if where == "view" then return false end
+  if where == "view" then return e and e.kind == "windowView" and e.id == viewKey() end
   if where == "hub" then return e == nil or e.kind == Hub.KIND end
   return e ~= nil and e.kind ~= Hub.KIND
 end
@@ -481,24 +553,83 @@ local function zoneOf(e)
   if isTable(e) and e.kind == Hub.KIND and type(e.id) == "string" and e.id ~= "" then return e.id end
   return nil
 end
-local function followZone(e)
-  local z = zoneOf(e)
-  local st = host and host.state
-  if not (z and isTable(st) and isFn(st.setZone)) or st.zone == z then return end
-  stepping = stepping + 1
-  local ok, err = pcall(st.setZone, st, z, "pick")
-  stepping = stepping - 1
-  if not ok then caught("the hub (a map entry's zone)", err) end
+-- No map operations in a catalogue-only host, even if a Window adapter
+-- is present. With no host yet the existing Candle window is the adapter.
+function Hub.liveMap(h)
+  h = h or host or NS.Window
+  return isTable(h) and h.liveMap ~= false and isFn(h.openZone)
 end
 
-local function follow()
+-- Window views are normally temporary. A results or level view can opt
+-- into the same stack with a scalar identity and a pair of state adapters.
+local returns = {}
+function Hub.registerReturn(key, capture, restore)
+  if not (type(key) == "string" and isFn(capture) and isFn(restore)) then return false end
+  returns[key] = { capture = capture, restore = restore }
+  return true
+end
+
+local function saveVisit(visit, kind, id)
+  if not Hub.on() or not windowShown() then return end
+  if kind == Hub.KIND then
+    if Hub.where() ~= "hub" or id ~= shownZone() then return end
+    local _, map = windowCall("saveMap")
+    if map then visit.map = map end
+  elseif kind == "windowView" then
+    if id ~= viewKey() then return end
+    if returns[id] then returns[id].capture(visit) end
+  elseif Hub.where() ~= "page" then return end
+  if NS.HubBar and NS.HubBar.bookmark then visit.bar = NS.HubBar.bookmark() end
+end
+
+-- State is about to discard the old zone. The first map step may still
+-- need an entry, so attach this bookmark in zoneStep before moving on.
+local leaving
+function Hub.beforeZone()
+  if stepping > 0 or not Hub.on() or Hub.where() ~= "hub" or not windowShown() then return end
+  leaving = { zone = shownZone() }
+  saveVisit(leaving, Hub.KIND, leaving.zone)
+end
+
+local function followZone(e, previous)
+  local z = zoneOf(e)
+  local st = host and host.state
+  if not (z and isTable(st) and isFn(st.setZone)) then return end
+  if st.zone ~= z then
+    stepping = stepping + 1
+    local ok, err = pcall(st.setZone, st, z, "pick")
+    stepping = stepping - 1
+    if not ok then caught("the hub (a map entry's zone)", err) end
+  end
+  -- The parent map and the zone below it may share the same quest list.
+  -- Crossing that history boundary must change the picture in either direction.
+  if e.variant or (zoneOf(previous) == z and previous.variant) then
+    windowCall("restoreBattlegroundMap", e.variant)
+  end
+end
+
+local function follow(previous, replay)
   local e = current()
   local key = (e == nil or e.kind == Hub.KIND) and Hub.ZONE_VIEW or Hub.WIKI_VIEW
-  if key == Hub.WIKI_VIEW and Hub.on() then wikiView() end
-  if key == Hub.ZONE_VIEW and Hub.on() then followZone(e) end
   local before, wasShown = viewKey(), windowShown()
+  local W = wiki()
+  local visit = W and W.visit and W.visit()
+  local route = e and e.kind == "windowView" and returns[e.id]
+  if route then
+    key = e.id
+    local ok, err = pcall(route.restore, visit)
+    if not ok then caught("restoring a book view", err) end
+  elseif key == Hub.WIKI_VIEW and Hub.on() then wikiView() end
+  if key == Hub.ZONE_VIEW and Hub.on() then
+    if visit and visit.map and replay then
+      stepping = stepping + 1
+      windowCall("restoreMap", visit.map)
+      stepping = stepping - 1
+    else followZone(e, previous) end
+  end
   local found, res = windowCall("showView", key)
   local taken = found and res ~= false
+  if taken and visit and visit.bar and replay and NS.HubBar and NS.HubBar.restore then NS.HubBar.restore(visit.bar) end
   local after = viewKey()
   Hub.followPainted = taken and wasShown and windowShown() and before ~= nil and after ~= nil and before ~= after
   return taken
@@ -513,9 +644,23 @@ end
 -- THE one listener that switches the view, active only while the hub is on: a link on a page calls Wiki.open
 -- itself, so this is the only thing that can follow it.
 local quiet = 0                -- while Hub itself moves the history: Wiki's news is answered once, at the end
+-- Commit a results visit before the edit box switches views, while the
+-- outgoing map/page can still save its position. The view paints itself.
+function Hub.openResults(text, scope)
+  local W = wiki()
+  if not (Hub.on() and W and returns.search and text and text ~= "") then return end
+  quiet = quiet + 1
+  if not current() or (Hub.where() == "hub" and zoneOf(current()) ~= shownZone()) then
+    pcall(W.open, Hub.KIND, shownZone())
+  end
+  local ok, err = pcall(W.open, "windowView", "search", (scope or "") .. ":" .. text)
+  quiet = quiet - 1
+  if not ok then caught("remembering search results", err) end
+end
+
 local function onWiki(why)
   if why ~= "page" or quiet > 0 or not Hub.on() then return end
-  follow()
+  follow(nil, true)
   tell("where", Hub.followPainted)
 end
 
@@ -549,12 +694,13 @@ end
 -- -> true when the window shows it. False: the kind is no string, Wiki refused it, or the window did not take the
 -- view (it refused it, or there is no window): the history has moved all the same, and Hub.log.last says so.
 -- Leaving the map for a page puts the map on the history first, so Back from that page returns to the map.
-function Hub.go(kind, id, variant, tab)
+function Hub.go(kind, id, variant, tab, compactDrops)
   if kind == nil then kind = Hub.KIND end
   if type(kind) ~= "string" or kind == "" then return false end
   Hub.log.goes = Hub.log.goes + 1
   Hub.log.last = "go " .. kind .. (id ~= nil and (" " .. tostring(id)) or "")
   if not Hub.on() then return goOff(kind, id, variant, tab) end
+  if kind == Hub.KIND and host and host.liveMap == false then return false end
   local W = wiki()
   if not (W and isFn(W.open)) then return false end
   quiet = quiet + 1
@@ -565,7 +711,19 @@ function Hub.go(kind, id, variant, tab)
     local e, z = current(), shownZone()
     if not (e and e.kind == Hub.KIND and (z == nil or zoneOf(e) == z)) then pcall(W.open, Hub.KIND, z) end
   end
-  local ok, res = pcall(W.open, kind, id, variant, tab)
+  local search
+  local key = viewKey()
+  if returns[key] and not inStep() then
+    if not current() then pcall(W.open, Hub.KIND, shownZone()) end
+    pcall(W.open, "windowView", key)
+  elseif not returns[key] and kind == "spell" and viewKey() == "search" and host and host.state then
+    search = host.state.find
+    if not current() then pcall(W.open, Hub.KIND, shownZone()) end
+  end
+  local ok, res = pcall(W.open, kind, id, variant, tab, search)
+  if ok and res and compactDrops and kind == "creature" and isFn(W.pick) then
+    pcall(W.pick, "compactDrops", compactDrops)
+  end
   quiet = quiet - 1
   if not ok then caught("the hub (go)", res) return false end
   if res ~= true then return false end
@@ -575,15 +733,62 @@ function Hub.go(kind, id, variant, tab)
   return taken
 end
 
+-- Back from a cave restores the map it came from without consuming a wiki history entry.
+local function caveBack(move)
+  if Hub.where() ~= "hub" then return false end
+  local _, yes = windowCall("caveBack", move)
+  return yes == true
+end
+
+-- Return from a giver before leaving this map. A wiki page opened from it still goes back first.
+local function giverBack(move)
+  local st = host and host.state
+  if not (st and st.filter and st.filter.before and Hub.where() == "hub") then return false end
+  if move then
+    local origin, W = st.filter.before.zone, wiki()
+    if origin and origin ~= st.zone and W and isFn(W.history) then
+      -- Crossing the border recorded a real map step. Consume just the intervening maps,
+      -- keeping Forward intact. State restores the map and the shelf in one paint below.
+      local entries, pos = W.history()
+      local target = pos
+      while target > 1 and zoneOf(entries[target]) and zoneOf(entries[target]) ~= origin do
+        target = target - 1
+      end
+      if zoneOf(entries[target]) == origin then
+        quiet = quiet + 1
+        for i = pos, target + 1, -1 do wikiAsk("back") end
+        quiet = quiet - 1
+      end
+    end
+    st:filterMarker(nil, true)
+  end
+  return true
+end
+
+local function detailBack(move)
+  if Hub.where() ~= "hub" then return false end
+  local pick, side = Hub.selected(), NS.HubSidePage
+  if not pick then return false end
+  if side and side.previous and side.previous(pick, move) then return true end
+  if pick.kind ~= "spell" then return false end
+  if move then
+    Hub.select(nil)
+    if pick.origin then NS.HubSuggest.returnTo(pick.origin) end
+  end
+  return true
+end
+
 function Hub.canBack()
   if not Hub.on() then return wikiAsk("canBack") end
+  if detailBack(false) then return true end
+  if giverBack(false) or caveBack(false) then return true end
   if not inStep() then return true end
   return wikiAsk("canBack")
 end
 
 function Hub.canForward()
   if not Hub.on() then return wikiAsk("canForward") end
-  if Hub.where() == "view" then return false end
+  if Hub.where() == "view" and not inStep() then return false end
   return wikiAsk("canForward")
 end
 
@@ -592,28 +797,37 @@ end
 -- was put on the map over a page that is still the current entry): the same. In step: Wiki's back.
 function Hub.back()
   if not Hub.on() then return wikiAsk("back") end
+  if detailBack(true) then return true end
+  if giverBack(true) or caveBack(true) then return true end
   if not inStep() then
     local moved = follow()
     if moved then tell("where", Hub.followPainted) end
     return moved
   end
+  local previous = current()
   quiet = quiet + 1
   local moved = wikiAsk("back")
   quiet = quiet - 1
   if not moved then return false end
-  follow()
+  if previous and previous.kind == "spell" and previous.search and host and host.state and host.state.find == previous.search then
+    windowCall("showView", "search")
+    tell("where", true)
+    return true
+  end
+  follow(previous, true)
   tell("where", Hub.followPainted)
   return true
 end
 
 function Hub.forward()
   if not Hub.on() then return wikiAsk("forward") end
-  if Hub.where() == "view" then return false end
+  if Hub.where() == "view" and not inStep() then return false end
+  local previous = current()
   quiet = quiet + 1
   local moved = wikiAsk("forward")
   quiet = quiet - 1
   if not moved then return false end
-  follow()
+  follow(previous, true)
   tell("where", Hub.followPainted)
   return true
 end
@@ -623,15 +837,28 @@ end
 -- for the map following the character): one step on the history, so Back returns to the zone before. Only with the
 -- hub on and the map shown; nothing while a map entry is being followed. from: the zone before, put on the history
 -- first when the history has no map entry yet. -> true when a step was added
-function Hub.zoneStep(key, from)
+function Hub.zoneStep(key, from, bgParent)
   if stepping > 0 or not Hub.on() or type(key) ~= "string" or key == "" then return false end
   if Hub.where() ~= "hub" then return false end
   local W = wiki()
   if not (W and isFn(W.open)) then return false end
   local e = current()
-  if zoneOf(e) == key then return false end
+  if not bgParent then
+    -- Picking the current quest zone from a saved parent is a new map step.
+    local same = zoneOf(e) == key
+    if (same or key == from) and not (same and e.variant) then return false end
+  end
   quiet = quiet + 1
-  if e == nil and type(from) == "string" and from ~= "" and from ~= key then pcall(W.open, Hub.KIND, from) end
+  if bgParent and type(from) == "string" then
+    -- Keep both the quest list and the map that was actually showing when
+    -- the player entered a battleground (Kalimdor has no quest zone).
+    pcall(W.open, Hub.KIND, from, from ~= "m" .. bgParent and bgParent or nil)
+  elseif e == nil and type(from) == "string" and from ~= "" and from ~= key then pcall(W.open, Hub.KIND, from) end
+  if leaving and leaving.zone == from and W.visit and zoneOf(current()) == from then
+    local visit = W.visit()
+    visit.map, visit.bar = leaving.map, leaving.bar
+  end
+  leaving = nil
   local ok, res = pcall(W.open, Hub.KIND, key)
   quiet = quiet - 1
   if not ok then caught("the hub (a zone step)", res) return false end
@@ -666,6 +893,12 @@ function Hub.showOnMap(spec)
     Hub.log.last = "show on map: no zone key"
     return false, refused
   end
+  if not Hub.liveMap() then Hub.log.last = "show on map: no window" return false, refused end
+  -- openZone switches view before the history sees the transition.
+  local W, e = wiki(), current()
+  if W and W.visit and e and (Hub.where() == "page" or e.kind == "windowView") then
+    saveVisit(W.visit(), e.kind, e.id)
+  end
   local found, res = windowCall("openZone", spec.zone, { x = spec.x, y = spec.y, map = spec.map })
   if not found then Hub.log.last = "show on map: no window" return false, refused end
   if res ~= true then
@@ -694,6 +927,50 @@ function Hub.select(row)
 end
 function Hub.selected() return picked end
 
+-- A requested detail temporarily takes the column, leaving the player's card preference alone.
+function Hub.sideContent(state)
+  if state and state.open == true and state.sel ~= false then return "panel" end
+  local kinds = NS.HubSidePage and NS.HubSidePage.KINDS
+  if picked and slots.sidePage and (kinds and kinds[picked.kind] or not kinds and picked.kind == "creature") then
+    return "sidePage"
+  end
+  if settings().hideQuestCards == true and not Hub.fullScreen() then return false end
+  return "side"
+end
+-- (M1-241) Full screen keeps every part: the window fills the screen, so there is nothing to cut it for. The parts put
+-- away come back while it is full screen (the switches are not shown there); the saved choice is kept for the window.
+function Hub.fullScreen()
+  local W = NS.Window
+  if not (isTable(W) and isFn(W.isFull)) then return false end
+  local ok, v = pcall(W.isFull)
+  return ok and v == true
+end
+function Hub.setCardsHidden(hidden)
+  settings().hideQuestCards = hidden == true
+  tell("column")
+end
+-- (M1-238) The top bar's column switch pressed. Something beside the map (the cards, or a quest, monster or boss the
+-- player asked for, which borrows a column put away): it goes, and the column is put away. Nothing there: the cards
+-- come back. `state`: the window's (a quest's page is closed by its own Back). -> true when the column shows now
+function Hub.toggleColumn(state)
+  local content = Hub.sideContent(state)
+  Hub.setCardsHidden(content ~= false)
+  if content == "panel" then
+    if isTable(state) and isFn(state.back) then
+      local ok, err = pcall(state.back, state)
+      if not ok then caught("the hub (the column put away)", err) end
+    end
+  elseif content == "sidePage" then Hub.select(nil) end
+  return content == false
+end
+-- (M1-238) The shelf under the map put away by the top bar's other switch: the saved value alone. What the window
+-- shows now is NS.HubShelf.shut(): a giver's quests borrow a shelf put away until Back, which saves nothing.
+function Hub.shelfAway() return settings().hideShelf == true end
+function Hub.setShelfAway(away)
+  settings().hideShelf = away == true
+  return away == true
+end
+
 local tab = Hub.TAB
 function Hub.tab() return tab end
 function Hub.setTab(key)
@@ -718,6 +995,7 @@ do
     W.register(Hub.KIND, { section = "map", title = Hub.TITLE, build = function() return { title = Hub.TITLE } end })
   end
   if W and isFn(W.listen) then W.listen(onWiki) end
+  if W and isFn(W.beforeLeave) then W.beforeLeave(saveVisit) end
   -- Core's own "we have started" list (no game call; the other files' way). Off-game there is none: then the wiki
   -- view is asked to register just before it is first shown.
   if isFn(NS.onStart) then pcall(NS.onStart, Hub.start) end

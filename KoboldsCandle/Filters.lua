@@ -174,7 +174,7 @@ function Filters.create(parent, opts)
 
   local function takeKeys(list, into)
     for _, key in ipairs(list) do
-      local def = Qy.filter(key)
+      local def = (opts.defs and opts.defs[key]) or Qy.filter(key)
       if def and not o.defs[key] then
         into[#into + 1] = key
         o.defs[key] = def
@@ -394,6 +394,11 @@ function Filters.create(parent, opts)
     api.height = h
     return h
   end
+  -- (M1-236) the small face taken late: every chip was placed by its label's width in the fall back's letters, so
+  -- the bar lays itself out again at the width it was last given, and tells its holder when its height changed.
+  -- Nothing for a bar never laid out (the two rails below place the chips themselves). An open menu hangs on its
+  -- chip and moves with it.
+  if isFn(Sk.onSmallFace) then Sk.onSmallFace(function() if o.w > 0 then relayout() end end) end
 
   ---------------------------------------------------------------- the menus' model
   local function valuesFor(key)
@@ -419,6 +424,11 @@ function Filters.create(parent, opts)
 
   local function toggleValue(key, x)
     local v = o.filters[key]
+    if opts.single and opts.single[key] then
+      api.close()
+      setValue(key, x)
+      return
+    end
     local list = asList(v)
     local keep = named(v)
     local out = {}
@@ -484,7 +494,8 @@ function Filters.create(parent, opts)
       rows[#rows + 1] = { kind = "value", text = "Any", on = v == nil, act = function() choose(key, nil) end }
     else
       local list = asList(v)
-      rows[#rows + 1] = { kind = "value", text = "Any", on = isOff(def, v), act = function() setValue(key, nil) end }
+      local any = opts.anyText and opts.anyText[key] or "Any"
+      rows[#rows + 1] = { kind = "value", text = any, on = isOff(def, v), act = function() setValue(key, nil) end }
       local values = valuesFor(key)
       if values and type(v) == "boolean" then
         -- chain / rep given as true (any) or false (none) alongside a list: one ticked line to take it off (F8)
@@ -802,6 +813,7 @@ function Filters.create(parent, opts)
     elseif not o.defs[key] then
       return false
     end
+    if opts.beforeOpen then opts.beforeOpen() end
     if o.menuKey then api.close() end
     if o.isMore[key] and not o.added[key] then o.added[key] = true; rekey(); relayout() end
     buildMenu()
@@ -814,7 +826,13 @@ function Filters.create(parent, opts)
     local c = key == "more" and o.moreC or o.chips[key]
     if key == "more" then Sk.setOn(c.b, true) end
     call(menu.frame, "ClearAllPoints")
-    call(menu.frame, "SetPoint", "TOPLEFT", c.b, "BOTTOMLEFT", 0, -4)
+    if opts.alignRight and opts.alignRight[key] then
+      call(menu.frame, "SetPoint", "TOPRIGHT", c.b, "BOTTOMRIGHT", 0, -4)
+    elseif opts.beside then
+      call(menu.frame, "SetPoint", "TOPRIGHT", frame, "TOPLEFT", -4, 0)
+    else
+      call(menu.frame, "SetPoint", "TOPLEFT", c.b, "BOTTOMLEFT", 0, -4)
+    end
     local W = NS.Window
     local ok = false
     if isTable(W) and isFn(W.popup) then
@@ -936,6 +954,579 @@ function Filters.create(parent, opts)
 
   if isTable(opts.spec) then api.set(opts.spec) end
   return api
+end
+
+-- Field Guide A. The index uses the same scrollable popup and multiple-choice
+-- controls as the detailed filter bar. The search and numeric fields stay visible.
+function Filters.questIndex(parent)
+  local Sk, C = K(), K().C
+  local frame = CreateFrame("Frame", nil, parent)
+  local rail = { frame = frame, edits = {}, labels = {} }
+  local values, data, pending, syncing, token = {}, nil, nil, false, nil
+  local function apply(v)
+    pending = nil
+    local current = NS.Wiki.current()
+    if data and current and (current.kind == "quests" or current.kind == "questProgress") then NS.Wiki.pick("index", v) end
+  end
+  local function flush()
+    if pending then apply(pending) end
+  end
+  local function release()
+    for _, entry in pairs(rail.edits) do
+      if entry.focus then
+        call(entry.eb, "ClearFocus")
+        entry.focus = false
+      end
+    end
+    flush()
+  end
+  local menus = Filters.create(frame, {
+    beforeOpen = release,
+    keys = { "zone", "side", "labels", "state", "reward", "rep" },
+    defs = { reward = { key = "reward", title = "Reward", kind = "set" } },
+    single = { zone = true, side = true, reward = true, rep = true },
+    values = values, beside = true,
+    onChange = function(spec)
+      -- An option pressed before the typing timer fires keeps the new text.
+      if pending then
+        for key in pairs(rail.edits) do spec.filters[key] = pending[key] end
+      end
+      apply(spec.filters)
+    end,
+  })
+  call(menus.frame, "SetAllPoints", frame)
+  rail.menus = menus
+  values.side = { { value = "mine", text = "My character" }, { value = "H", text = "Horde and both" }, { value = "A", text = "Alliance and both" },
+    { value = "both", text = "Both only" } }
+  values.state = Q().values("state")
+  for _, row in ipairs(values.state) do
+    if row.value == "done" then row.text = "Completed" end
+  end
+  values.labels = Q().values("labels")
+  local rows = {
+    { "Search", "find" }, { "Zone", "zone" }, { "Level", "lo", "hi" },
+    { "Side", "side" }, { "Kind", "labels" }, { "Status", "state" },
+    { "Reward", "reward" }, { "Faction", "rep" }, { "Item", "item" },
+    { "Min XP", "xp" }, { "Min silver", "silver" },
+  }
+  local hints = { find = "Quest, ID or NPC", item = "Reward name", lo = "Min", hi = "Max", xp = "Base XP", silver = "Silver" }
+  -- Arrow keys work only while the search has the keyboard. Back retains the
+  -- picked row without ever assigning keyboard focus to an edit box.
+  local function navigate(_, key)
+    if data and rail.edits.find.focus and rail.results and not pending then rail.results:navigate(key) end
+  end
+  local function box(key)
+    local holder = CreateFrame("Frame", nil, frame)
+    call(holder, "SetHeight", 23)
+    local eb = Sk.editBox(holder, "input", 100, 23)
+    if not eb then return end
+    call(eb, "SetAllPoints", holder)
+    local numeric = key ~= "item" and key ~= "find"
+    call(eb, "SetNumeric", numeric)
+    call(eb, "SetMaxLetters", numeric and 7 or 60)
+    local hint = Sk.text(eb, "small", C.dim)
+    call(hint, "SetPoint", "LEFT", eb, "LEFT", 5, 0)
+    call(hint, "SetPoint", "RIGHT", eb, "RIGHT", -3, 0)
+    call(hint, "SetJustifyH", "LEFT")
+    call(hint, "SetText", hints[key])
+    local entry = { eb = eb, hint = hint, holder = holder }
+    rail.edits[key] = entry
+    call(eb, "SetScript", "OnTextChanged", function(me)
+      if syncing or not data then return end
+      local ok, s = call(me, "GetText")
+      if not ok or type(s) ~= "string" then return end
+      call(hint, s == "" and "Show" or "Hide")
+      if not pending then pending = shallow(data.filters) end
+      pending[key] = nil
+      if numeric then pending[key] = tonumber(s)
+      elseif s:find("%S") then pending[key] = s end
+      local mine = {}
+      token = mine
+      if not (isFn(NS.after) and NS.after(Filters.TYPE_WAIT, function()
+        if token == mine then flush() end
+      end)) then flush() end
+    end)
+    if key == "find" then
+      call(eb, "SetScript", "OnArrowPressed", navigate)
+      call(eb, "SetScript", "OnKeyDown", function(me, k)
+        if k ~= "UP" and k ~= "DOWN" then navigate(me, k) end
+      end)
+      call(eb, "SetScript", "OnTabPressed", function(me) navigate(me, "DOWN") end)
+    end
+    call(eb, "SetScript", "OnEnterPressed", function(me)
+      local p = rail.results and rail.results:selected()
+      local row = p and p.row
+      local open = key == "find" and row and not pending
+      flush()
+      call(me, "ClearFocus")
+      if open then rail.results.opts.onRow(row) end
+    end)
+    call(eb, "SetScript", "OnEscapePressed", function(me) call(me, "ClearFocus") end)
+    call(eb, "SetScript", "OnEditFocusGained", function() entry.focus = true end)
+    call(eb, "SetScript", "OnEditFocusLost", function()
+      entry.focus = false
+      if rail.results and rail.results.keyTip then rail.results:rowLeave() end
+      flush()
+    end)
+  end
+  for _, row in ipairs(rows) do
+    local name, key = row[1], row[2]
+    rail.labels[key] = Sk.text(frame, "pgBody", C.hubText)
+    call(rail.labels[key], "SetText", name)
+    if hints[key] then box(key) end
+    if row[3] then box(row[3]) end
+  end
+  function rail.clear()
+    pending = nil
+    release()
+    menus.close()
+    apply({})
+  end
+  local clear = Sk.chip(frame, "Clear filters", rail.clear)
+  local chain = Sk.chip(frame, "In a chain", function()
+    release()
+    local v = shallow(data.filters)
+    v.chain = not v.chain or nil
+    apply(v)
+  end)
+  local topZones = Sk.chip(frame, "Zones 40+", function()
+    release()
+    local v = shallow(data.filters)
+    v.topZones = not v.topZones or nil
+    apply(v)
+  end)
+  rail.chain, rail.reset, rail.topZones = chain, clear, topZones
+  function rail.leave()
+    if pending and data then data.bookmark.draft = pending end
+    token, pending = nil, nil
+    rail.hide()
+  end
+  function rail.hide()
+    if not data then return end
+    data, pending, rail.results = nil, nil, nil
+    menus.close()
+    release()
+    call(frame, "Hide")
+  end
+
+  local function field(key, w, x, y)
+    local entry = rail.edits[key]
+    if not entry then return end
+    call(entry.holder, "SetWidth", w)
+    call(entry.holder, "ClearAllPoints")
+    call(entry.holder, "SetPoint", "TOPLEFT", frame, "TOPLEFT", x, -y)
+    if entry.focus then return end
+    local s = tostring(data.filters[key] or "")
+    call(entry.eb, "SetText", s)
+    call(entry.hint, s == "" and "Show" or "Hide")
+  end
+  function rail.layout(model, x, y, w, h)
+    if data and data.bookmark ~= model.bookmark then rail.hide() end
+    data = model
+    syncing = true
+    local v = data.filters
+    values.rep, values.reward = data.factions, data.rewards
+    if not values.zone then
+      values.zone = Q().values("zone", NS.WikiQuest.env())
+      table.sort(values.zone, function(a, b) return a.text < b.text end)
+      for _, row in ipairs(values.zone) do row.group = nil end
+    end
+    menus.set({ filters = v })
+    call(frame, "ClearAllPoints")
+    call(frame, "SetPoint", "TOPLEFT", parent, "TOPLEFT", x, -y)
+    call(frame, "SetSize", w, h)
+    call(frame, "Show")
+    local stacked = h >= 570
+    local step = min(stacked and 55 or 35, floor((h - (data.byZone and 62 or 34)) / #rows))
+    local left = stacked and 0 or 75
+    local width = w - left
+    for i, row in ipairs(rows) do
+      local key = row[2]
+      local top = (i - 1) * step
+      local label = rail.labels[key]
+      call(label, "ClearAllPoints")
+      call(label, "SetPoint", "TOPLEFT", frame, "TOPLEFT", 0, -top - (stacked and 0 or 4))
+      top = top + (stacked and 18 or 0)
+      local chip = menus.chip(key)
+      if chip then
+        local selection = asList(v[key])
+        local text = "Any"
+        for _, option in ipairs(values[key] or {}) do
+          if option.value == selection[1] then text = option.text break end
+        end
+        if #selection > 1 then text = text .. " +" .. (#selection - 1) end
+        Sk.setLabel(chip.b, text)
+        Sk.setOn(chip.b, #selection > 0 and selection[1] ~= "all")
+        call(chip.fs, "SetWidth", width - 18)
+        call(chip.fs, "SetJustifyH", "LEFT")
+        call(chip.fs, "SetWordWrap", false)
+        Sk.place(chip.b, "TOPLEFT", frame, "TOPLEFT", left, -top)
+        call(chip.b, "Show")
+        call(chip.fs, "Show")
+      elseif row[3] then
+        local half = floor((width - 4) / 2)
+        field(key, half, left, top)
+        field(row[3], half, left + half + 4, top)
+      else
+        field(key, width, left, top)
+      end
+    end
+    call(topZones, data.byZone and "Show" or "Hide")
+    if data.byZone then
+      Sk.setOn(topZones, v.topZones == true)
+      Sk.place(topZones, "TOPLEFT", frame, "TOPLEFT", 0, -#rows * step - 28)
+    end
+    Sk.setOn(chain, v.chain == true)
+    Sk.setLabel(chain, v.chain and "Chains only" or "In a chain")
+    Sk.place(chain, "TOPLEFT", frame, "TOPLEFT", 0, -#rows * step)
+    Sk.place(clear, "TOPRIGHT", frame, "TOPRIGHT", 0, -#rows * step)
+    syncing = false
+  end
+  return rail
+end
+
+-- Gear Finder (J). The search belongs to the list, including its keyboard
+-- behavior. Keep these controls alive while an acquisition scan is in flight.
+local slotArt = { Head=136516, Neck=136519, Shoulders=136526, Chest=136512, Wrists=136530, Hands=136515,
+  Waist=136529, Legs=136517, Feet=136513, Finger=136514, Trinket=136528, Shirt=136525, Tabard=136527,
+  ["Main hand"]=136518, ["Off hand"]=136524, Ranged=136520, ["One-hand"]="Interface\\Icons\\INV_Sword_04",
+  ["Two-hand"]="Interface\\Icons\\INV_Axe_09", [""]="Interface\\Icons\\INV_Misc_Bag_10" }
+local slotNames = { [""]="All", Finger="Rings", Trinket="Trinkets", ["One-hand"]="1H", ["Two-hand"]="2H" }
+local armorOrder = { Cloth=1, Leather=2, Mail=3, Plate=4, Cosmetic=5 }
+
+local function options(t, counts)
+  local result = {}
+  for key, value in pairs(t) do
+    if key ~= "" then
+      result[#result + 1] = { value = key, text = counts and (key .. "  " .. value) or value }
+    end
+  end
+  table.sort(result, function(a,b)
+    local x, y = armorOrder[a.value] or 6, armorOrder[b.value] or 6
+    if x ~= y then return x < y end
+    return a.text < b.text
+  end)
+  return result
+end
+
+function Filters.gearFinder(parent, C, backTexture)
+  local Sk, G = K(), NS.GearSources
+  local frame = CreateFrame("Frame", nil, parent)
+  local rail = { slots = {}, types = {} }
+  local data, results, menus, awaitingZone
+  local values = { zone = {}, type = {}, quality = {},
+    source = { { value="quick", text="Wearable quest rewards" }, { value="Quest", text="Quest rewards" },
+      { value="Vendor", text="Vendors" }, { value="Drop", text="Drops" } },
+    sort = { { value="required", text="Required level" }, { value="name", text="Item name" } } }
+  for q = 0, 7 do values.quality[#values.quality + 1] = { value=q, text=NS.WikiItem.QUALITY[q] } end
+  local function release()
+    if results and results.typing then call(results.find, "ClearFocus") end
+  end
+  local function apply(p)
+    if not data or not NS.Wiki.current() or NS.Wiki.current().kind ~= "gear" or NS.Wiki.model().gear ~= data then return end
+    local b = results.opts.bookmark
+    b.index, b.id, b.offset, b.visible = nil, nil, 0, false
+    results:ScrollTo(0)
+    NS.Wiki.pick("gear", p)
+  end
+  function rail.query(text)
+    local p = shallow(data.picks)
+    p.query = text
+    apply(p)
+  end
+  function rail.sort(key, desc)
+    local p = shallow(data.picks)
+    p.sort, p.asc = key ~= "itemLevel" and key or nil, not desc
+    apply(p)
+  end
+  local function toggle(key)
+    return function()
+      release()
+      local p = shallow(data.picks)
+      p[key] = not p[key] or nil
+      apply(p)
+    end
+  end
+  local titles = { zone="All zones & dungeons", source="All sources", type="All types", quality="Any quality",
+    bounds="Required level", sort="Item level" }
+  local keys = { "zone", "source", "type", "quality", "bounds", "sort" }
+  local defs, single = {}, {}
+  for _, key in ipairs(keys) do
+    defs[key] = { key=key, title=titles[key], kind=key == "bounds" and "range" or "set" }
+    single[key] = true
+  end
+  menus = Filters.create(frame, { keys=keys, defs=defs, single=single, values=values, anyText=titles,
+    env=function() return data and data.env end,
+    beforeOpen=function() release() awaitingZone = false end,
+    alignRight={ sort=true, bounds=true }, onChange=function(spec)
+      if not data then return end
+      local v = spec.filters
+      if v.source == "quick" or awaitingZone then
+        awaitingZone = false
+        local p = G.quick(v, data.env)
+        if p then apply(p)
+        else
+          menus.set({ filters=data.picks })
+          menus.open("zone")
+          awaitingZone = true
+        end
+        return
+      end
+      local p = shallow(data.picks)
+      if p.source ~= v.source then p.questLevel = nil end
+      if p.sort ~= v.sort then p.asc = v.sort == "name" end
+      p.zone, p.source, p.sort, p.type, p.quality = v.zone, v.source, v.sort, v.type, v.quality
+      p.low, p.high = rangeOf(v.bounds)
+      apply(p)
+    end })
+  rail.menus = menus
+  call(menus.frame, "SetAllPoints", frame)
+  for _, key in ipairs(keys) do
+    local ch = menus.chip(key)
+    local s = Sk.state[ch.b]
+    function s.paint()
+      Sk.fill(s.bg, s.hover and C.pgShade or C.pgPic)
+      Sk.edgeColour(s.edge, s.on and C.pgGold or C.pgLine)
+      Sk.ink(s.fs, s.on and C.pgGold or C.pgText)
+    end
+    for i=1,4 do
+      local line = Sk.rect(ch.b, C.pgDim, "ARTWORK")
+      call(line, "SetSize", 9 - 2*i, 1)
+      call(line, "SetPoint", "RIGHT", ch.b, "RIGHT", -6 - i, 2 - i)
+    end
+  end
+
+  local function place(obj, left, top, width, height)
+    call(obj, "ClearAllPoints")
+    call(obj, "SetPoint", "TOPLEFT", frame, "TOPLEFT", left, -top)
+    if width then call(obj, "SetSize", width, height) end
+  end
+  local function menu(key, x, y, width, label)
+    local ch = menus.chip(key)
+    Sk.setLabel(ch.b, label or titles[key])
+    Sk.setOn(ch.b, label ~= nil and key ~= "sort")
+    call(ch.fs, "SetWidth", width - 18)
+    call(ch.fs, "SetJustifyH", "LEFT")
+    call(ch.fs, "SetWordWrap", false)
+    Sk.place(ch.b, "TOPLEFT", menus.frame, "TOPLEFT", x, -y)
+    call(ch.b, "Show")
+    call(ch.fs, "Show")
+  end
+  local info = Sk.text(frame, "small", C.pgDim)
+  local total = Sk.text(frame, "pgBody", C.pgGold)
+  rail.total = total
+  local title = Sk.text(frame, "pgBody", C.pgGold)
+  call(title, "SetText", "Gear Finder")
+  local shade = Sk.rect(frame, C.pgPic, "BACKGROUND")
+  local function button(fn)
+    local b, fs = Sk.link(frame, "small", C.pgText, fn)
+    call(b, "ClearAllPoints")
+    call(fs, "SetJustifyH", "CENTER")
+    call(fs, "SetWordWrap", false)
+    local fill = Sk.rect(b, C.pgShade, "BACKGROUND")
+    call(fill, "SetAllPoints", b)
+    local highlight = Sk.rect(b, C.pgGold, "HIGHLIGHT")
+    call(highlight, "SetAllPoints", b)
+    call(highlight, "SetAlpha", 0.18)
+    local line = Sk.rect(b, C.pgGold, "ARTWORK")
+    call(line, "SetPoint", "BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+    call(line, "SetPoint", "BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+    call(line, "SetHeight", 2)
+    local function label(text, on, width)
+      call(fs, "SetText", text)
+      call(fs, "SetWidth", width or 0)
+      Sk.ink(fs, on and C.pgGold or C.pgText)
+      call(line, on and "Show" or "Hide")
+      call(fill, on and "Show" or "Hide")
+      call(b, "Show")
+      return math.ceil(Sk.textWidth(fs, "small")) + 16
+    end
+    return b, fs, label
+  end
+  local function control(key, fn)
+    local b, fs, label = button(fn)
+    rail[key] = b
+    call(fs, "SetPoint", "CENTER", b, "CENTER")
+    return function(left, top, width, text, on)
+      label(text, on, width)
+      place(b, left, top, width, 24)
+    end
+  end
+  local wear = control("wear", toggle("wearable"))
+  local minimum = control("minimum", toggle("questLevel"))
+  local function setAdvanced(on)
+    data.book.advanced = on
+    NS.Wiki.refresh()
+  end
+  local advanced = control("advanced", function()
+    release()
+    setAdvanced(not data.book.advanced)
+  end)
+  local reset = control("reset", function()
+    release()
+    data.book.advanced = false
+    apply({})
+  end)
+  local direction = control("direction", toggle("asc"))
+  local function canCount(job)
+    return job.ready and not job.invalid and not job.missing.Items
+  end
+  local hoveredSlot
+  local order, labels = { "" }, {}
+  for _, name in ipairs(G.slots) do order[#order + 1] = name end
+  for _, name in ipairs(order) do
+    local b, fs, label = button(function()
+      release()
+      local p = shallow(data.picks)
+      p.slot, p.type = name ~= "" and name ~= p.slot and name or nil, nil
+      apply(p)
+    end)
+    rail.slots[name], labels[name] = b, label
+    call(fs, "SetPoint", "BOTTOM", b, "BOTTOM", 0, 4)
+    local file = slotArt[name]
+    if name == "Back" then
+      file = backTexture or "Interface\\Icons\\INV_Misc_Cape_11"
+    end
+    local _, icon = call(b, "CreateTexture", nil, "ARTWORK")
+    call(icon, "SetTexture", file)
+    call(icon, "SetPoint", "TOP", b, "TOP", 0, -3)
+    call(icon, "SetSize", 24, 24)
+    local function showSlot()
+      if not data then return end
+      hoveredSlot = showSlot
+      local text = name == "Ranged" and "Ranged weapons, wands, thrown items and relics"
+        or name == "Off hand" and "Off-hand weapons, shields and held items" or name == "" and "All slots" or name
+      local job = data.job
+      local detail = job.ready and results.opts.empty or "Loading..."
+      if canCount(job) then
+        local n = job.slotCounts[name] or 0
+        detail = NS.Wiki.num(n) .. (n == 1 and " item" or " items")
+      end
+      Sk.tipShow(b, { text, detail })
+    end
+    call(b, "SetScript", "OnEnter", showSlot)
+    local function leave()
+      if hoveredSlot == showSlot then hoveredSlot = nil Sk.tipHide() end
+    end
+    call(b, "SetScript", "OnLeave", leave)
+    call(b, "SetScript", "OnHide", leave)
+  end
+
+  local typeLabels = {}
+  local function typeButton(name, text, on)
+    if not rail.types[name] then
+      local b, fs, label = button(function()
+        release()
+        local p = shallow(data.picks)
+        if name == "more" then setAdvanced(true) return end
+        p.type = name ~= "" and name ~= p.type and name or nil
+        apply(p)
+      end)
+      rail.types[name], typeLabels[name] = b, label
+      call(fs, "SetPoint", "CENTER", b, "CENTER")
+    end
+    return typeLabels[name](text, on)
+  end
+  function rail.hide()
+    if not data then return end
+    menus.close()
+    if hoveredSlot then hoveredSlot = nil Sk.tipHide() end
+    data, results = nil, nil
+    call(frame, "Hide")
+  end
+  function rail.layout(model, list, x, y, w)
+    data, results = model, list
+    local p, job = data.picks, data.job
+    local v = shallow(p)
+    if v.sort == "itemLevel" then v.sort = nil end
+    if v.low or v.high then v.bounds = { min=v.low, max=v.high } end
+    local counted = canCount(job)
+    if counted then
+      values.zone, values.type = options(job.zones), options(job.typeCounts, true)
+    else
+      values.type = {}
+      if job.missing.Items then values.zone = {} end
+    end
+    menus.set({ filters=v })
+    call(frame, "ClearAllPoints")
+    call(frame, "SetPoint", "TOPLEFT", parent, "TOPLEFT", x, -y)
+    call(frame, "Show")
+    place(title, 0, 7)
+    local start = math.ceil(Sk.textWidth(title, "pgBody")) + 14
+    place(list.find, start, 0, w - start - 162, 27)
+    if not list.typing then call(list.find, "SetText", p.query or "") end
+    call(list.hint, "SetText", "Search gear, IDs, quests, creatures or zones")
+    call(list.hint, (not p.query or p.query == "") and "Show" or "Hide")
+    advanced(w - 155, 0, 92, "Advanced", data.book.advanced or p.quality or v.bounds)
+    reset(w - 57, 0, 57, "Reset")
+    local source = ({ Quest="Quest rewards", Drop="Drops", Vendor="Vendors" })[p.source]
+    local zone = p.zone and (job.zones[p.zone] or "Current zone")
+    local width = min(238, floor(w * 0.29))
+    menu("zone", 0, 33, width, zone)
+    menu("source", width + 5, 33, 151, source)
+    wear(width + 160, 33, 131, (p.wearable and "[x]" or "[ ]") .. " Can equip now")
+    if p.source == "Quest" then
+      minimum(width + 295, 33, 160, (p.questLevel and "[x]" or "[ ]") .. " Quest min at my level")
+    else call(rail.minimum, "Hide") end
+    local top = 62
+    if data.book.advanced then
+      menu("type", 0, top, width, p.type)
+      menu("quality", width + 5, top, 148, NS.WikiItem.QUALITY[p.quality])
+      menu("bounds", width + 158, top, 172, v.bounds and
+        ("Req. " .. tostring(v.low or 0) .. " to " .. tostring(v.high or "any")))
+      top = top + 30
+    else
+      for _, key in ipairs({ "type", "quality", "bounds" }) do call(menus.chip(key).b, "Hide") end
+    end
+    local per = w >= 1190 and 20 or 10
+    local stripH = 48 * (#order / per)
+    place(shade, 0, top, w, stripH)
+    for i, name in ipairs(order) do
+      local j = (i - 1) % per
+      local left = floor(w * j / per)
+      local cell = floor(w * (j + 1) / per) - left
+      labels[name](slotNames[name] or name, (p.slot or "") == name, cell - 2)
+      place(rail.slots[name], left, top + floor((i - 1) / per) * 48, cell, 47)
+    end
+    top = top + stripH + 6
+    local left = 0
+    for _, b in pairs(rail.types) do call(b, "Hide") end
+    local function put(name, text, selected)
+      local size = typeButton(name, text, selected)
+      if left + size > w then top, left = top + 27, 0 end
+      place(rail.types[name], left, top, size, 24)
+      left = left + size + 3
+    end
+    if counted then
+      put("", "All  " .. job.typeCounts[""], not p.type)
+      for _, row in ipairs(values.type) do
+        if p.slot or armorOrder[row.value] or p.type == row.value then put(row.value, row.text, row.value == p.type) end
+      end
+      if p.type and not job.typeCounts[p.type] then put(p.type, p.type .. "  0", true) end
+      if not p.slot then put("more", "More...") end
+    end
+    if left + 285 > w then top = top + 27 end
+    place(total, w - 285, top + 5, 102, 17)
+    call(total, "SetJustifyH", "RIGHT")
+    call(total, "SetText", counted and (NS.Wiki.num(#job.rows) .. (#job.rows == 1 and " item" or " items")) or "")
+    -- The scan can finish without another mouse event.
+    if hoveredSlot then hoveredSlot() end
+    menu("sort", w - 171, top, 126, p.sort == "name" and "Item name" or p.sort == "required" and "Req. level" or nil)
+    direction(w - 41, top, 41, p.asc and "Asc" or "Desc")
+    local m = job.missing
+    local partial = m.Quest or m.Drop or m.Vendor or m.shared
+    local note = partial and not m.Items and "Some sources are unavailable."
+    if p.questLevel then note = (note and note .. " " or "") .. "Other quest requirements may apply." end
+    if note then
+      top = top + 26
+      place(info, 0, top)
+      call(info, "SetText", note)
+      call(info, "Show")
+    else call(info, "Hide") end
+    rail.height = top + (note and 21 or 31)
+    call(frame, "SetSize", w, rail.height)
+  end
+  return rail
 end
 
 return Filters

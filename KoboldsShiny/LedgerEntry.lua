@@ -6,6 +6,7 @@
 -- frame of ours that sits inside Blizzard's window.
 
 local NS = KoboldsShinyNS
+if not NS then return end
 local UI = KoboldsShinyUI
 local settings, try = NS.settings, NS.try
 local floor, ceil = math.floor, math.ceil

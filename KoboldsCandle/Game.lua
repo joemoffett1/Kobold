@@ -22,10 +22,11 @@
 --   NS.Game.abandon(questId) -> ok, why         shows the GAME's own "are you sure"; the game abandons on its yes
 --   NS.Game.trackReset() -> ok, why             forget Candle's own tracked set and use the game's again (refused,
 --                                               nothing cleared, when no call reads the game's tracking)
---   NS.Game.chatLink(itemId) -> ok, why         (2026-12-14, the shelf tabs' review MF1) a shift-click on an item row of
+--   NS.Game.chatLink(itemId [, variant]) -> ok, why         (2026-12-14, the shelf tabs' review MF1) a shift-click on an item row of
 --                                               the Items / Professions tab puts the game's own link into the chat box
 --                                               the player has open; true only on the game's own true (noauto rule 10)
 --   NS.Game.chatLinkDebug() -> one line         what the last such shift-click found (M1-086; /candle hub link)
+--   NS.Game.tryOnReward(itemId) -> consumed     Ctrl-left on a reward asks the game's dressing room to preview it
 -- More env fields (2026-11-19): tracked ({ [questId] = true } of held quests; nil = not known), trackSrc ("game" |
 -- "own"), logCap (the most quests the log holds, nil = the client did not say), and three functions for a held quest:
 -- questText(id) (its own description), questTimer(id) (seconds left), questMoney(id) (copper it needs).
@@ -33,7 +34,7 @@
 -- Extra env fields beyond 3.3: key, name, mine (true for the current character), raceId, classId (the game's
 -- ids), raceIndex / classIndex (= race / class: Candle's index from NS.DB.raceSet / classSet, which Rules reads
 -- first), map (the uiMapID where the character stands, nil = not known), doneSrc ("game" | "flag" | "saved" |
--- "none"; done is nil for "none"), logKnown (log is nil when the client gave no log).
+-- "session" | "none"; session has only witnessed hand-ins, done is nil for "none"), logKnown (log is nil when the client gave no log).
 -- Added 2026-11-19 (review L1): logInfo ({ [questId] = { name, level, header } } from the log walk: the game's title,
 -- level and the header it is filed under), logPartial (true when the game says more quests are held than env.log
 -- has), skill / skillAll (profession skill by skill line id; skillAll = false when the source may miss some, then a
@@ -81,6 +82,129 @@ local function call(path, ...)
 end
 Game.call = call
 
+-- The game writes the combat log to disk. Candle never reads it. These two flags live only until
+-- reload, and no login, event or timer starts or stops logging. Only Settings' confirmed clicks write.
+local logStarted, restoreAdvanced = false, false
+local ADVANCED = "advancedCombatLogging"
+Game.COMBAT_LOG_HELP = "Check Advanced Combat Logging in Network. Use /combatlog to toggle."
+local function combatLogging(on)
+  if on ~= nil then call("LoggingCombat", on) end
+  return call("LoggingCombat")
+end
+
+local function advancedLogging(on)
+  local setter = Game.has("C_CVar.SetCVar") and "C_CVar.SetCVar" or "SetCVar"
+  if on ~= nil then call(setter, ADVANCED, on and 1 or 0) end
+  local value = call(Game.has("C_CVar.GetCVar") and "C_CVar.GetCVar" or "GetCVar", ADVANCED)
+  if value == "1" or value == 1 or value == true then return true end
+  if value == "0" or value == 0 or value == false then return false, Game.has(setter) end
+end
+
+function Game.combatLogState()
+  local running = combatLogging()
+  if running == true then return logStarted and "on" or "other" end
+  if running ~= false then return "manual" end
+  logStarted = false
+  if restoreAdvanced then return "restore" end
+  local current, writable = advancedLogging()
+  if current == nil or (not current and not writable) then return "manual" end
+  return "off", current
+end
+
+function Game.setCombatLog(on)
+  -- Recheck after the warning. A player or another addon may have started a log meanwhile.
+  local state, current = Game.combatLogState()
+  if on then
+    if state ~= "off" then return false, Game.COMBAT_LOG_HELP end
+    if not current then
+      local enabled = advancedLogging(true)
+      restoreAdvanced = enabled ~= false
+      if enabled == nil then return false, "Check Advanced Combat Logging in Network or choose Restore." end
+      if not enabled then return false, Game.COMBAT_LOG_HELP end
+    end
+    local running = combatLogging(true)
+    if running == true then logStarted = true return true end
+    if running ~= false then return false, Game.COMBAT_LOG_HELP end
+    -- Start failed and the game confirms logging is off. Undo only the setting we changed.
+  elseif state == "on" then
+    if combatLogging(false) ~= false then return false, "Check the log. Use /combatlog if still recording." end
+    logStarted = false
+  elseif state ~= "restore" then
+    return false, "No recording started by Candle to stop."
+  end
+  if restoreAdvanced then
+    local enabled = advancedLogging()
+    if enabled == nil or (enabled and advancedLogging(false) ~= false) then
+      return false, "Check Advanced Combat Logging in Network. It was off before."
+    end
+    restoreAdvanced = false
+  end
+  if on then return false, Game.COMBAT_LOG_HELP end
+  return true
+end
+
+-- One paint reads the player's own saved auction ladder once. History's low and total
+-- cannot tell us what a stack costs. Only use actual units at recorded price tiers.
+function Game.auctionStackReader()
+  local items = call("KoboldsShinyNS.realmItems")
+  if type(items) ~= "table" then return nil end
+  return function(item, count)
+    local line = items[item]
+    if type(line) ~= "string" or type(count) ~= "number" or count < 1 then return nil end
+    local total, tiers = line:match("^%d+;(%d+);(.+)$")
+    if not total or tonumber(total) < count then return nil end
+    local cost, last = 0, 0
+    for tier in (tiers .. ","):gmatch("([^,]*),") do
+      local price, qty = tier:match("^(%d+):(%d+)$")
+      price, qty = tonumber(price), tonumber(qty)
+      if not price or price <= last or price >= math.huge or qty < 1 then return nil end
+      local take = math.min(count, qty)
+      cost, last, count = cost + take * price, price, count - take
+      if count == 0 then return cost end
+    end
+  end
+end
+
+-- No action on load or selection. The optional link only opens the matching ledger page.
+function Game.writLedger()
+  if Game.has("KoboldsShinyNS.showPage") and Game.has("KoboldsShinyNS.writSelect") then
+    return function(item)
+      call("KoboldsShinyNS.showPage", "writs")
+      call("KoboldsShinyNS.writSelect", item)
+    end
+  end
+end
+
+function Game.crateLedger()
+  if Game.has("KoboldsShinyNS.showPage") and Game.has("KoboldsShinyNS.crateSelect") then
+    return function(item)
+      call("KoboldsShinyNS.showPage", "crates")
+      call("KoboldsShinyNS.crateSelect", item)
+    end
+  end
+end
+
+-- A quote for one item in copper. Shiny's public history reader selects the character's realm and
+-- faction. A later scan with no stock supersedes older quotes. Both addons are optional and read only.
+function Game.auctionPrice(item)
+  if type(item) ~= "number" or item <= 0 then return nil end
+  local function price(p)
+    if type(p) == "number" and p > 0 and p < math.huge and p == math.floor(p) then return p end
+  end
+  local history = call("KoboldsShinyHistory.readings", item)
+  local last = type(history) == "table" and history[#history]
+  if type(last) == "table" and type(last.qty) == "number" and last.qty > 0 and price(last.low) then
+    -- Scan days start at 2020-01-01 UTC (KoboldsShiny.lua, DAY_ZERO).
+    local now, day = call("time"), last.day
+    if type(now) == "number" and type(day) == "number" and day >= 0 and day == math.floor(day) then
+      local age = math.floor((now - 1577836800) / 86400) - day
+      if age >= 0 then return last.low, age end
+    end
+    return last.low
+  end
+  return price(call("Auctionator.API.v1.GetAuctionPriceByItemID", "KoboldsCandle", item))
+end
+
 ---------------------------------------------------------------------------------------------------------------
 -- State
 ---------------------------------------------------------------------------------------------------------------
@@ -92,6 +216,7 @@ local unit = {}              -- side, race, class, level, ids, name
 local levelSeen = nil        -- PLAYER_LEVEL_UP's level, until UnitLevel catches up
 local doneSet, doneN, doneSrc = {}, 0, "none"
 local pending = {}           -- turned in this session, not yet in the game's completed list
+local repeatChecks = {}      -- repeatable ID -> remaining history reads, never proof of completion
 local logSet, logKey, logKnown = {}, "", false
 local altCache = {}          -- charKey -> { v = version, env = env }
 local mapCache = {}
@@ -111,6 +236,11 @@ local function mapSet(fnName, id)
   return nil
 end
 
+local function effectiveLevel(fallback)
+  local lv = call("UnitEffectiveLevel", "player")
+  return type(lv) == "number" and lv > 0 and lv or fallback
+end
+
 local function readUnit()
   local u = {}
   local eng = call("UnitFactionGroup", "player")
@@ -127,8 +257,10 @@ local function readUnit()
   u.race = mapSet("raceSet", u.raceId)
   u.class = mapSet("classSet", u.classId)
   local lv = tonumber((call("UnitLevel", "player")))
+  if levelSeen and lv and lv < levelSeen then u.levelPending = true end
   if levelSeen and (not lv or lv < levelSeen) then lv = levelSeen end
   u.level = lv
+  u.effectiveLevel = u.levelPending and lv or effectiveLevel(lv)
   u.name = call("UnitName", "player")
   local map = tonumber((call("C_Map.GetBestMapForUnit", "player")))
   u.map = map and map > 0 and map or nil
@@ -140,6 +272,7 @@ end
 -- The map is not compared: where the character stands changes no list (review R9); refresh puts it on the env in
 -- place.
 local function sameUnit(a, b)
+  if a.effectiveLevel ~= b.effectiveLevel or a.levelPending ~= b.levelPending then return false end
   for _, k in ipairs({ "side", "race", "class", "level", "raceId", "classId", "name", "trivial", "raceName", "className", "sex" }) do
     if a[k] ~= b[k] then return false end
   end
@@ -204,11 +337,14 @@ local function readDone()
   end
   local set, n = {}, 0
   for id in pairs(pending) do set[id] = true n = n + 1 end
-  return set, n, "none"
+  -- A confirmed hand-in is still evidence without an API or saved list. Absence from this set says nothing.
+  return set, n, n > 0 and "session" or "none"
 end
 
 local function sameDone(a, an, asrc, b, bn, bsrc)
-  if asrc ~= bsrc or asrc == "flag" then return asrc == bsrc and asrc == "flag" end
+  -- A lazy flag table caches both positive and negative answers. On history invalidation read new flags,
+  -- even when QUEST_REMOVED has already refreshed the log and nothing else would invalidate the lists.
+  if asrc ~= bsrc or asrc == "flag" then return false end
   if an ~= bn then return false end
   for id in pairs(a) do if not b[id] then return false end end
   return true
@@ -268,7 +404,9 @@ local function readLog()
       set[id] = logState(id)
       ids[#ids + 1] = id
       info[id] = { name = type(e) == "table" and type(e.title) == "string" and e.title or nil,
-        level = type(e) == "table" and tonumber(e.level) or nil, header = header }
+        level = type(e) == "table" and tonumber(e.level) or nil, header = header,
+        difficultyLevel = type(e) == "table" and tonumber(e.difficultyLevel) or nil,
+        isScaling = type(e) == "table" and e.isScaling == true or nil }
     end
   end
   local walked = #ids
@@ -304,6 +442,7 @@ local function readLog()
   -- the game's title and header are in the key too: a quest the data lacks is shown by them (review R4)
   for i, id in ipairs(ids) do
     parts[i] = id .. "=" .. set[id] .. "=" .. tostring(info[id].name) .. "=" .. tostring(info[id].header)
+      .. "=" .. tostring(info[id].level) .. "=" .. tostring(info[id].difficultyLevel) .. "=" .. tostring(info[id].isScaling)
       .. "=" .. doneKey(id)
   end
   -- partial: the game says more quests are held than Candle has (some stay hidden under a folded header)
@@ -330,6 +469,8 @@ end
 
 local function refresh()
   local changed = false
+  -- Scaling can change on a log update without a player level-up.
+  if dirty.log and not dirty.unit and effectiveLevel(unit.level) ~= unit.effectiveLevel then dirty.unit = true end
   if dirty.unit then
     dirty.unit = false
     local u = readUnit()
@@ -350,6 +491,10 @@ local function refresh()
     if not sameDone(set, n, src, doneSet, doneN, doneSrc) then
       doneSet, doneN, doneSrc = set, n, src
       changed = true
+    end
+    -- Charge one read even when removal and several log updates arrive together.
+    for id, left in pairs(repeatChecks) do
+      repeatChecks[id] = left > 1 and not doneSet[id] and left - 1 or nil
     end
   end
   if dirty.log then
@@ -386,6 +531,30 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 local function notKnown() return nil end
+
+-- The first result is the normal colour, the second the mouse highlight. Use the stable font names from
+-- the survey. Only the five RelativeContentDifficulty values are valid (the converter defaults to yellow).
+local difficultyFonts = { QuestDifficulty_Trivial = "grey", QuestDifficulty_Standard = "green",
+  QuestDifficulty_Difficult = "yellow", QuestDifficulty_VeryDifficult = "orange", QuestDifficulty_Impossible = "red" }
+local function difficultyKey(c)
+  if type(c) == "table" then return difficultyFonts[c.font] end
+end
+
+local function questDifficulty(id)
+  if call("HaveQuestData", id) == false then return nil end
+  local n = call("C_PlayerInfo.GetContentDifficultyQuestForPlayer", id)
+  if type(n) ~= "number" or n < 0 or n > 4 or n % 1 ~= 0 then return nil end
+  return difficultyKey(call("GetDifficultyColor", n))
+end
+
+local function questLevel(id)
+  if call("HaveQuestData", id) == false then return nil end
+  return call("C_QuestLog.GetQuestDifficultyLevel", id)
+end
+
+local function levelDifficulty(level, scaling)
+  return difficultyKey(call("GetQuestDifficultyColor", level, scaling))
+end
 
 -- The game's own grey answer for one quest: true | false | nil.
 local function isTrivial(id)
@@ -857,33 +1026,50 @@ end
 
 local function packed(ok, ...) return ok, { n = select("#", ...), ... } end
 
--- Seconds left on a held quest's timer. Tried: C_QuestLog.GetTimeAllowed(id) (total, elapsed; modern client per the
--- wiki), then GetQuestTimers() / C_QuestLog.GetQuestTimers() (the feature inventory lists the second as added in
--- 1.60.1; its shape is not known: a list or several values) matched to the quest by GetQuestIndexForTimer(i).
+-- Assumptions to verify on a timed quest in Forever: GetTimeAllowed(id) gives total then elapsed in seconds.
+-- A total alone is not time remaining. Legacy seconds need a unique match in the CURRENT log, never list order.
+local function validSeconds(n)
+  return type(n) == "number" and n > 0 and n < math.huge
+end
+
+local function timerStopped(id)
+  return call("C_QuestLog.IsOnQuest", id) == false or call("C_QuestLog.IsFailed", id) == true
+end
+
 local function questTimerOf(id)
   id = tonumber(id)
-  if not id or logSet[id] == nil then return nil end
-  if fnAt("C_QuestLog.GetTimeAllowed") then
-    local total, elapsed = call("C_QuestLog.GetTimeAllowed", id)
-    if type(total) == "number" and total > 0 and type(elapsed) == "number" then
-      Game.probes.questTimer = "C_QuestLog.GetTimeAllowed"
-      return math.max(0, total - elapsed)
-    end
+  if not id or not logSet[id] or logSet[id] == "failed" then return nil end
+  local total, elapsed = call("C_QuestLog.GetTimeAllowed", id)
+  if total ~= nil or elapsed ~= nil then
+    if not (validSeconds(total) and type(elapsed) == "number" and elapsed >= 0 and elapsed < total) then return nil end
+    if timerStopped(id) then return nil end
+    Game.probes.questTimer = "C_QuestLog.GetTimeAllowed"
+    return total - elapsed
   end
-  local idx = logIndexOf(id)
-  if idx and fnAt("GetQuestIndexForTimer") then
+  if fnAt("GetQuestIndexForTimer") then
     for _, path in ipairs({ "GetQuestTimers", "C_QuestLog.GetQuestTimers" }) do
       local fn = fnAt(path)
       if fn then
         local ok, r = packed(pcall(fn))
         if ok then
           local list = type(r[1]) == "table" and r[1] or r
-          for i = 1, math.min(type(list.n) == "number" and list.n or #list, 25) do
-            local secs = list[i]
-            if type(secs) == "number" and tonumber((call("GetQuestIndexForTimer", i))) == idx then
-              Game.probes.questTimer = path .. " + GetQuestIndexForTimer"
-              return math.max(0, secs)
+          local match
+          local n = list == r and r.n or #list
+          if n > 200 then return nil end
+          for i = 1, n do
+            local idx = call("GetQuestIndexForTimer", i)
+            if type(idx) == "number" and idx >= 1 and idx <= 200 and idx == math.floor(idx) then
+              local row = call("C_QuestLog.GetInfo", idx)
+              if type(row) == "table" and not row.isHeader and row.questID == id then
+                if match or not validSeconds(list[i]) then return nil end
+                match = list[i]
+              end
             end
+          end
+          if match then
+            if timerStopped(id) then return nil end
+            Game.probes.questTimer = path .. " + GetQuestIndexForTimer"
+            return match
           end
         end
       end
@@ -1380,8 +1566,8 @@ local function short(err)
   return s
 end
 
--- The ONE place an item's link is put into the chat box the player has open (noauto_test). Reached only through
--- Game.chatLink. -> true only when the game's own call answers true; else nil, why.
+-- The ONE place to insert links into active chat (noauto_test). Only Game.chatLink for items and
+-- Game.questChatLink for held quest titles. -> true only when the game's own call answers true; else nil, why.
 local function insertLink(link)
   local path = fnAt("ChatFrameUtil.InsertLink") and "ChatFrameUtil.InsertLink"
     or (fnAt("ChatEdit_InsertLink") and "ChatEdit_InsertLink") or nil
@@ -1392,19 +1578,40 @@ local function insertLink(link)
   return nil, path .. " answered " .. tostring(res)
 end
 
--- Is the chat-link modifier held now? The game's own rule first (IsModifiedClick("CHATLINK"), Shift unless the player
--- rebound it), else IsShiftKeyDown. -> held, which call said so
-local function linkModifier()
-  if fnAt("IsModifiedClick") then
-    local ok, v = pcall(fnAt("IsModifiedClick"), "CHATLINK")
-    if ok and v ~= nil then return v == true or v == 1, "IsModifiedClick" end
+-- A last-active box is diagnostic only. An exposed visibility or focus check must succeed.
+local function activeBox(box)
+  if type(box) ~= "table" then return false end
+  for _, method in ipairs({ "IsShown", "IsVisible", "HasFocus" }) do
+    if type(box[method]) == "function" then
+      local ok, yes = pcall(box[method], box)
+      if not ok or (yes ~= true and yes ~= 1) then return false end
+    end
   end
-  if fnAt("IsShiftKeyDown") then
-    local ok, v = pcall(fnAt("IsShiftKeyDown"))
-    if not ok then return false, "IsShiftKeyDown raised" end
-    return v == true or v == 1, "IsShiftKeyDown"
+  return true
+end
+
+-- A Shift-click on a held quest title only (M1-159). No retry on a refused insertion.
+-- Probe the client's ID-based getters, or its old log-index getter. None confirmed on Forever.
+-- Accept exactly one game hyperlink, never a selected quest, a constructed link or a deferred retry.
+function Game.questChatLink(id)
+  local shift = call("IsShiftKeyDown")
+  if shift ~= true and shift ~= 1 then return false end
+  if not heldNow(id) then return false end
+  local index = logIndexOf(id)
+  if not index then return false end
+  local path = firstFn({ "C_QuestLog.GetQuestLink", "GetQuestLink" })
+  local link = call(path or "GetQuestLogQuestLink", path and id or index)
+  if type(link) ~= "string" then return false end
+  local body = link:match("^|c%x%x%x%x%x%x%x%x(.*)|r$") or link
+  local key = body:match("^|Hquest:([^|]+)|h%[[^|]+%]|h$")
+  if not key or (key ~= tostring(id) and not key:match("^" .. id .. ":[%d:%-]+$")) then return false end
+  local active = firstFn(ACTIVE_BOX)
+  local box = active and call(active)
+  if type(box) ~= "table" then return false end
+  for _, method in ipairs({ "IsShown", "HasFocus" }) do
+    if type(box[method]) == "function" and not pass(pcall(box[method], box)) then return false end
   end
-  return false, "no modifier call"
+  return insertLink(link) == true
 end
 
 -- Read-only, of the box the game said is active: its text's length, and whether that text holds this item's link. The
@@ -1429,18 +1636,69 @@ local function boxHasItem(box, id)
   return t:find("|Hitem:" .. id .. "[:|]") ~= nil
 end
 
--- Shift-click on an item row of the shelf's Items or Professions tab, with the chat box already open: the game's own
--- link of the item (GetItemInfo's second answer, never one built of pieces) put into that box. -> true | false, why.
--- Called ONLY from those rows' click functions (noauto_test's allow-list: HubTabItems.pressRow, HubTabProfs'
--- P.chatLink from P.pressRow), on every left click: it decides about the modifier itself. The modifier must be held
--- now and a box active (ACTIVE_BOX). Success: the game's own true, or (a nil answer or an error) the active box's text
--- grew and now holds this item's link. Anything else -> false, and the caller does what a plain click does. A chat box
--- that is shut is NOT opened (the game's own item linker would open one: not done, the owner's call; noauto_test
--- forbids its names). An item the client has not loaded yet: its load is asked for (a read, as the icons do) and this
--- press opens the page; the next shift-click links it. NOT SEEN IN GAME.
-function Game.chatLink(itemId)
+-- Same field grammar as standalone Loot. Empty fields are allowed, and
+-- a minus sign can occur only at the start of a nonempty integer.
+local function matchesItemKey(key, id)
+  if not key or key:match("^[^:]+") ~= tostring(id) then return false end
+  for field in key:gmatch("[^:]+") do
+    if not field:match("^%-?%d+$") then return false end
+  end
+  return true
+end
+
+local function itemLinkKey(link)
+  local body = type(link) == "string" and
+    (link:match("^|c%x%x%x%x%x%x%x%x(.*)|r$") or link:match("^|cnIQ%d+:(.*)|r$") or link)
+  return body and body:match("^|Hitem:([^|]+)|h%[[^|%c]+%]|h$")
+end
+
+-- A page may request an exact item string or a complete link. Keep only
+-- the validated numeric fields for the client's tooltip and lookup calls.
+function Game.itemVariant(id, variant)
+  if type(variant) ~= "string" then return end
+  local key = variant:match("^item:(.+)$") or itemLinkKey(variant)
+  if matchesItemKey(key, id) then return "item:" .. key end
+end
+
+local function currentItemLink(id, variant)
+  if variant and Game.itemVariant(id, variant) ~= variant then return nil, "bad variant" end
+  local path = firstFn({ "C_Item.GetItemInfo", "GetItemInfo" })
+  if not path then return nil, "no call", "the client has no GetItemInfo" end
+  local ok, name, link = pcall(fnAt(path), variant or id)
+  if not ok then return nil, "raised", path .. " raised: " .. short(name) end
+  local key = itemLinkKey(link)
+  if matchesItemKey(key, id) and (not variant or "item:" .. key == variant) then return link, "link" end
+  return nil, "no link"
+end
+
+local function dressReward(link)
+  local wearable = call("C_Item.IsDressableItemByID", link)
+  if wearable == true or wearable == 1 then call("DressUpItemLink", link) end
+end
+
+-- M1-114-D2. True consumes Ctrl-left on a reward, even if the game refuses the
+-- preview. Never fall through to chat or navigation, or try again on a later event.
+function Game.tryOnReward(itemId)
+  local ctrl = call("IsControlKeyDown")
+  if ctrl ~= true and ctrl ~= 1 then return false end
+  local shift, alt = call("IsShiftKeyDown"), call("IsAltKeyDown")
+  if (shift ~= false and shift ~= 0) or (alt ~= false and alt ~= 0) or inCombat() then return true end
   local id = tonumber(itemId)
-  local held, by = linkModifier()
+  if id and id > 0 and id % 1 == 0 then
+    local link = currentItemLink(id)
+    if link then dressReward(link) end
+  end
+  return true
+end
+
+-- Insert only a single, matching game link, preserving
+-- the full client payload. A cache miss asks for data only. No callback retries the click.
+function Game.chatLink(itemId, variant)
+  local id = tonumber(itemId)
+  local ctrl = call("IsControlKeyDown")
+  if ctrl == true or ctrl == 1 then return false, "control held" end
+  local shift = call("IsShiftKeyDown")
+  local held, by = shift == true or shift == 1, "IsShiftKeyDown"
   if not held then
     lastPlain, plainSince = by .. "=false", plainSince + 1
     Game.probes.chatLink = "shift not held"
@@ -1449,7 +1707,7 @@ function Game.chatLink(itemId)
   local seen = { item = id, mod = by .. "=true" }
   linkSeen, plainSince = seen, 0
   local function no(why) seen.result = why Game.probes.chatLink = why return false, why end
-  if not id then return no("no item") end
+  if not id or id <= 0 or id % 1 ~= 0 then return no("no item") end
   local lastPath = firstFn(LAST_BOX)
   if lastPath then
     local okL, last = pcall(fnAt(lastPath))
@@ -1464,17 +1722,14 @@ function Game.chatLink(itemId)
   local okA, box = pcall(fnAt(activePath))
   if not okA then seen.active = "raised" return no(activePath .. " raised: " .. short(box)) end
   seen.active = box and "a box" or "none"
-  if not box then return no("no chat box open") end
-  local path = fnAt("C_Item.GetItemInfo") and "C_Item.GetItemInfo" or (fnAt("GetItemInfo") and "GetItemInfo") or nil
-  if not path then seen.info = "no call" return no("the client has no GetItemInfo") end
-  local okI, _, link = pcall(fnAt(path), id)
-  if not okI then seen.info = "raised" return no(path .. " raised: " .. short(_)) end
-  if type(link) ~= "string" or not link:find("|Hitem:", 1, true) then
-    seen.info = "no link"
+  if not activeBox(box) then return no("no chat box open") end
+  local link, status, why = currentItemLink(id, variant)
+  seen.info = status
+  if why then return no(why) end
+  if not link then
     if fnAt("C_Item.RequestLoadItemDataByID") then call("C_Item.RequestLoadItemDataByID", id) end
     return no("the game has no link for the item yet (asked to load it: shift-click again)")
   end
-  seen.info = "link"
   local before = boxLetters(box)
   local ok, how = insertLink(link)
   seen.insert = how
@@ -1750,6 +2005,10 @@ local function currentEnv()
     spec = notKnown,   -- no specialization call is known
     isTrivial = isTrivial,
     trivial = unit.trivial,
+    effectiveLevel = unit.effectiveLevel,
+    questDifficulty = not unit.levelPending and questDifficulty or nil,
+    questLevel = not unit.levelPending and questLevel or nil,
+    levelDifficulty = not unit.levelPending and levelDifficulty or nil,
     mapInfo = mapInfo,
     soon = soon(),
     objectives = objectivesOf,   -- the game's objective lines of a quest (View.objectives)
@@ -1895,8 +2154,12 @@ end)
 onEvent("PLAYER_LOGOUT", function() Game.saveChar() end)
 onEvent("PLAYER_LEVEL_UP", function(_, level)
   if type(level) == "number" then levelSeen = level end
-  dirty.unit = true
+  dirty.unit, dirty.log = true, true
   Game.saveChar()
+  -- UnitLevel can still be the old one during the event. Refresh after the client has caught up.
+  if unit.levelPending and type(NS.after) == "function" then
+    NS.after(0, function() dirty.unit, dirty.log = true, true end)
+  end
 end)
 -- A repeatable quest (the data's flags, or the game's own C_QuestLog.IsRepeatableQuest) turned in this session is not
 -- made "done" here (review R2): it can be taken again. Whether the game's completed list ever holds a repeatable is
@@ -1914,9 +2177,11 @@ onEvent("QUEST_TURNED_IN", function(_, questID)
   if type(questID) == "number" then
     Game.forgetLog(questID)
     Game.forgetQuest(questID)
-    if not Game.isRepeatable(questID) then
+    if Game.isRepeatable(questID) then
+      -- The history may still be stale. Read now and on up to two follow-up log changes.
+      repeatChecks[questID] = 3
+    else
       pending[questID] = true
-      if doneSrc == "flag" then rawset(doneSet, questID, true) end
     end
   end
   dirty.done, dirty.log = true, true
@@ -1926,10 +2191,15 @@ onEvent("QUEST_ACCEPTED", function() dirty.log = true end)
 onEvent("ZONE_CHANGED_NEW_AREA", function() dirty.unit = true end)
 onEvent("ZONE_CHANGED", function() dirty.unit = true end)
 onEvent("QUEST_REMOVED", function(_, questID)
+  if repeatChecks[questID] then dirty.done = true end
   if type(questID) == "number" then Game.forgetLog(questID) Game.forgetQuest(questID) end
   dirty.log = true
 end)
-onEvent("QUEST_LOG_UPDATE", function() dirty.log, dirty.track = true, true end)
+onEvent("QUEST_LOG_UPDATE", function()
+  if next(repeatChecks) then dirty.done = true end
+  dirty.log, dirty.track = true, true
+  if unit.levelPending then dirty.unit = true end
+end)
 -- the game's tracked list changed (wiki names; neither seen on Forever)
 onEvent("QUEST_WATCH_LIST_CHANGED", function() dirty.track = true trackChanged("game") end)
 onEvent("QUEST_WATCH_UPDATE", function() dirty.track = true trackChanged("game") end)

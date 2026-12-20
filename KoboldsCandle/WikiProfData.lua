@@ -29,6 +29,10 @@
 --   WikiProfData.MARK = { [letter of a drop line] = mark }
 --   WikiProfData.nodePoints(prof, map) -> { { object, name, skill, skillMark, count, points = { { x, y } } } } | nil
 --                                       a gathering profession's nodes on one map (the map layer; M1-045 fix round)
+--   WikiProfData.recipeOf(spell) -> a recipe row | nil     by its spell, once D is ready (M1-189: an item's uses)
+--   WikiProfData.showing[who] = fn     -> true while a page of `who` that shows these facts is open
+--   WikiProfData.left(after, keep, now)   a page that showed them was left: let D go `keep` seconds later, unless
+--                                       one of them is open then or a later leave started the wait again
 --
 -- Rules the prototype's export used (prototype/sections/profs.js recOf, gathOf; tools/export_db.py): a recipe is left
 -- out when its spell, its product or any material is left out of the Compendium (KoboldDB.hidden), and when it is
@@ -79,15 +83,29 @@ local function head(s, n)
 end
 
 -- The prototype's professions (profs.js: core.skills, primary first, then by name); src: what a gathering one gathers
-PD.PROFS = {
-  { id = 171, kind = "primary" }, { id = 164, kind = "primary" }, { id = 333, kind = "primary" },
-  { id = 202, kind = "primary" }, { id = 182, kind = "primary", src = "node", node = "herb" },
-  { id = 165, kind = "primary" }, { id = 186, kind = "primary", src = "node", node = "ore" },
-  { id = 393, kind = "primary", src = "creature" }, { id = 197, kind = "primary" },
-  { id = 185, kind = "secondary" }, { id = 129, kind = "secondary" }, { id = 356, kind = "secondary", src = "water" },
-}
-local profBy = {}
-for _, p in ipairs(PD.PROFS) do profBy[p.id] = p end
+local ref = KoboldDB and type(KoboldDB.reference) == "function" and KoboldDB.reference() or {}
+PD.PROFS = ref.professions or {}
+local profBy, bySource = {}, {}
+for _, p in ipairs(PD.PROFS) do
+  profBy[p.id] = p
+  if p.src and not p.node then bySource[p.src] = p.id end
+end
+function PD.skillBounds(f, cap)
+  local function read(s)
+    s = tostring(s or ""):match("^%s*(.-)%s*$")
+    if s == "" then return nil end
+    if s:match("^%d+$") and tonumber(s) < math.huge then return tonumber(s) end
+    return false
+  end
+  local lo, hi = read(f.min), read(f.max)
+  if cap and (lo == false or hi == false or (lo and lo > cap) or (hi and hi > cap)) then
+    return nil, nil, "Enter whole skill numbers from 0 to " .. cap .. "."
+  end
+  if lo == false or hi == false then return nil, nil, "Enter whole skill numbers or leave a field blank." end
+  if lo and hi and lo > hi then return nil, nil, "Minimum skill cannot exceed maximum skill." end
+  return lo, hi
+end
+
 function PD.prof(id) return profBy[tonumber(id) or -1] end
 function PD.name(id)
   local k = KDB()
@@ -118,7 +136,8 @@ function PD.item(id)
   local s = t and t[id]
   if type(s) == "string" then
     local h = head(s, 12)
-    if type(h[1]) == "string" then v = { name = h[1], quality = tonumber(h[3]), sell = tonumber(h[12]) } end
+    if type(h[1]) == "string" then v = { name = h[1], quality = tonumber(h[3]), sell = tonumber(h[12]),
+        class = tonumber(h[4]), subclass = tonumber(h[5]), level = tonumber(h[8]) } end
   end
   if not v then
     -- an item the client has no record of, seen in WoW Forever in a profession window (the Compendium part's
@@ -181,7 +200,7 @@ function PD.npc(id)
     local C = part("Compendium")
     if C and isFn(C.creature) then
       local ok, r = pcall(C.creature, id)
-      if ok and isTable(r) and r.name then v = { name = r.name, maps = r.map and { r.map } or {}, nameMark = "F" } end
+      if ok and isTable(r) and r.name then v = { name = r.name, maps = r.map and { r.map } or {}, x = r.x, y = r.y, nameMark = "F" } end
     end
     -- a trainer the Quests part lacks: its level, side and title from the part's serviceInfo (fifth round; Polestar's
     -- npc records, mark "F"), through WikiData's one guarded path
@@ -284,6 +303,30 @@ function PD.data()
 end
 function PD.reset() D, npcKept, itemKept, itemN, zoneKept = nil, {}, {}, 0, {} end
 
+-- (M1-189) One rule for letting the facts go, for every kind of page that shows them (the professions' own pages, an
+-- item's page with its recipes). Each kind says when a page of its own is open (PD.showing[who]) and calls PD.left
+-- when the player leaves one. A leave starts one wait of `keep` seconds; a later leave starts it again and the
+-- earlier wait then does nothing; and nothing is let go while a page that shows the facts is open.
+-- after(seconds, fn): the caller's timer (nil, or now = true: decided at once). -> true when the facts were let go
+PD.showing = PD.showing or {}
+local leaves = 0
+function PD.left(after, keep, now)
+  leaves = leaves + 1
+  local mine = leaves
+  local function free()
+    if mine ~= leaves then return false end
+    for _, open in pairs(PD.showing) do
+      local ok, yes = pcall(open)
+      if ok and yes then return false end
+    end
+    PD.reset()
+    return true
+  end
+  if now or not isFn(after) then return free() end
+  after(keep, free)
+  return false
+end
+
 -- iterate a raw table a slice at a time: fn(key, value) for up to n entries; true when the table is done
 local function walk(d, t, n, fn)
   if not t then return true end
@@ -377,6 +420,8 @@ STEP.teach = function(d)
           if not t.maxSkill or skill > t.maxSkill then t.maxSkill = skill end
           if not r.tSkill or skill < r.tSkill then r.tSkill = skill end
         end
+        r.teachers = r.teachers or {}
+        r.teachers[#r.teachers + 1] = t
         r.trainers = r.trainers + 1
       end
     end
@@ -446,10 +491,12 @@ STEP.skin = function(d)
   if d.missing.compendium then return true end
   local by = rawOf("compendium", "dropsBy")
   local t = by and by.s
-  local of = d.of[393]
+  local of = d.of[bySource.creature]
+  if not of then return true end
   return walk(d, t, PD.SLICE.source, function(npc, s)
     if hidden("creature", npc) then return end
     local items = dropItems(s)
+    if NS.WikiData and NS.WikiData.gatheredDrops then items = NS.WikiData.gatheredDrops(npc, "skin", items) end
     if #items == 0 then return end
     local c = PD.npc(npc)
     local zones = {}
@@ -458,23 +505,54 @@ STEP.skin = function(d)
       minLevel = c and c.minLevel, maxLevel = c and c.maxLevel }
   end)
 end
+-- A fishing area is not a UI map. Match its parent by exact zone name
+-- and world map, and leave ambiguous or unavailable matches unplaced.
+local function fishingZone(d, id)
+  local k, places = KDB(), NS.WikiPlaceData
+  if not (places and isFn(places.area) and k and isFn(k.zones) and isFn(k.mapLand)) then return end
+  local a = places.area(id)
+  if a and a.parent then a = places.area(a.parent) end
+  if not a or a.parent or not a.map then return end
+  if not d.fishingMaps then
+    local ok, keys = pcall(k.zones)
+    local maps = {}
+    for _, key in ipairs(ok and isTable(keys) and keys or {}) do
+      local read, z = pcall(k.zone, key)
+      if read and isTable(z) and z.kind == "zone" and z.name and z.map and PD.zoneName(z.map) then
+        local known, land = pcall(k.mapLand, z.map)
+        if known and land then
+          local names = maps[land] or {}
+          maps[land] = names
+          if names[z.name] == nil then names[z.name] = z.map
+          elseif names[z.name] ~= z.map then names[z.name] = false end
+        end
+      end
+    end
+    d.fishingMaps = maps
+  end
+  local maps = d.fishingMaps[a.map]
+  return maps and maps[a.name]
+end
+
 -- what fishing gives: the part's dropsBy.f (a map or area id -> its fishing lines)
 STEP.fish = function(d)
   if d.missing.compendium then return true end
   local by = rawOf("compendium", "dropsBy")
   local t = by and by.f
-  local of = d.of[356]
+  local of = d.of[bySource.water]
+  if not of then return true end
   return walk(d, t, PD.SLICE.source, function(map, s)
     local items = dropItems(s)
-    if #items == 0 or hidden("place", "m" .. tostring(map)) then return end
+    if #items == 0 then return end
     -- the key is a map id on EG Link's lines and an AREA id on CMaNGOS' (300 Misty Reed Strand, not map 300 Razorfen
-    -- Downs; review 2026-12-13): a water known from the original game's lines only is not named as a map. No part
-    -- ships the area names, so it shows "area <id>".
+    -- Downs; review 2026-12-13): a water known from the original game's lines only uses the area record.
     local areaOnly = true
     for _, it in ipairs(items) do if it.mark ~= "~" then areaOnly = false break end end
+    if not areaOnly and hidden("place", "m" .. map) then return end
     local zn = (not areaOnly) and PD.zoneName(map) or nil
+    local zone = zn and map or areaOnly and fishingZone(d, map)
     of.sources[#of.sources + 1] = { src = map, kind = "water", name = zn, items = items,
-      zones = zn and { { map = map } } or {} }
+      zones = zone and { { map = zone } } or {} }
   end)
 end
 local function byName(a, b)
@@ -550,6 +628,22 @@ local function pointsOn(s, map)
 end
 PD.pointsOn = pointsOn
 
+-- Read only the selected zone. A water or a creature with zone evidence
+-- alone deliberately supplies no point.
+function PD.sourcePoints(source, map)
+  local id, record = source.src
+  if source.kind == "node" then
+    record = (rawOf("quests", "objects") or {})[id]
+  elseif source.kind == "creature" then
+    record = (rawOf("quests", "npcs") or {})[id] or (rawOf("quests", "npcsH") or {})[id]
+    if not record then
+      local c = PD.npc(id)
+      if c and c.maps[1] == map and c.x and c.y then return { { c.x, c.y } } end
+    end
+  end
+  return type(record) == "string" and pointsOn(record, map) or {}
+end
+
 -- a gathering profession's nodes on a map: the Compendium part's nodesIn(map) (its count), the node's kind, its lock
 -- (the skill, "~"), its points from the Quests part's object record for that map. Hidden objects and a map the
 -- Compendium leaves out give none. -> { { object, name, skill, skillMark, count, points = { { x, y } } } } | nil (no
@@ -579,6 +673,24 @@ function PD.nodePoints(profId, map)
     end
   end
   return out
+end
+
+-- (M1-189) One recipe's row by its spell, for a page that is not a profession's (an item's direct uses). Only once D
+-- is ready (nil before: the caller waits on PD.step as the profession pages do). The index is made the first time one
+-- is asked for, in one pass over the rows D already holds (2,270 on the data of 2026-12-16: 0.1 ms), and is kept on D,
+-- so it goes when D goes.
+function PD.recipeOf(spell)
+  local d = PD.data()
+  if not d.ready then return nil end
+  local ix = d.spellIndex
+  if not ix then
+    ix = {}
+    for _, p in ipairs(PD.PROFS) do
+      for _, r in ipairs(d.of[p.id].recipes) do ix[r.spell] = r end
+    end
+    d.spellIndex = ix
+  end
+  return ix[tonumber(spell) or -1]
 end
 
 -- finish at once (tests, off-game tools)

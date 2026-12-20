@@ -130,6 +130,9 @@ local function hereStep(st) return { step = function() PD().hereStep(st) end, do
 
 -- the hub's goods need every battleground's factions: the faction set once all are gathered
 local function goodsState(L, sts)
+  -- Without the battleground faction index, quest gains could point us
+  -- at unrelated factions. Do not advertise those as PvP unlocks.
+  if not L.withPart then return { ready = true, missing = true, rows = {} } end
   local facs = {}
   for _, b in ipairs(L) do
     local st = sts[b.id]
@@ -166,7 +169,7 @@ local function hubBuild(variant, ctx)
   -- a card's head names the continent: asked of the game where the data has no entrance (Darkspear Islands)
   local conts = {}
   for _, b in ipairs(L) do if not b.continent then conts[b.id] = WPV.continentOf(b.map) end end
-  local m = P.hub(L, { me = me, sts = sts, bm = bm, goods = goods, picks = isTable(ctx) and ctx.picks or nil,
+  local m = P.hub(L, { me = me, sts = sts, bm = bm, goods = goods, tab = tab, picks = isTable(ctx) and ctx.picks or nil,
     continents = conts })
   if variant == "rewards" then m.tab = "rewards" end
   return m
@@ -196,17 +199,16 @@ local function bgBuild(id, variant, ctx)
   if hst and not hst.ready then steps[#steps + 1] = hereStep(hst) end
   if not bm.ready then steps[#steps + 1] = bmStep(bm) end
   -- the picked seller's goods: WikiData's creature facts (its sells, with standing and price)
+  local selection = P.selection(st, hst, me, picks)
   local sells, f
-  if st.ready and (hst == nil or hst.ready) then
-    local vend = P.vendors(st, me.side, hst)
-    local ven
-    for _, v in ipairs(vend) do if tostring(v.npc) == tostring(picks.seller) then ven = v end end
-    ven = ven or vend[1]
+  if selection.ready then
+    local ven = selection.seller
     local WD = WDx()
     if ven and WD and isFn(WD.creature) then
-      f = WD.creature(ven.npc, { side = me.side or "A" })
+      f = WD.creature(ven.npc, { side = selection.side ~= "all" and selection.side or me.side or "A" })
       if isTable(f) then
-        sells = { rows = P.sellRows(f) or {}, loading = not f.ready, done = f.ready == true }
+        sells = { rows = P.sellRows(f) or {}, loading = not f.ready, done = f.ready == true,
+          missing = isTable(f.why) and f.why.sells ~= nil }
         if not f.ready then
           steps[#steps + 1] = { step = function() WD.step() end,
             done = function() return f.ready or f.cancelled or f.dropped or not (isFn(WD.busy) and WD.busy()) end }
@@ -220,7 +222,8 @@ local function bgBuild(id, variant, ctx)
   end
   -- the gathering itself is never thrown away when a page is left: the next visit goes on from where it stopped
   if #steps > 0 then Wk.wait(workOf(steps, cancel)) end
-  return P.page(b, { me = me, st = st, here = hst, bm = bm, sells = sells, picks = picks,
+  return P.page(b, { me = me, st = st, selection = selection, bm = bm, sells = sells, picks = picks,
+    tab = isTable(ctx) and ctx.tab or nil,
     continent = (not b.continent) and WPV.continentOf(b.map) or nil })
 end
 

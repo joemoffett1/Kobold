@@ -1,7 +1,11 @@
 # Kobold's Shiny
 
 An addon for WoW Forever: leveling routes and crafting profit from live auction house prices, inside the
-game. It reads and plans; it never crafts, buys, posts, cancels or learns anything, and it needs no other addon.
+game. It reads and plans; it never crafts, buys, posts, cancels or learns anything.
+
+It needs **Kobold DB**, the data addon the Kobold addons share: Shiny takes its recipes and items from three of its
+folders, `KoboldDB`, `KoboldDB_Items` and `KoboldDB_Crafts`. Without them, or with copies older than it needs, Shiny
+pauses: it says why in chat once you log in, does nothing else, and keeps your saved plans and prices.
 
 It has five parts:
 
@@ -21,18 +25,26 @@ Nothing has a price until it was scanned: open the auction house and run a scan 
 
 ## Install
 
-1. On <https://github.com/joemoffett1/Kobold> click the green **Code** button, then **Download ZIP**, and
-   unzip it.
-2. Copy the `KoboldsShiny` folder from inside it into `World of Warcraft\_forever_\Interface\AddOns\`, so that
-   `...\AddOns\KoboldsShiny\KoboldsShiny.toc` exists.
-3. Restart the game. After copying a newer version over an old one, restart the game too.
+1. On <https://github.com/joemoffett1/Kobold/releases/latest> download `Kobold-Shiny.zip` (or
+   `Kobold-Everything.zip`, which also holds Kobold's Candle).
+2. Quit the game and unzip it into `World of Warcraft\_forever_\Interface\AddOns\`, so that
+   `...\AddOns\KoboldsShiny\KoboldsShiny.toc` and `...\AddOns\KoboldDB_Crafts\KoboldDB_Crafts.toc` exist. The
+   `KoboldDB` folders in the download are the data Shiny reads: leave them where they land.
+3. Start the game, and check on the character screen under **AddOns** that every `Kobold` line is ticked. To
+   update, quit the game, delete every folder in `AddOns` whose name starts with `Kobold`, and unzip the new
+   download there: your prices and settings are kept somewhere else and stay.
 4. Open the auction house, click the **Kobold** button under it and run **Quick scan**. Then type `/kobold`.
+
+If chat says "Kobold's Shiny is paused", the rest of that line says which Kobold DB folder is missing or too old
+(this version needs data version 2026121505 or newer for `KoboldDB` and `KoboldDB_Crafts`, 2026121503 for
+`KoboldDB_Items`). Another Kobold addon can put its older copy of Kobold DB over a newer one: copy the folders from
+the newest download again, then restart the game.
 
 What to expect on your own character:
 
 - Everything it knows about you it reads itself, while you play: open each of your profession windows once (your
   known recipes and skill), visit the vendors and trainers you use, and scan at the auction house. Until then it
-  plans from the data it shipped with.
+  plans from Kobold DB's recipe and item data.
 - Prices are kept per realm and faction, because Horde and Alliance each have their own auction house: a character
   of the other faction scans for itself. Vendor prices are only used when a character of your own faction read them.
   Prices saved by an older version did not say which faction scanned them: the addon gives them to one faction and
@@ -41,8 +53,8 @@ What to expect on your own character:
 - The game does not need to be in English: your professions, your Legacy talents and the map pins are found by
   the game's own numbers, not by names. What the addon itself writes (zone, trainer and recipe names included)
   is in English. If Settings says a rank was "not read from the game", type your rank there.
-- Much of the shipped data (who sells or teaches what, and where) is the original game's and can be wrong for
-  Forever; what the addon reads in game replaces it.
+- Who sells or teaches what, and where, comes from the shared Kobold DB and can be wrong; what the addon reads in
+  game replaces it.
 
 ## Coming from Kebold's Shiny
 
@@ -75,7 +87,7 @@ as their `/kobold...` names (as `/ledger...` still does), and a key bound to ope
 | **Level** | A route from one skill to another for any of the nine professions, yours or not. **Start this plan** freezes it: after that nothing changes it (not prices, scans or skill-ups) until you press Plan again; your skill only marks progress. **Route settings** sets what your time is worth, the most to pay for one skill point and whether to buy for bad luck. The selected step lists other recipes for its range with **Use instead**, and for a craft that does not always give a point, the count that covers bad luck 9 times in 10. A strip of six figures (points covered, crafts, casting, materials, to learn, after sales), the steps as a table, and beside it the selected step: what to learn first and where, what to buy and what to pay up to, its choices. "Whole route" shows everything the route buys, the parts (buy or make), where each product sells, and the recipes to learn. The window's footer on this page says what is wrong with the plan (prices missing, a skill range with no usable recipe and why) beside the scans. |
 | **Craft** | Every recipe of the profession: learn level, source, chance of a point, cost, what it sells for, profit, profit per hour, how many are worth making and the total. A click opens the recipe's details: materials, the three ways of getting its parts, the price steps, a buy list for any number of crafts, and "Add to list". |
 | **Disenchant** | Every piece of gear the nine professions make that can be disenchanted: what it disenchants into, what that is worth, the craft's materials, profit and profit per hour, against what a vendor and the auction house pay. A click shows every outcome with its chance. The outcome table is the original game's (marked `~`, not confirmed for Forever) until 20 of your own disenchants of a band are logged. Kobold never disenchants anything itself. |
-| **Merchant's Favor** | Two tabs. **Crates**: Waylaid Crates: for each of the 30, the Merchant's Favor it gives, the silver it pays back, the cheapest thing to fill it with and what that costs, the crate's own auction price, what one point of Favor costs, and the total with and without buying the crate. A click shows every option (bought or made), the reward and where to hand it in. The crates' figures are from guide sites of the beta; only the Artisan reward (20 / 40 Favor, 10s / 20s) was seen in game, and Expert Favor is an estimate (`~`). Kobold never fills or hands in a crate. **Writs**: the 150 Craftsman's Writs: the item each wants, its rank and reputation (75 / 125 / 200), what the item costs bought or made, the writ's own auction price and what one point of reputation costs, with the Forged Delivery Receipt in the same list. A line above the list says how far the next standing is and what the cheapest way there costs. Reputation figures are from guide sites, not seen in game; the Coin Pouch's silver is not known and counts as nothing. |
+| **Merchant's Favor** | Two tabs. **Crates**: Waylaid Crates: for each of the 30, the Merchant's Favor it gives, the silver it pays back, the cheapest thing to fill it with and what that costs, the crate's own auction price, what one point of Favor costs, and the total with and without buying the crate. A click shows every option (bought or made), the reward and where to hand it in. A reward that is not known shows `?` and gets no per point figure. Kobold never fills or hands in a crate. **Writs**: the 150 Craftsman's Writs: the item each wants, its rank and reputation (175 / 225 / 300), what the item costs bought or made, the writ's own auction price and what one point of reputation costs, with the Forged Delivery Receipt in the same list. A line above the list says how far the next standing is and what the cheapest way there costs. The Coin Pouch's silver is not known and counts as nothing. |
 | **Shopping** | One list of what to buy for the things you added (a route step, a whole route, crafts of a recipe, your favourites, plain items): your bags are taken off, every line says what price to pay up to, parts you make are opened into their materials, and lines can be ticked off. Parts made ahead for later steps are counted once. |
 | **Prices** | The scans (this plan, this route, whole profession, materials and parts, everything, disenchant materials, crate materials, favourites, shopping list), what the last scan found, how complete each profession's prices are, and vendor values the game reports differently from the shipped data. |
 | **My sales** | Your own auctions: posted, sold, expired and cancelled per item, recent events, and the price history of the scans. |
@@ -160,9 +172,9 @@ Always on and read-only, saved under `KoboldsShinyDB.collect`:
 
 - **Open a profession window**: every recipe of it, learned or not, with its materials, the item made, how many,
   the skill colour and where it goes grey. Kobold takes your known recipes from this.
-- **Talk to a trainer**: what is taught, the skill needed and the fee. A trainer read in game replaces the shipped
-  guess about what he teaches (unless the trainer window's filters could not be read, when the list may be
-  incomplete and is only kept).
+- **Talk to a trainer**: what is taught, the skill needed and the fee. A trainer read in game replaces what the
+  shared data says he teaches (unless the trainer window's filters could not be read, when the list may be
+  incomplete and only adds to it).
 - **Open a vendor**: every item with its price (your discounts included) and stock. Only prices read by a
   character of the faction being planned for are used.
 - **Vendor values**: read for every item a scan or the collector touches; one that differs from the shipped data

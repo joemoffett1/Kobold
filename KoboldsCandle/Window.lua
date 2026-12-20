@@ -72,7 +72,7 @@
 -- every key but that one Escape passed on: Win.takeKeys, Win.onKey; Win.TAKE_KEYS switches it off). Closing tidies
 -- every hub part (Win.hideSlots, the top bar's search box, the wiki page's tooltip). Win.hubLines() is what /candle
 -- view adds while the hub is on.
--- The icon sheet, the commands, the minimap button and the key binding are in WindowEntry.lua.
+-- The commands and the key binding are in WindowEntry.lua.
 
 KoboldsCandleNS = KoboldsCandleNS or {}
 local NS = KoboldsCandleNS
@@ -96,15 +96,17 @@ Win.MARK_WORD = NS.QuestSheet.MARK_WORD
 Win.KEY_WORD = { take = "take", turnin = "turn in", progress = "in progress", lock = "not yet" }
 Win.KEY_COLOUR = { take = "yellow", turnin = "yellow", progress = "grey", lock = "red" }   -- progress: always grey (Skin)
 Win.KEY_BADGE = { 0.78, 0.70, 0.55 }   -- the key's badges: one quiet colour (the map's are the quests' colours)
-Win.RESIZE_EVERY = 0.05      -- at most 20 paints a second while the corner is dragged (review R7)
+Win.RESIZE_EVERY = 0.05      -- at most 20 paints a second during layout size changes (review R7)
+Win.MIN_SCALE, Win.MAX_SCALE = 0.85, 2   -- relative to the player's UI scale
 Win.LATER = 0.3              -- events are painted together, this long after the first
 -- MAPWIN (2026-11-20, notes/window.md 0 and 14): zoom, full screen, coordinates, layers. None of it seen in game.
 Win.ZOOM_QUIET = 0.2         -- the marks are merged again for a new zoom once it has been still this long
 Win.FULL_MARGIN = 16         -- full screen: the screen less this on each side
 Win.MAP_UI_LEVEL = 300       -- the chips over the map (zoom, floor): above every mark and the character (+250)
 -- THE ONE WINDOW'S SEAMS (slice S01a, 2026-12-13; notes/hub-seams.md, the build plan's 3.3.7). NOT SEEN IN GAME.
--- With the hub off (NS.Hub.on() false, the default) nothing of it changes what the window does: the old values below
--- are today's. With it on (/candle hub on, at run time) its body is laid out by NS.Hub.rects in five holders, and the
+-- With the hub off (NS.Hub.on() false: /candle hub off; the default until M1-081) nothing of it changes what the
+-- window does: the old values below are the old layout's. With it on (the default since M1-081, or /candle hub on,
+-- at run time) its body is laid out by NS.Hub.rects in five holders, and the
 -- window keeps the OLD strata (below the game's "are you sure" boxes, review S01a MF2) EXCEPT while the game's own map
 -- window is shown: then it rises one strata so it draws above the game's map (M1-069-D1), its popups and their
 -- catcher with it (risk R1). Win.restrata decides; it runs when the window opens, when the game's map shows or hides
@@ -112,6 +114,7 @@ Win.MAP_UI_LEVEL = 300       -- the chips over the map (zoom, floor): above ever
 Win.STRATA, Win.POPUP_STRATA = "DIALOG", "FULLSCREEN"          -- the hub on, the game's map shown
 Win.OLD_STRATA, Win.OLD_POPUP_STRATA = "HIGH", "DIALOG"        -- the hub off, or on with the game's map closed
 Win.GRIP_OVER = 50           -- the hub on: the resize corner this far above the holders' base (review S01a MF1)
+Win.GRIP_TAB = 18            -- (M1-241) the corner's own tab on the map's corner with both parts away: this square
 Win.HUB_KEEP = 8000          -- a saved width or height up to this is kept, whichever layout reads it (one saved size)
 Win.HUB_LEVEL = 340          -- the hub's holders over the map's box: above the map's chips (MAP_UI_LEVEL) and marks
 Win.HUB_LABEL = {            -- what an empty holder says until its slice registers the slot (the picture hub-seams)
@@ -119,11 +122,13 @@ Win.HUB_LABEL = {            -- what an empty holder says until its slice regist
   shelf = "Shelf: eight tabs and one list under the map (slot \"shelf\")",
   side = "Your quests: the cards (slot \"side\")",
   sidePage = "A monster at the side (slot \"sidePage\")",
-  mapTools = "Marks, Zoom, legend (slot \"mapTools\")",
+  -- (M1-238) the map's tools are on the top bar; this slot's holder is one unit at the bar's foot and draws nothing.
+  -- It has no words: a label centred on one unit would lie over the bar and the map if the slot were not registered.
+  mapTools = "",
 }
 -- which of State's scopes repaint which slot (the plan's 3.3.2); the hub's own news reach them through host.dirty
 Win.SLOT_SCOPES = { bar = { "chrome", "view", "find", "map" }, shelf = { "map", "list", "box" },
-  side = { "list", "box" }, sidePage = { "list", "box" }, mapTools = { "chrome", "marks" } }
+  side = { "list", "box" }, sidePage = { "list", "box" }, mapTools = { "chrome", "marks", "list", "box" } }
 
 local w            -- the built window (frames and pools), nil until first opened
 local panel        -- its panel (Panel.lua)
@@ -152,6 +157,17 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 local function S() return Skin().settings() end
+
+function Win.mapSounds() return S().mapSounds ~= false end
+function Win.setMapSounds(on) S().mapSounds = on == true end
+
+-- Blizzard's WorldMapMixin uses the quest log pair. A client without those sounds stays quiet.
+local function mapSound(key)
+  local play, kit = rawget(_G, "PlaySound"), rawget(_G, "SOUNDKIT")
+  if not (isFn(play) and isTable(kit) and Win.mapSounds()) then return end
+  local sound = kit[key]
+  if type(sound) == "number" then pcall(play, sound) end
+end
 
 -- The size the layout shown allows (S01a): the hub off, today's (default 1100 x 660, at most 1900 x 1300); the hub on,
 -- no cap but the screen's own size (the owner's screen is very wide), and when nothing is saved NS.Hub.defaultSize:
@@ -198,10 +214,11 @@ local function winSettings()
     if v > hi then return hubApplied and hi or d end
     return v
   end
-  return t, size("w", dw, lw, hw), size("h", dh, lh, hh), num("x", nil, -4000, 8000), num("y", nil, -4000, 8000)
+  return t, size("w", dw, lw, hw), size("h", dh, lh, hh), num("x", nil, -4000, 8000), num("y", nil, -4000, 8000),
+    num("scale", 1, Win.MIN_SCALE, Win.MAX_SCALE)
 end
 
--- Full screen (MAPWIN): candleWin.full, through the typed reader; w / h / x / y stay the size and place to go back to
+-- Full screen (MAPWIN): candleWin.full. The logical size, scale and position are kept for Restore.
 function Win.isFull()
   local t = winSettings()
   if isFn(NS.rdBool) then return NS.rdBool(t, "full", false) == true end
@@ -284,6 +301,7 @@ local noteAsk                -- what a command asked for while the window is clo
 local st = NS.State.new({
   asked = function(kind, a, b) if noteAsk then noteAsk(kind, a, b) end end,
   save = function(key) S().candleZone = key end,
+  beforeZone = function() if hubApplied and NS.Hub.beforeZone then NS.Hub.beforeZone() end end,
   zoneOk = function(key) return zoneRec(key, Win.env()) ~= nil end,
   more = function() return Win.more() end,
   setMore = function(v) Win.setMore(v) end,
@@ -299,13 +317,18 @@ local function shown() return w ~= nil and w.frame:IsShown() == true end
 -- What a closed window opens on (review S1 to S3, 2026-11-21; the ONE place is Win.openOn below). A command given
 -- to the state while the window is closed is an "ask" (State's opts.asked): a view chosen (state:setView, also the
 -- same view as before), a quest opened, a zone picked, a mark's filter, a search text. Win.toggle(true [, keep])
--- opens on what was asked since the window closed; Win.toggle() (the /candle word, the minimap button, the key
+-- opens on what was asked since the window closed; Win.toggle() (the /candle word, the key
 -- binding) and Win.openHere (the map and quest log keys) open fresh and forget it. A search text counts only with a
 -- view asked for it (SEARCH's /candle find: setFind, then setView("search")): the panel's search box committing late
 -- (its 0.15 s timer) is not an ask. The asks are forgotten at every open and every close.
 local asked, applying = {}, false
 Win.askLog = { asks = 0, dropped = 0, last = "none yet" }
 function noteAsk(kind, a, b)
+  if kind == "zone" and hubApplied and shown() and a == st.zone then
+    -- The state listener only sees changes of zone. A pick from a saved
+    -- battleground parent can change the map while keeping that same zone.
+    NS.Hub.zoneStep(a, st.zone)
+  end
   if applying or shown() then return end
   Win.askLog.asks = Win.askLog.asks + 1
   Win.askLog.last = tostring(kind) .. " " .. tostring(a)
@@ -323,13 +346,26 @@ local openSeen = false       -- the quest open at the last news
 local zoneSeen = nil         -- the zone at the last news (a key, or not yet known)
 local holdPaint = false      -- Win.slotDirty only marks while this listener runs
 st:listen(function(scopes)
+  if scopes.hover and w then w.hoverMarker = nil end   -- a card can take over before the last badge gets OnLeave
   mark(scopes)
+  local shelf = NS.HubShelf
+  if scopes.list and w and (hubApplied or w.giverFilter) and w.giverFilter ~= st.filter
+      and shelf and shelf.followGiver then
+    w.giverFilter = st.filter
+    local rec = w.hub and w.hub.slots.shelf
+    holdPaint = true
+    local ok, err = pcall(shelf.followGiver, rec and rec.frame, st, Win.env(), scopes.giverBack)
+    holdPaint = false
+    if not ok and isFn(NS.caught) then NS.caught("the giver’s quests", err) end
+    dirty.chrome = true
+  end
   local open = st.open == true and st.sel ~= false and st.sel or false
   local zoneNow = st.zone
   -- a change from one KNOWN zone to another (review S25 MF2): the state's zone starts false and may be set with no
   -- news (a saved zone, the first follow), so the first news only records it: no clear, no step
   local moved = type(zoneSeen) == "string" and type(zoneNow) == "string" and zoneNow ~= zoneSeen
-  if hubApplied and ((open and open ~= openSeen) or moved) then
+  -- A giver return already restored its pick and consumed its map step.
+  if hubApplied and not scopes.resumeMap and not scopes.giverBack and ((open and open ~= openSeen) or moved) then
     local H = NS.Hub
     holdPaint = true
     if isTable(H) and isFn(H.selected) and isFn(H.select) and H.selected() ~= nil then pcall(H.select, nil) end
@@ -452,23 +488,117 @@ end
 local function tip(owner, lines) pcall(Skin().tipShow, owner, lines) end
 local function untip() pcall(Skin().tipHide) end
 
+-- the frame's size as it is. (M1-241) A window cut for a part put away is narrower or lower than the least size of a
+-- whole one: its own size is read then (a part away is the one way under the least).
 local function size()
   local _, sw, sh = winSettings()
   if w then
+    local cut = hubApplied and isTable(w.cutAway) and (w.cutAway.shelf or w.cutAway.column)
     local okW, fw = call(w.frame, "GetWidth")
     local okH, fh = call(w.frame, "GetHeight")
-    if okW and type(fw) == "number" and fw >= Win.SIZE.minW then sw = fw end
-    if okH and type(fh) == "number" and fh >= Win.SIZE.minH then sh = fh end
+    if okW and type(fw) == "number" and (fw >= Win.SIZE.minW or (cut and fw > 0)) then sw = fw end
+    if okH and type(fh) == "number" and (fh >= Win.SIZE.minH or (cut and fh > 0)) then sh = fh end
   end
   return floor(sw + 0.5), floor(sh + 0.5)
 end
+-- (M1-241) the WHOLE window's size: what the hub's layout is worked out for and what is saved (the frame is smaller
+-- while a part is put away). Before the first placing: the saved size.
+-- A frame sized by someone else since we last sized it (Win.sizeFrame keeps w.setW / w.setH) gives the whole window
+-- its new size in each way nothing is cut.
+local function fullSize()
+  if w and type(w.fullW) == "number" and type(w.fullH) == "number" then
+    local okW, fw = call(w.frame, "GetWidth")
+    local okH, fh = call(w.frame, "GetHeight")
+    local away = isTable(w.cutAway) and w.cutAway or {}
+    if okW and type(fw) == "number" and fw > 0 and type(w.setW) == "number" and math.abs(fw - w.setW) >= 0.5 and not away.column then
+      w.fullW, w.setW = fw, fw
+    end
+    if okH and type(fh) == "number" and fh > 0 and type(w.setH) == "number" and math.abs(fh - w.setH) >= 0.5 and not away.shelf then
+      w.fullH, w.setH = fh, fh
+    end
+    return floor(w.fullW + 0.5), floor(w.fullH + 0.5)
+  end
+  return size()
+end
+
+-- GetLeft / GetTop and anchor offsets are in frame units. Store positions in UIParent units so the
+-- same top left can be restored at any scale, including when the player moves a scaled window.
+local function topLeft(f)
+  local _, left = call(f, "GetLeft")
+  local _, top = call(f, "GetTop")
+  if type(left) ~= "number" or type(top) ~= "number" then return end
+  local _, scale = call(f, "GetScale")
+  if type(scale) ~= "number" or scale <= 0 then scale = 1 end
+  return left * scale, top * scale, scale
+end
 
 local function savePlace()
-  if not w or Win.isFull() then return end     -- full screen keeps the place to go back to
-  local t = winSettings()
-  local okL, l = call(w.frame, "GetLeft")
-  local okT, tp = call(w.frame, "GetTop")
-  if okL and okT and type(l) == "number" and type(tp) == "number" then t.x, t.y = floor(l + 0.5), floor(tp + 0.5) end
+  if not w or Win.isFull() then return end
+  w.homeTL = nil                                  -- (M1-241) the player placed it: no move onto the screen to undo
+  local x, y = topLeft(w.frame)
+  if x then
+    local t = winSettings()
+    t.x, t.y = floor(x + 0.5), floor(y + 0.5)
+  end
+end
+
+local function cursor()
+  local fn = rawget(_G, "GetCursorPosition")
+  if not isFn(fn) then return end
+  local ok, x, y = pcall(fn)
+  local _, s = call(UIParent, "GetEffectiveScale")
+  if ok and type(x) == "number" and type(y) == "number" and type(s) == "number" and s > 0 then
+    return x / s, y / s
+  end
+end
+
+-- Keep the logical size, so neither the rows nor the map reflow while pulling the corner. Only the
+-- frame's scale changes. The client renders its own fonts and every child inherits the scale.
+local function wireCorner(o)
+  local f, grip = o.frame, o.grip
+  local drag
+  local function step()
+    local x, y = cursor()
+    if not (x and drag) then return end
+    local d = drag
+    -- Project movement onto the window diagonal. Either axis can pull, and a diagonal drag tracks the grip.
+    local delta = ((x - d.x) * d.w - (y - d.y) * d.h) / (d.w * d.w + d.h * d.h)
+    local scale = min(d.limit, max(Win.MIN_SCALE, floor((d.start + delta) * 100 + 0.5) / 100))
+    if scale == d.scale or not call(f, "SetScale", scale) then return end
+    d.scale = scale
+    call(f, "ClearAllPoints")
+    call(f, "SetPoint", "TOPLEFT", UIParent, "BOTTOMLEFT", d.left / scale, d.top / scale)
+  end
+  function o.stopScale()
+    if not drag then return end
+    call(grip, "SetScript", "OnUpdate", nil)
+    if drag.scale ~= drag.start then
+      local t = winSettings()
+      -- (M1-241) the WHOLE window's size is what is saved, also when a part is put away (the frame is then cut)
+      t.w, t.h, t.scale = drag.fullW, drag.fullH, drag.scale
+      savePlace()
+    end
+    drag, o.held = nil, false
+  end
+  call(grip, "SetScript", "OnMouseDown", function(_, button)
+    if button ~= "LeftButton" or Win.isFull() or drag then return end
+    local x, y = cursor()
+    local left, top, scale = topLeft(f)
+    if not (x and left and isFn(f.SetScale)) then return end
+    local width, height = size()               -- the frame as it is (cut when a part is away): the corner's diagonal
+    local fullW, fullH = o.fullW or width, o.fullH or height
+    local sw, sh = Win.screenSize()
+    local limit = sw and min(Win.MAX_SCALE, (sw - left) / width, top / height) or Win.MAX_SCALE
+    -- (M1-241) and never so large that the whole window (a part brought back) could not fit on the screen
+    if sw and sh then limit = min(limit, sw / fullW, sh / fullH) end
+    drag = { x = x, y = y, w = width, h = height, fullW = fullW, fullH = fullH, left = left, top = top, start = scale,
+      scale = scale, limit = max(Win.MIN_SCALE, limit) }
+    o.held = true
+    call(grip, "SetScript", "OnUpdate", step)
+  end)
+  call(grip, "SetScript", "OnMouseUp", function(_, button)
+    if button == "LeftButton" and drag then step(); o.stopScale() end
+  end)
 end
 
 local function clock()
@@ -546,8 +676,14 @@ local function build(o)
     pcall(o.close.HookScript, o.close, "OnEnter", function(me) tip(me, { { text = "Close" }, { text = "Escape closes it too.", colour = C.dim } }) end)
     pcall(o.close.HookScript, o.close, "OnLeave", function() untip() end)
   end
-  -- full screen and back (MAPWIN): the button reads what a click does
-  o.fullB = K.button(bar, "Full screen", function() Win.setFull() end)
+  -- The same compact full screen control as the hub strip.
+  o.fullB = K.fullButton(bar, function() Win.setFull() end)
+  if isFn(o.fullB.HookScript) then
+    pcall(o.fullB.HookScript, o.fullB, "OnEnter", function(me)
+      tip(me, { { text = Win.isFull() and "Restore window" or "Full screen" } })
+    end)
+    pcall(o.fullB.HookScript, o.fullB, "OnLeave", untip)
+  end
   K.place(o.fullB, "RIGHT", o.close, "LEFT", -8, 0)
   -- the settings (SETTINGS' NS.Settings.open): shown only while that function exists (paintBar)
   o.setB = K.button(bar, "Settings", function()
@@ -596,6 +732,18 @@ local function build(o)
   o.status = K.text(stl, "status", C.dim)
   call(o.status, "SetPoint", "LEFT", stl, "LEFT", 12, 0)
   call(o.status, "SetPoint", "RIGHT", o.coords, "LEFT", -16, 0)
+  -- While hovering a named place, use the status line's space without moving the coordinates.
+  o.place = K.text(stl, "status", C.gold)
+  call(o.place, "SetAllPoints", o.status)
+  call(o.place, "SetWordWrap", false)
+  call(o.place, "Hide")
+  o.bgLink, o.bgName = K.link(stl, "status", C.gold, function()
+    local bg = o.map and o.map.model and o.map.model.battleground
+    if bg then o.map:enterMap(bg.id) end
+  end)
+  call(o.bgName, "SetPoint", "LEFT", stl, "LEFT", 12, 0)
+  call(o.bgLink, "Hide")
+  call(o.bgName, "Hide")
 
   -- the body: the map on the left, the panel (the list or the quest box) on the right
   local body = CreateFrame("Frame", nil, f)
@@ -706,11 +854,28 @@ local function build(o)
   call(host, "SetPoint", "TOPLEFT", mapArea, "TOPLEFT", 0, -Z.crumb)
   if isTable(NS.Map) and isFn(NS.Map.create) then
     local okM, m = pcall(NS.Map.create, host, {
-      onZone = function(zoneKey)
-        if type(zoneKey) == "string" and zoneKey ~= st.zone and hasQuests(zoneKey, Win.env()) then
+      neighbourArt = true,
+      onLeaveZone = function(map)
+        -- Up can leave the zone list in place for many more map changes.
+        -- Keep this visit's last camera, including a deliberate reset to 1x.
+        if not hubApplied or map.zoneKey ~= st.zone then return end
+        local e = NS.Wiki.current()
+        if e and e.kind == NS.Hub.KIND and e.id == st.zone and not e.variant then
+          NS.Wiki.visit().listCamera = { map = map.mapID, zoom = map.zoom, cx = map.cx, cy = map.cy }
+        end
+      end,
+      onZone = function(zoneKey, bgParent)
+        if bgParent then
+          -- Darkspear can have an empty quest list. Keep the continent we came
+          -- from on the history even though it has no quest zone of its own.
+          if hubApplied then NS.Hub.zoneStep(zoneKey, st.zone, bgParent) end
+          w.mapZone = zoneKey
+          st:setZone(zoneKey, "map")
+        elseif type(zoneKey) == "string" and zoneKey ~= st.zone and hasQuests(zoneKey, Win.env()) then
           w.mapZone = zoneKey          -- the map already shows it
           st:setZone(zoneKey, "map")
         else
+          if hubApplied and zoneKey == st.zone then NS.Hub.zoneStep(zoneKey, st.zone) end
           -- a click on the map that is not on a giver: the list shows everything again (owner, 2026-11-19: "if you
           -- click off of the quest giver on the map it should auto click the show all")
           if st.filter ~= false then st:filterMarker(nil) return end
@@ -718,15 +883,26 @@ local function build(o)
           paint()
         end
       end,
+      onEntrance = function(map, fx, fy) return Win.openEntrance(map, fx, fy) end,
       onMiss = function() if st.filter ~= false then st:filterMarker(nil) end end,
       onView = function(how) Win.onView(how) end,
+      onPlace = function(name)
+        local tools = o.hub and o.hub.slots.mapTools
+        if tools and NS.HubMapTools and isFn(NS.HubMapTools.showPlace) then
+          NS.HubMapTools.showPlace(tools.frame, hubApplied and name or nil)
+        end
+        local old = not hubApplied and name
+        call(o.place, "SetText", old or "")
+        call(o.place, old and "Show" or "Hide")
+        call(o.status, old and "Hide" or "Show")
+      end,
       why = function(key) return Win.noMapWhy(key) end,   -- a new dungeon whose map cannot be drawn: why (P2-030)
       art = function(key) return Win.artFor(key) end,     -- a dungeon zone shown from the client's own tiles
       terrain = function() return Win.terrain() end })    -- the detailed map's switches (P2-031)
     if okM and isTable(m) and isTable(m.frame) then
       o.map = m
       pcall(m.SetMarkers, m, false)
-      if isTable(m.title) then call(m.title, "SetAlpha", 0) end
+      if isTable(m.title) then call(m.title, "Hide") end      -- the crumbs already name the map
       for _, k in ipairs({ "note", "empty", "legend" }) do if isTable(m[k]) then K.font(m[k], "small"); K.ink(m[k], C.dim) end end
       -- the widget's own Up and Clear pins buttons stay hidden: the breadcrumb goes up a map. They are Candle's own
       -- frames, so hooking their OnShow is allowed.
@@ -775,12 +951,7 @@ local function build(o)
         o.corpse = K.corpse(mk)
         local okB, lvB = call(mk, "GetFrameLevel")
         if okB and type(lvB) == "number" then call(o.corpse.frame, "SetFrameLevel", lvB + Win.CORPSE_LEVEL) end
-        o.corpseFs = K.text(o.corpse.frame, "small", C.ink, "OVERLAY")
-        call(o.corpseFs, "SetText", "Your body")
-        call(o.corpseFs, "SetPoint", "BOTTOM", o.corpse.frame, "TOP", 0, 2)
-        o.corpseBg = K.rect(o.corpse.frame, C.paper, "ARTWORK", 3)
-        call(o.corpseBg, "SetPoint", "TOPLEFT", o.corpseFs, "TOPLEFT", -3, 1)
-        call(o.corpseBg, "SetPoint", "BOTTOMRIGHT", o.corpseFs, "BOTTOMRIGHT", 3, -1)
+        call(o.corpse.frame, "SetScript", "OnHide", function() Win.corpseHover() end)
         call(o.corpse.frame, "Hide")
         -- the character's own marker, above the quest markers (their levels go up to +201) and the flames, no mouse
         o.you = K.player(mk)
@@ -804,7 +975,7 @@ local function build(o)
         end)
         pcall(o.zoomB.HookScript, o.zoomB, "OnLeave", function() untip() end)
       end
-      o.floorB = K.chip(ui, "Floor", function() st:setFloor() end)
+      o.floorB = K.chip(ui, "Floor", function() Win.nextFloor(st) end)
       K.place(o.floorB, "TOPLEFT", ui, "TOPLEFT", 8, -8)
       call(o.floorB, "Hide")
       if isFn(o.floorB.HookScript) then
@@ -888,7 +1059,7 @@ local function build(o)
     Win.marksMenu(false); st:closePicker()
   end) end
 
-  -- the corner that sizes the window
+  -- the corner that scales the window
   local grip = CreateFrame("Button", nil, f)
   o.grip = grip
   call(grip, "SetSize", 16, 16)
@@ -900,21 +1071,26 @@ local function build(o)
     call(t, "SetPoint", "BOTTOMRIGHT", grip, "BOTTOMRIGHT", -3 - i * 4, 3)
     call(t, "SetSize", 2, 2 + i * 4)
   end
-  if isFn(grip.SetScript) then
-    grip:SetScript("OnMouseDown", function() if not Win.isFull() then o.held = true; call(f, "StartSizing", "BOTTOMRIGHT") end end)
-    grip:SetScript("OnMouseUp", function()
-      o.held = false
-      call(f, "StopMovingOrSizing")
-      if Win.isFull() then return end        -- full screen: nothing to save
-      local t = winSettings()
-      local ww, hh = size()
-      t.w, t.h = ww, hh
-      savePlace()
-      markAll()                         -- one full paint at the end of a drag
-      paint()
-    end)
+  -- (M1-241 review) with both parts away the corner lies on the map's own bottom right corner: a tab of the window's
+  -- border behind it (the map's handles' look: the bar's fill, the window's edge on its top and left, the corner
+  -- between them cut by a pixel), flush with the map's corner, Win.GRIP_TAB square. Hidden otherwise (Win.placeGrip).
+  do
+    local T = Win.GRIP_TAB
+    local fill, edge = C.hubBar or C.bar, C.edge
+    local function piece(c, layer, x, y, pw, ph)            -- x, y from the tab's top left, y downward
+      local t = K.rect(grip, c, layer)
+      call(t, "SetSize", pw, ph)
+      call(t, "SetPoint", "TOPLEFT", grip, "BOTTOMRIGHT", 1 - T + x, T - 1 - y)
+      call(t, "Hide")
+      return t
+    end
+    o.gripTab = {
+      piece(fill, "BACKGROUND", 1, 2, T - 1, T - 2), piece(fill, "BACKGROUND", 2, 1, T - 2, 1),
+      piece(edge, "BORDER", 0, 2, 1, T - 2), piece(edge, "BORDER", 2, 0, T - 2, 1), piece(edge, "BORDER", 1, 1, 1, 1),
+    }
   end
-  -- while the corner is dragged: at most one paint every RESIZE_EVERY seconds, the last size painted after it
+  wireCorner(o)
+  -- Full screen, restore and layout changes still change the logical size.
   local lastSize, sizeWait = -1, false
   local function sizePaint()
     sizeWait = false
@@ -947,6 +1123,13 @@ local function build(o)
   if isFn(f.SetScript) then
     f:SetScript("OnSizeChanged", function()
       if w ~= o then return end
+      if o.ownSize then return end           -- (M1-241) the paint that cut the window has placed every part already
+      -- (M1-241) sized by someone else: the whole window takes the new size in each way nothing is cut
+      local okW, nw = call(f, "GetWidth")
+      local okH, nh = call(f, "GetHeight")
+      local away = isTable(o.cutAway) and o.cutAway or {}
+      if okW and type(nw) == "number" and nw > 0 and not away.column then o.fullW = nw end
+      if okH and type(nh) == "number" and nh > 0 and not away.shelf then o.fullH = nh end
       local now = clock()
       if not now or now - lastSize >= Win.RESIZE_EVERY then sizePaint()
       elseif not sizeWait then
@@ -972,6 +1155,9 @@ local function build(o)
     end)
     f:SetScript("OnHide", function()
       if w ~= o then return end
+      o.hoverMarker = nil
+      if st.hover then Win.hoverQuest(false) end
+      o.stopScale()
       o.held = false                         -- a drag cut short by the closing (its release may never come)
       pcall(Win.fadeTicking, false)          -- first: back to full whatever fails below; nothing ticks while hidden
       untip()
@@ -990,6 +1176,8 @@ local function build(o)
       call(pick, "Hide"); call(catcher, "Hide")
       if o.map then
         pcall(o.map.CancelPress, o.map, "window hidden")   -- its release will never come here (review W3)
+        if isFn(o.map.CancelZoom) then pcall(o.map.CancelZoom, o.map) end
+        if isFn(o.map.clearPlace) then o.map:clearPlace() end
         -- the detailed ground's pictures are put away and nothing is left waiting to be set (P2-031)
         if isFn(o.map.terrainOff) then pcall(o.map.terrainOff, o.map, "window hidden") end
         pcall(o.map.HoldWheel, o.map, false)               -- no popup open now (review W6)
@@ -998,6 +1186,7 @@ local function build(o)
       -- closed (not only hidden with the whole interface): Escape has nothing of ours to close
       local okS, still = call(f, "IsShown")
       if not (okS and still == true) then
+        mapSound("IG_QUEST_LOG_CLOSE")
         call(esc, "Hide")
         -- closed: what was asked before is forgotten, and a search still waiting in the box (its 0.15 s timer) is
         -- dropped, so nothing commits while the window is closed (review S3)
@@ -1123,16 +1312,56 @@ function Win.giverTip(mk)
   -- a mark across the border: the click opens its own zone first (Win.nearClick)
   local hint = Win.MARK_HINT
   if isTable(mk) and isTable(mk.near) then hint = string.format(Win.NEAR_HINT, tostring(mk.near.name)) end
-  return NS.Marks.ink(NS.Marks.giverTip(mk, Win.env(), hint), ink)
+  local D, env = NS.HubShelfData, Win.env()
+  if hubApplied and D and D.giverView and mk and #(mk.ids or {}) > 1 then
+    local ids = {}
+    for _, id in ipairs(mk.ids) do ids[id] = true end
+    local key = D.giverView(mk.near and mk.near.zone or st.zone, env, mk.mark, ids)
+    if key then
+      local label = D.STATUS_LABELS[key]
+      if key == "notyet" then label = label .. " and see why"
+      elseif key == "have" then label = label .. " in your log, ready quests first" end
+      hint = "Click to open " .. label .. (mk.near and (" in " .. tostring(mk.near.name)) or "") .. "."
+    end
+  end
+  return NS.Marks.ink(NS.Marks.giverTip(mk, env, hint), ink)
 end
 function Win.spotTip(p) return NS.Marks.ink(NS.Marks.spotTip(p, Win.env()), ink) end
 
--- a spot takes the hover, not the click (where the client lets a frame say so); without the call: no mouse at all
-local function frameMouse(b, clicks)
-  call(b, "EnableMouse", true)
-  local okC = isFn(b.SetMouseClickEnabled) and pcall(b.SetMouseClickEnabled, b, clicks)
-  if not okC and not clicks then call(b, "EnableMouse", false) end
-  if okC and isFn(b.SetMouseMotionEnabled) then pcall(b.SetMouseMotionEnabled, b, true) end
+-- A spawn can carry several objective badges exactly on top of one another. Read only the marks drawn here,
+-- never names or a fresh database query. A quest with no known objective still owns its badge (e.g. a door).
+-- -> { [quest id] = { [objective index] = true } }
+function Win.spotMatches(spot)
+  local matches = {}
+  local function add(s)
+    if type(s.quest) ~= "number" then return end
+    local lines = matches[s.quest] or {}
+    matches[s.quest] = lines
+    if type(s.objective) == "number" and s.objective > 0 then lines[s.objective] = true end
+  end
+  if not isTable(spot) then return matches end
+  add(spot)
+  if w and spot.x and spot.y then
+    for _, p in ipairs(w.markerPool) do
+      local s = p.spot
+      if p.placed and p.role == "spot" and s and s ~= spot and s.x == spot.x and s.y == spot.y then
+        local ok, shown = call(p.b, "IsShown")
+        if ok and shown then add(s) end
+      end
+    end
+  end
+  return matches
+end
+
+-- A modified click still belongs to the map (for example, a personal pin).
+local function modifiedClick()
+  local function held(probe)
+    if not isFn(probe) then return false end
+    local ok, down = pcall(probe)
+    return ok and (down == true or down == 1)
+  end
+  return held(rawget(_G, "IsModifierKeyDown")) or held(rawget(_G, "IsShiftKeyDown"))
+    or held(rawget(_G, "IsAltKeyDown")) or held(rawget(_G, "IsControlKeyDown"))
 end
 
 local function markerWidget(i)
@@ -1147,15 +1376,40 @@ local function markerWidget(i)
     return p.marker and Win.giverTip(p.marker) or nil
   end
   call(p.mark.frame, "SetPoint", "CENTER", b, "CENTER", 0, 0)
+  -- Both roles now take clicks and hover. EnableMouse alone suffices on clients without split controls.
   call(b, "EnableMouse", true)
-  -- Both buttons since S22 (2026-12-13): a mark that takes the mouse is taken to keep the right click from the map
-  -- under it (KNOWN from another addon's code for Forever, not seen by us), so the mark hands on what is not its
-  -- own: a right click (the map above), and any click on an objective badge should the client give it one.
+  call(b, "SetMouseClickEnabled", true)
+  call(b, "SetMouseMotionEnabled", true)
   if isFn(b.RegisterForClicks) then pcall(b.RegisterForClicks, b, "LeftButtonUp", "RightButtonUp") end
   if isFn(b.SetScript) then
-    b:SetScript("OnClick", function(_, button)
-      if p.role == "spot" then Win.passClick(button, "an objective badge") return end
-      if button == "RightButton" then Win.passClick(button, "a quest mark") return end
+    -- Let the canvas pan from a badge too. Finish once whether OnMouseUp or OnClick arrives first.
+    local function finishLeft()
+      if w.map.press then p.blockLeft = w.map:endPress("LeftButton", p.spot or p.marker) ~= "badge" end
+    end
+    call(b, "SetScript", "OnMouseDown", function(_, button)
+      if button ~= "LeftButton" then return end
+      p.down, p.blockLeft = p.spot or p.marker, false
+      if p.spot or (p.marker and w.map:pinClick(button)) then w.map:beginPress(button, p.down) end
+    end)
+    call(b, "SetScript", "OnMouseUp", function(_, button)
+      if button == "LeftButton" then finishLeft() end
+    end)
+    call(b, "SetScript", "OnClick", function(_, button)
+      if button == nil or button == "LeftButton" then
+        finishLeft()
+        local skip = p.blockLeft or (p.down and p.down ~= (p.spot or p.marker))
+        p.down, p.blockLeft = nil, false
+        if skip then return end
+      end
+      if p.role == "spot" then
+        if button == "RightButton" or modifiedClick() then
+          if not (w.map.press and w.map.press.moved) then Win.passClick(button, "an objective badge") end
+        elseif (not button or button == "LeftButton") and p.placed and p.spot then
+          Win.openObjective(p.spot)
+        end
+        return
+      end
+      if button == "RightButton" or w.map:pinClick(button) then Win.passClick(button, "a quest mark") return end
       if p.role == "giver" and p.near and p.marker then Win.nearClick(p.marker) return end
       if p.role == "giver" and p.index then Win.filterMarker(p.index) end
     end)
@@ -1163,16 +1417,23 @@ local function markerWidget(i)
       if p.role == "spot" then
         if p.spot then
           tip(me, Win.spotTip(p.spot))
-          Win.hoverQuest(p.spot.quest)            -- the list lights its row (the state's hover, LIST2's setHover)
+          Win.hoverQuest(p.spot.quest, p.spot)
+          w.hoverMarker = p
         end
         return
       end
+      if st.hoverMatches then Win.hoverQuest(false) end
+      w.hoverMarker = p
       if p.marker then tip(me, Win.giverTip(p.marker)) end
     end)
-    b:SetScript("OnLeave", function()
-      untip()
+    local function leave()
+      if w.hoverMarker ~= p then return end   -- an old badge may lose the mouse after the new one gained it
+      w.hoverMarker = nil
       if p.role == "spot" then Win.hoverQuest(false) end
-    end)
+      untip()
+    end
+    b:SetScript("OnLeave", leave)
+    b:SetScript("OnHide", leave)              -- also when culled by a pan or reused as another mark
   end
   w.markerPool[i] = p
   return p
@@ -1189,9 +1450,9 @@ end
 
 -- A badge entered or left: the state's hover (scope "hover"), when the state has the command (State.lua's setHover,
 -- another work item's); without it nothing happens.
-function Win.hoverQuest(id)
+function Win.hoverQuest(id, spot)
   if type(st.setHover) ~= "function" then return false end
-  local ok = pcall(st.setHover, st, id or false)
+  local ok = pcall(st.setHover, st, id or false, spot and Win.spotMatches(spot))
   return ok
 end
 
@@ -1211,7 +1472,6 @@ local function asGiver(p)
   p.role = "giver"
   if p.badge then p.badge:Ring(false); p.badge:Hide() end
   call(p.mark.frame, "Show")
-  frameMouse(p.b, true)
   return p
 end
 local function asSpot(p)
@@ -1221,7 +1481,6 @@ local function asSpot(p)
   if p.ring then call(p.ring, "Hide") end
   call(p.mark.frame, "Hide")
   p.badge:Show()
-  frameMouse(p.b, false)
   return p
 end
 
@@ -1282,7 +1541,9 @@ Win.forgetMarks = function() modelKeep.key, modelKeep.model = false, false; if w
 -- The look (owner 2026-12-14: "faint" did not read as "across the border"; both drawn, one kept by the pictures):
 -- "ring": the mark at Win.NEAR_RING_ALPHA inside a thin dark ring; "dim": the mark at Win.NEAR_DIM_ALPHA alone. The
 -- mark keeps its own colour (its quest's) either way.
-Win.NEAR_LOOK = "ring"
+-- (M1-229; the owner in game, 2026-12-15: "Id also like to remove the border around ones not in the zone. It adds a
+-- bit of clutter") the kept look is "dim": the mark alone, fainter than the zone's own; "ring" stays one word away.
+Win.NEAR_LOOK = "dim"
 Win.NEAR_RING_ALPHA = 0.7
 Win.NEAR_DIM_ALPHA = 0.55
 Win.NEAR_RING = { 0.08, 0.06, 0.04, 0.95 }   -- the ring's colour: near black, so it reads on any map art
@@ -1366,6 +1627,71 @@ local function paintRoutes(model, cw, ch)
   return used
 end
 
+function Win.syncCardMarks()
+  local r = w.hubMode and w.hub and w.hub.slots.side
+  local C = NS.HubCards
+  if r and r.shown and isTable(C) and isFn(C.syncMarks) then
+    local ok, err = pcall(C.syncMarks, r.frame, Win.view)
+    if not ok and isFn(NS.caught) then NS.caught("Your quests: map marks", err) end
+  end
+  -- (M1-234) the shelf's rows fill their track boxes from the same Win.view.cardColours; the shelf paints before the marks
+  local sh, HS = w.hubMode and w.hub and w.hub.slots.shelf, NS.HubShelf
+  if sh and sh.shown and isTable(HS) and isFn(HS.syncTrackBoxes) then
+    local ok, err = pcall(HS.syncTrackBoxes, sh.frame)        -- as the cards' call above: a fault never stops the marks pass
+    if not ok and isFn(NS.caught) then NS.caught("the shelf's track boxes: map marks", err) end
+  end
+end
+
+-- (M1-230, the owner's chosen picture: crowded-markers-c.png) The objective badges in view grouped: the nearby spots
+-- of ONE objective are one badge (the sign of what to do there and the quest's letters, in the quest's colour) and
+-- small plain dots, a dotted line from each dot to its badge (Marks.grouping, in screen units: a zoom changes the
+-- groups). Run by every placing and once when a drag or a glide is over (panMoved), never while the map moves: a
+-- line's beads are its dot's own textures and move with it. A badge told the same thing twice lays nothing out.
+-- A spot across the border (p.near, drawn faint) never shares a group with the zone's own: those group among
+-- themselves, so the zone's own spots never hang under a faint flag. The cost leans on the 25-spot caps
+-- (Marks.SPOTS, Pins.SPOTS): see Marks.groupSpots.
+local function groupSpots(v)
+  local Mk, K = NS.Marks, Skin()
+  if not (isTable(Mk) and isFn(Mk.grouping) and isFn(K.flagBox)) then return end
+  local points, at = {}, {}
+  for _, p in ipairs(w.markerPool or {}) do
+    if p.placed and p.role == "spot" and p.badge and p.spot and p.row then
+      if p.row.shown then
+        at[#at + 1] = p
+        local ini = p.row.initial
+        points[#points + 1] = { x = p.px, y = -p.py,
+          key = ini and ((p.near and "near:" or "") .. Mk.groupKey(p.spot.quest, p.spot.objective, p.spot.kind)) or nil,
+          halfW = ini and #ini > 1 and K.flagBox(Win.SPOT_PX, #ini) / 2 or nil }   -- two letters: a wider flag
+      else
+        p.badge:Group(p.row.initial, nil)            -- out of view: its whole badge when a move brings it back
+      end
+    end
+  end
+  local fw, fh = K.flagBox(Win.SPOT_PX)
+  local out = Mk.grouping(points, { radius = Mk.groupRadius(v and v.w), halfW = fw / 2, halfH = fh / 2 })
+  for i, p in ipairs(at) do
+    local way = out[i] or nil
+    p.badge:Group(p.row.initial, way)
+    -- a small dot of this zone goes one level under its badges (+2 under +3), so no dotted line crosses a badge's
+    -- face; still above the marks across the border, which share the lowest level (+1)
+    local lvl = p.baseLevel and (p.baseLevel - ((way and not p.near) and 1 or 0)) or nil
+    if lvl and p.groupLevel ~= lvl then
+      p.groupLevel = lvl
+      if not p.badge.ringOn then call(p.b, "SetFrameLevel", lvl) end
+    end
+  end
+  Win.view.grouped = { badges = 0, dots = 0, beads = 0 }
+  for i = 1, #at do
+    local way = out[i]
+    if way then
+      Win.view.grouped.dots = Win.view.grouped.dots + 1
+      Win.view.grouped.beads = Win.view.grouped.beads + #way.dots
+    else
+      Win.view.grouped.badges = Win.view.grouped.badges + 1
+    end
+  end
+end
+
 local function paintMarkers(env)
   counts.marks = counts.marks + 1
   local cw, ch = canvasSize()
@@ -1393,21 +1719,36 @@ local function paintMarkers(env)
   local z = zoneRec(st.zone, env)
   local open = (st.open and type(st.sel) == "number") and st.sel or nil
   local model = onMap and marksModel(env, d, z and z.map or nil, open, dg) or nil
+  -- (M1-231) What the cards' track boxes are filled from: the colours of the map AS SHOWN, false when it shows no
+  -- quest marks (the continent, a map that is not the zone's). Set on every pass, before the early return below, so
+  -- Win.syncCardMarks hands the column the truth also when the column comes back without a map paint.
+  Win.view.cardColours = model and model.colours or false
   -- the neighbouring zones' marks: not in a dungeon's map; drawn once the job is done, worked a step a frame till then
   local job = (onMap and model and not dg) and nearJobFor(env, d, z and z.map or nil, open, model) or nil
   if job and not job.done and isFn(Win.nearStart) then Win.nearStart() end
-  -- the same model on the same canvas with the same ring: the frames are where they are (no 300 frames re-placed)
+  -- A wider viewport can expose more marks on the same canvas, without changing the model or zoom.
   local fkey = isTable(st.filter) and st.filter.key or nil
   local placedKey = onMap and table.concat({ tostring(model), cw, ch, tostring(fkey), tostring(open), tostring(st.sel),
-    tostring(job), tostring(job and job.done) }, ";") or false
+    tostring(job), tostring(job and job.done), v and v.w or 0, v and v.h or 0 }, ";") or false
   if placedKey and w.placedKey == placedKey and Win.view.markers then return Win.view.markers end
   w.placedKey = placedKey
+  -- The menu can stay open across a level change or the last step of a neighbouring zone's work.
+  local hiddenLow = NS.Marks.lowCount(model, job)
+  if Win.view.hiddenLow ~= hiddenLow then
+    Win.view.hiddenLow = hiddenLow
+    if Win.marksMenuShown() then NS.WorldMap.paintMenuOf(w.marksMenu) end
+  end
+  -- M1-135: the log's current order, layer switches and extra places across a border can all change the palette.
+  local side = w.hub and w.hub.slots.side
+  if side and side.shown and isTable(NS.HubCards) and isFn(NS.HubCards.mapColours) then
+    NS.HubCards.mapColours(side.frame, model and model.colours)
+  end
   local drawn = {}
   Win.view.markers = drawn
   Win.view.places = {}
   Win.view.spots = nil
   Win.view.near = nil
-  for _, p in ipairs(w.markerPool) do call(p.b, "Hide"); p.placed = false end
+  for _, p in ipairs(w.markerPool) do call(p.b, "Hide"); p.placed, p.row = false, nil end
   -- a frame is shown only when its place is in the part of the map shown (MAPWIN: zoomed, the rest of the canvas is
   -- clipped, and a hidden frame takes no mouse there)
   local culled = 0
@@ -1425,13 +1766,16 @@ local function paintMarkers(env)
     return false
   end
   call(w.selRing, "Hide")
-  for _, sp in ipairs(w.spots or {}) do call(sp.pin, "Hide"); call(sp.fs, "Hide"); call(sp.bg, "Hide") end
+  w.ringMark = nil
+  for _, sp in ipairs(w.spots or {}) do
+    sp.at = nil
+    call(sp.pin, "Hide"); call(sp.fs, "Hide"); call(sp.bg, "Hide")
+  end
   if not onMap then paintRoutes(nil) return drawn end
   counts.placed = (counts.placed or 0) + 1
   Win.view.model = model
   local list = model.givers
   local toPixel = NS.Map.toPixel
-  local selKey
   local okL, lvl = call(w.marks, "GetFrameLevel")
   if not (okL and type(lvl) == "number") then lvl = nil end
   for i, mk in ipairs(list) do
@@ -1444,20 +1788,23 @@ local function paintMarkers(env)
     call(p.b, "ClearAllPoints")
     call(p.b, "SetSize", px + 4, px + 4)
     call(p.b, "SetPoint", "CENTER", w.marks, "TOPLEFT", x, -y)
-    if lvl then call(p.b, "SetFrameLevel", lvl + 2 + min(i, 200)) end   -- above the marks across the border (+1)
+    -- above the marks across the border (+1), the groups' small dots (+2) and their badges (+3); +202 at most, as before
+    if lvl then call(p.b, "SetFrameLevel", lvl + 3 + min(i, 199)) end
     local how = p.mark:Set(mk.mark, mk.colour, px)
     p.mark:SetCount(mk.count)
     local vis = showAt(p, x, y)
     local on = fkey ~= nil and fkey == mk.key
     if not on and st.open and st.sel then for _, id in ipairs(mk.ids or {}) do if id == st.sel then on = true end end end
-    if on then selKey = { x = x, y = y } end
     drawn[#drawn + 1] = { key = mk.key, keys = mk.keys, mark = mk.mark, colour = mk.colour, count = mk.count, how = how,
       x = mk.x, y = mk.y, ids = mk.ids, name = mk.name, givers = mk.givers, need = mk.need, idx = mk.idx,
       px = x, py = y, size = px, shown = vis, frame = p.b,
       dungeon = mk.dungeon, unseen = mk.unseen, floorUnsure = mk.floorUnsure, floors = mk.floors }
+    p.row = drawn[#drawn]
+    if on then w.ringMark = p.row end
   end
   -- where the held quests' objectives are (the model kept them to the tracked rule and the cap), under the givers
   local spotPx = Win.SPOT_PX
+  local initials = model.initials or {}
   for k, sp in ipairs(model.spots) do
     local p = asSpot(markerWidget(#list + k))
     p.marker, p.index, p.spot, p.near = nil, nil, sp, nil
@@ -1468,13 +1815,16 @@ local function paintMarkers(env)
     call(p.b, "ClearAllPoints")
     call(p.b, "SetSize", spotPx, spotPx)
     call(p.b, "SetPoint", "CENTER", w.marks, "TOPLEFT", x, -y)
-    if lvl then call(p.b, "SetFrameLevel", lvl + 2) end                  -- above the marks across the border (+1)
+    -- a badge at +3 and its group's small dots at +2 (groupSpots): both above the marks across the border (+1)
+    p.baseLevel, p.groupLevel = lvl and lvl + 3, lvl and lvl + 3
+    if lvl then call(p.b, "SetFrameLevel", lvl + 3) end
     local how = p.badge:Set(sp.kind, sp.colour, spotPx)
     local vis = showAt(p, x, y)
     Win.view.places[#Win.view.places + 1] = { x = sp.x, y = sp.y, px = x, py = y, size = spotPx, name = sp.name,
-      target = sp.target, quest = sp.quest, count = sp.count, colour = sp.colour, objective = sp.objective,
+      initial = initials[sp.quest], target = sp.target, quest = sp.quest, count = sp.count, colour = sp.colour, objective = sp.objective,
       kind = sp.kind, how = how, frame = p.b, badge = p.badge, shown = vis, route = sp.route, recorded = sp.recorded,
       dungeon = sp.dungeon, unseen = sp.unseen, floorUnsure = sp.floorUnsure, floors = sp.floors }
+    p.row = Win.view.places[#Win.view.places]
   end
   -- across the border (Marks.nearJob): the same glyphs, dimmed, under the zone's own marks (the lowest level)
   local near = { on = nearOn(), job = job ~= nil, done = job and job.done or false, drawn = 0, cut = job and job.cut or 0,
@@ -1509,12 +1859,14 @@ local function paintMarkers(env)
     for k, sp in ipairs(job.spots) do
       local p = asSpot(markerWidget(base + k))
       p.marker, p.index, p.spot, p.near = nil, nil, sp, sp.near
+      p.baseLevel, p.groupLevel = lvl and lvl + 1, lvl and lvl + 1
       local x, y = toPixel(sp.x, sp.y, cw, ch)
       local how = p.badge:Set(sp.kind, sp.colour, spotPx)
       local vis = nearAt(p, sp, x, y, spotPx)
       near.spots[#near.spots + 1] = { x = sp.x, y = sp.y, px = x, py = y, quest = sp.quest, name = sp.name, kind = sp.kind,
-        colour = sp.colour, zone = sp.near.zone, zoneName = sp.near.name, how = how, frame = p.b, shown = vis, spot = sp,
+        initial = initials[sp.quest], colour = sp.colour, zone = sp.near.zone, zoneName = sp.near.name, how = how, frame = p.b, shown = vis, spot = sp,
         ring = p.nearRing }
+      p.row = near.spots[#near.spots]
     end
     base = base + #job.spots
     for k, mk in ipairs(job.givers) do
@@ -1527,16 +1879,18 @@ local function paintMarkers(env)
       near.givers[#near.givers + 1] = { x = mk.x, y = mk.y, px = x, py = y, key = mk.key, mark = mk.mark, ids = mk.ids,
         name = mk.name, zone = mk.near.zone, zoneName = mk.near.name, how = how, frame = p.b, shown = vis, marker = mk,
         ring = p.nearRing }
+      p.row = near.givers[#near.givers]
     end
   end
+  groupSpots(v)                             -- (M1-230) every badge in view: a group's badge, or a small dot and its line
   -- the escort routes of the quests that show: a dotted path under the marks
   paintRoutes(model, cw, ch)
   Win.view.culled = culled
   Win.view.merge = { zoom = mz, d = d }
-  if selKey then
+  if w.ringMark then
     call(w.selRing, "ClearAllPoints")
     call(w.selRing, "SetSize", px * 2, px * 2)
-    call(w.selRing, "SetPoint", "CENTER", w.marks, "TOPLEFT", selKey.x, -selKey.y)
+    call(w.selRing, "SetPoint", "CENTER", w.marks, "TOPLEFT", w.ringMark.px, -w.ringMark.py)
     call(w.selRing, "Show")
   end
   -- the open quest: where it starts and ends (on the zone's own map: a dungeon's map has no such coordinates)
@@ -1549,6 +1903,7 @@ local function paintMarkers(env)
       local a, b = sp.start, sp.finish
       local same = a and b and (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 < 4
       local function put(s, pt, word)
+        s.at = pt
         local x, y = toPixel(pt[1], pt[2], cw, ch)
         call(s.pin, "ClearAllPoints")
         call(s.pin, "SetPoint", "BOTTOM", w.marks, "TOPLEFT", x, -y + 2)
@@ -1560,6 +1915,7 @@ local function paintMarkers(env)
       Win.view.spots = sp
     end
   end
+  if w.map and w.map.edgeShown then w.map:neighbourCaptions(true, w.markerPool, px / 2) end
   return drawn
 end
 
@@ -1568,6 +1924,7 @@ end
 local function paintHover()
   counts.hover = counts.hover + 1
   local h = type(st.hover) == "number" and st.hover or nil
+  if NS.MiniMarks and isFn(NS.MiniMarks.hoverQuest) then NS.MiniMarks.hoverQuest(h) end
   local seen = { quest = h, places = 0, marks = 0 }
   for _, p in ipairs(w.markerPool or {}) do
     local on = false
@@ -1578,6 +1935,9 @@ local function paintHover()
     local okS, vis = call(p.b, "IsShown")
     if not (okS and vis == true) then on = false end
     if p.role == "spot" and p.badge then
+      -- Lift the active group clear of other objectives, returning to its
+      -- own layer immediately on leave. Never touch the saved fade settings.
+      if p.groupLevel then call(p.b, "SetFrameLevel", p.groupLevel + (on and 202 or 0)) end
       p.badge:Ring(on)
       if on then seen.places = seen.places + 1 end
     elseif p.role == "giver" then
@@ -1591,6 +1951,8 @@ local function paintHover()
     end
   end
   Win.view.hovered = seen
+  local side = w.hub and w.hub.slots.side
+  if side and side.shown and side.def.hover then side.def.hover(side.frame, st.hoverMatches) end
   return seen
 end
 Win.paintHover = function() if w then return paintHover() end end
@@ -1651,6 +2013,7 @@ local function paintKey(markers, items)
       local p = keyItem(n)
       call(p.bf, "SetSize", 16, 16)
       p.badge:Set(kd, Win.KEY_BADGE, 16)
+      p.badge:Group("", nil)                       -- (M1-230) as on the map: the flag, here with its sign alone
       place(p.bf)
       call(p.bf, "Show")
       call(p.fs, "ClearAllPoints")
@@ -1954,6 +2317,105 @@ function Win.popup(frame, onClose, kind)
   call(frame, "Show")
   syncCatcher()
   return true
+end
+
+-- A shared objective or entrance uses the same chooser. A popup is never an entry in the history.
+local function mapChoice(slot, kind, title, choices, open)
+  if not isFn(CreateFrame) then return end
+  local K, C = Skin(), Skin().C
+  local menu = w[slot]
+  local cap, line = 10, 28
+  if not menu then
+    local ok, f = pcall(CreateFrame, "Frame", nil, w.catcher)
+    if not ok or not f then return end
+    menu = { frame = f, rows = {} }
+    w[slot] = menu
+    call(f, "Hide")
+    call(f, "SetClampedToScreen", true)
+    call(f, "SetPoint", "CENTER", w.map.frame, "CENTER", 0, 0)
+    call(K.rect(f, C.hubPanel), "SetAllPoints", f)
+    K.edge(f, C.hubLine)
+    menu.title = K.text(f, "line", C.hubGold)
+    call(menu.title, "SetPoint", "TOPLEFT", f, "TOPLEFT", 14, -10)
+    local rule = K.rect(f, C.hubLine)
+    call(rule, "SetPoint", "TOPLEFT", f, "TOPLEFT", 10, -30)
+    call(rule, "SetPoint", "TOPRIGHT", f, "TOPRIGHT", -10, -30)
+    call(rule, "SetHeight", 1)
+
+    function menu:paint()
+      local count, offset = #self.choices, self.offset
+      local label = title
+      if count > cap then label = label .. ("  (%d–%d of %d, scroll)"):format(offset + 1, offset + cap, count) end
+      call(self.title, "SetText", label)
+      for i, row in ipairs(self.rows) do
+        local choice = self.choices[i + offset]
+        row.id, row.name = choice and choice.id, choice and choice.name
+        call(row.text, "SetText", row.name or "")
+        call(row.b, row.id and "Show" or "Hide")
+      end
+    end
+    call(f, "EnableMouseWheel", true)
+    call(f, "SetScript", "OnMouseWheel", function(_, delta)
+      untip()
+      menu.offset = max(0, min(#menu.choices - cap, menu.offset - delta))
+      menu:paint()
+    end)
+  end
+  local f = menu.frame
+  menu.choices, menu.offset = choices, 0
+  call(f, "SetSize", 380, 38 + min(cap, #choices) * line)
+  for i = #menu.rows + 1, min(cap, #choices) do
+    local ok, b = pcall(CreateFrame, "Button", nil, f)
+    if not ok or not b then return end
+    local row = { b = b, text = K.text(b, "line", C.hubText) }
+    menu.rows[i] = row
+    call(b, "EnableMouse", true)
+    call(b, "SetPoint", "TOPLEFT", f, "TOPLEFT", 4, -32 - (i - 1) * line)
+    call(b, "SetSize", 372, line)
+    call(row.text, "SetPoint", "LEFT", b, "LEFT", 10, 0)
+    call(row.text, "SetPoint", "RIGHT", b, "RIGHT", -10, 0)
+    call(K.rect(b, C.hubGold, "HIGHLIGHT", nil, 0.12), "SetAllPoints", b)
+    call(b, "SetScript", "OnEnter", function() tip(b, { { text = row.name } }) end)
+    call(b, "SetScript", "OnLeave", untip)
+    call(b, "SetScript", "OnClick", function()
+      if row.id and Win.popupClose(f) then open(row.id) end
+    end)
+  end
+  menu:paint()
+  if Win.popup(f, untip, kind) then
+    local ok, level = call(f, "GetFrameLevel")
+    if ok and type(level) == "number" then
+      for _, row in ipairs(menu.rows) do call(row.b, "SetFrameLevel", level + 1) end
+    end
+  end
+end
+
+-- Share the card title's action (State:openQuest with no zone change).
+function Win.openObjective(spot)
+  local ids = {}
+  for id in pairs(Win.spotMatches(spot)) do ids[#ids + 1] = id end
+  if #ids == 0 then return end
+  untip()
+  if #ids == 1 then return Win.open(ids[1]) end
+  table.sort(ids)
+  local choices, env = {}, Win.env()
+  for i, id in ipairs(ids) do choices[i] = { id = id, name = NS.Model.taggedName(id, env) } end
+  mapChoice("objectiveMenu", "objective", "Choose a quest", choices, Win.open)
+end
+
+local function dungeonPage(key) NS.Hub.go("dungeon", key) end
+function Win.openEntrance(map, fx, fy)
+  local P = NS.People
+  if not (isTable(P) and isFn(P.doorsAt) and isTable(NS.Hub) and isFn(NS.Hub.go)) or modifiedClick() then return end
+  local doors = P.doorsAt(map.mapID, map:toView(fx, fy))
+  if not doors then return end
+  untip()
+  if #doors == 1 then
+    dungeonPage(doors[1].id)
+    return "opened " .. doors[1].name
+  end
+  mapChoice("entranceMenu", "entrance", "Choose a dungeon or raid", doors, dungeonPage)
+  return "shared entrance"
 end
 
 -- the key of the marks (the "?" chip). show: true / false / nil (the other way) -> shown
@@ -2401,6 +2863,7 @@ function Win.nearStep()
     Win.nearLog.repaints = Win.nearLog.repaints + 1
     w.placedKey = false
     paintMarkers(Win.env())
+    Win.syncCardMarks()
     paintHover()
   end
   return false
@@ -2749,10 +3212,9 @@ function Win.fadeAlpha() return fadeSt.alpha end
 
 ---------------------------------------------------------------------------------------------------------------
 -- The character's body (MARKS2, owner 2026-11-19: "Cant see dead body on map"). Read only while the character is
--- dead: UnitIsDeadOrGhost("player") (API documentation; the client's answer is recorded, nothing about it is in
--- PLAN.md), then C_DeathInfo.GetCorpseMapPosition(uiMapID) (API documentation only; NEVER seen on Forever): a
--- position (GetXY or x / y, 0 to 1) on that map, or nil. Placed with the character's marker's own ticker while the
--- window is shown, and on the death / resurrection events the client accepts. When the body is not on the map shown,
+-- dead: UnitIsDeadOrGhost and C_DeathInfo.GetCorpseMapPosition answered in game (PLAN.md 7, 2026-11-20).
+-- Placed with the character's marker while the window is shown, and on the death / resurrection events
+-- the client accepts. When the body is not on the map shown,
 -- the status line says where when the character's own zone has it ("Your body is in <zone>").
 ---------------------------------------------------------------------------------------------------------------
 
@@ -2849,6 +3311,30 @@ function Win.placeCorpse()
   return c
 end
 
+-- Reuse the cursor reading for coordinates. The headstone takes no clicks or motion away from the map.
+-- Only hide our own tooltip, and leave a quest tooltip over the same point alone.
+function Win.corpseHover(cx, cy)
+  local c = Win.view.corpse
+  if not (w and w.corpse and c and c.shown) then return end
+  local over = false
+  if cx and cy then
+    local cw, ch = canvasSize()
+    local half = Win.CORPSE_SIZE / 2
+    over = math.abs(cx * cw - c.px) <= half and math.abs(cy * ch - c.py) <= half
+  end
+  local T = rawget(_G, "GameTooltip")
+  local ok, up = call(T, "IsShown")
+  local fallback = Skin().fallbackTipOwner()
+  if fallback then
+    if fallback == w.corpse.frame and (not over or up) then untip() end
+  elseif not over and ok and up then
+    local found, owner = call(T, "GetOwner")
+    if found and owner == w.corpse.frame then untip() end
+  elseif over and (not T or (ok and not up and isFn(T.GetOwner))) then
+    tip(w.corpse.frame, { Skin().resolve("corpse:you").label })
+  end
+end
+
 function Win.corpseDebug()
   local ev = {}
   for _, e in ipairs(Win.CORPSE_EVENTS) do
@@ -2898,11 +3384,26 @@ local function noteView(v)
   return v
 end
 
--- the Floor chip's tooltip (the old layout's chip over the map; the hub's Floor button in the strip under the map)
+-- A cave is a local view over the zone. Keep dungeon state and the wiki's history untouched.
+function Win.nextFloor(state)
+  local a = Win.artShown()
+  if a and a.cave then return w.map:nextCaveFloor() end
+  return state:setFloor()
+end
+
+function Win.caveBack(move)
+  local a = Win.artShown()
+  if not (a and a.cave) then return false end
+  if move then w.map:Up() end
+  return true
+end
+
+-- the Floor chip's tooltip (the old layout's chip over the map; the hub's Floor button on the top bar, M1-238)
 function Win.floorTip()
   local C = Skin().C
   local t = { { text = "The dungeon's floors" }, { text = "Click: the next floor.", colour = C.dim } }
   local a = Win.artShown()
+  if a and a.cave then t[1].text = a.name return t end
   if a then
     t[#t + 1] = { text = "The game cannot say which floor you are on: pick it here.", colour = C.dim }
   end
@@ -2913,8 +3414,8 @@ function Win.floorTip()
 end
 
 -- the chips over the map: the zoom (while zoomed) and the dungeon's floor (more than one floor). With the hub on
--- NOTHING of ours lies on the map (the owner, in game, 2026-12-14): both chips stay hidden and slot "mapTools" (the
--- strip under the map) shows Zoom and the floor, which it reads from Win.view.floor (.label: the words)
+-- NOTHING of ours lies on the map (the owner, in game, 2026-12-14): both chips stay hidden and slot "mapTools" (on the
+-- top bar since M1-238) shows Zoom and the floor, which it reads from Win.view.floor (.label: the words)
 local function paintMapUi()
   if not w or not w.mapUi then return end
   local v = noteView()
@@ -2958,24 +3459,56 @@ local function paintMapUi()
 end
 Win.paintMapUi = paintMapUi
 
--- A pan moves the canvas only: the frames already placed are shown or hidden by whether their place shows; the
--- layers are placed again. Nothing is built, nothing is placed again.
+-- During a glide only anchors move. Keep the same marks, sizes and merge groups, including across the border.
+-- A pan needs just the visibility check. Both use the same view for all layers.
 Win.pans = 0
-local function panMoved()
-  Win.pans = Win.pans + 1
+local function movePoint(frame, x, y, pin)
+  call(frame, "ClearAllPoints")
+  call(frame, "SetPoint", pin and "BOTTOM" or "CENTER", w.marks, "TOPLEFT", x, pin and 2 - y or -y)
+end
+local function moveCharacter(widget, row, v)
+  if widget and row and row.shown then
+    row.px, row.py = row.x * v.cw, row.y * v.ch
+    movePoint(widget.frame, row.px, row.py)
+  end
+end
+local function panMoved(gliding)
   local v = viewNow()                   -- once a frame, into the window's one table (review W9)
+  -- M1-223: while the map glides or is dragged the badges keep their groups; the drag's end ("panEnd", the press
+  -- gone) or the glide's settled paint groups them once
+  local m = w.map
+  local regroup = not gliding and not (m and (m.glide or (m.press and m.press.moved)))
+  if gliding then
+    w.placedKey = false                 -- the wheel may return to the same step from a different centre
+    moveCharacter(w.you, Win.view.you, v)
+    moveCharacter(w.corpse, Win.view.corpse, v)
+    for _, s in ipairs(w.spots or {}) do
+      if s.at then movePoint(s.pin, s.at[1] / 100 * v.cw, s.at[2] / 100 * v.ch, true) end
+    end
+    if Win.view.routes and Win.view.routes[1] then paintRoutes(Win.view.model, v.cw, v.ch) end
+  else
+    Win.pans = Win.pans + 1
+  end
   local hidden = 0
   for _, p in ipairs(w.markerPool or {}) do
     if p.placed then
+      if gliding then
+        p.px, p.py = NS.Map.toPixel(p.row.x, p.row.y, v.cw, v.ch)
+        p.row.px, p.row.py = p.px, p.py
+        movePoint(p.b, p.px, p.py)
+      end
       local on = not v or v.zoom == 1 or (p.px >= v.vx and p.px <= v.vx + v.w and p.py >= v.vy and p.py <= v.vy + v.h)
+      p.row.shown = on
       local okS, isOn = call(p.b, "IsShown")
       if not (okS and (isOn == true) == on) then call(p.b, on and "Show" or "Hide") end
       if not on then hidden = hidden + 1 end
     end
   end
+  if regroup then groupSpots(v) end      -- once the move is over; a badge whose group is as before lays nothing out
+  if gliding and w.ringMark then movePoint(w.selRing, w.ringMark.px, w.ringMark.py) end
   Win.view.culled = hidden
   noteView(v)
-  Win.placeLayers(nil, "pan", v)
+  Win.placeLayers(nil, gliding and "glide" or "pan", v)
 end
 
 -- The map's view changed (CandleMap's opts.onView): "zoom" / "reset" -> the marks re-placed from the kept model at
@@ -2984,6 +3517,7 @@ end
 local settleToken = 0
 function Win.onView(how)
   if not w then return end
+  if how == "glide" then panMoved(true) return end
   if how == "pan" or how == "panEnd" then panMoved() return end
   if how == "map" then
     -- w.mapZone stays as it is (review W1: clearing it made the next game event's paint Show the zone again, the map
@@ -2998,7 +3532,7 @@ function Win.onView(how)
   settleToken = settleToken + 1
   local mine = settleToken
   local function settle()
-    if mine ~= settleToken or not w then return end
+    if mine ~= settleToken or not w or (w.map and w.map.glide) then return end
     local v = Win.mapView()
     local z = v and v.zoom or 1
     if math.abs(z - (w.mergeZoom or 1)) < 1e-6 then return end
@@ -3124,6 +3658,8 @@ function Win.layerCtx(v)
   local t = layerCtxT
   t.mapID, t.zoneKey = okC and type(id) == "number" and id or nil, okC and key or nil
   t.w, t.h, t.zoom, t.shown = v.w, v.h, v.zoom, true
+  -- Quest-giver hit boxes in canvas units. Subtract the viewport origin for a layer's pixels.
+  t.givers, t.vx, t.vy = Win.view.markers, v.vx, v.vy
   -- an art map (the client's own dungeon tiles): no mapID; ctx.art = { art = key, name, floor, floors } (Dungeon.lua's
   -- caption reads it). Layers that need a uiMapID draw nothing there.
   t.art = Win.artShown()
@@ -3230,44 +3766,64 @@ function Win.applyPlace(o)
   o = o or w
   if not (o and o.frame) then return nil end
   local f = o.frame
-  local _, sw, sh, sx, sy = winSettings()
+  o.stopScale()
+  o.homeTL = nil                                  -- (M1-241) placed from the saved values: nothing to go back to
+  local _, sw, sh, sx, sy, scale = winSettings()
   local how
+  -- (M1-241) the WHOLE window's size is kept (o.fullW, o.fullH: what the hub's layout is worked out for, and what the
+  -- corner saves); the frame itself takes the size cut for the parts put away (Win.cutSize), so the place is clamped
+  -- to the screen for the size it really has
   if Win.isFull() then
     local W, H, from = Win.screenSize()
     if W then
       local M = Win.FULL_MARGIN
       local fw, fh = max(Win.SIZE.minW, floor(W - 2 * M)), max(Win.SIZE.minH, floor(H - 2 * M))
+      o.fullW, o.fullH = fw, fh
+      local cw, ch = Win.cutSize(fw, fh, o)
       call(f, "ClearAllPoints")
-      call(f, "SetSize", fw, fh)
+      call(f, "SetScale", 1)
+      Win.sizeFrame(f, cw, ch)
       call(f, "SetPoint", "TOPLEFT", UIParent, "TOPLEFT", M, -M)
       how = "full"
       Win.view.full = { w = fw, h = fh, from = from }
     end
   end
   if not how then
+    o.fullW, o.fullH = sw, sh
+    local cw, ch = Win.cutSize(sw, sh, o)
     call(f, "ClearAllPoints")
-    call(f, "SetSize", sw, sh)
-    if sx and sy and hubApplied then
-      -- the hub's window may be larger than the one the place was saved for (the new default): it is put wholly on
-      -- the screen (the saved place itself is not rewritten; the old layout is placed exactly as before)
-      local W, H = Win.screenSize()
-      if W then
-        sx = max(0, min(sx, floor(W - sw)))
-        sy = min(H, max(sy, min(sh, H)))
+    Win.sizeFrame(f, cw, ch)
+    local W, H = Win.screenSize()
+    if W then scale = max(Win.MIN_SCALE, min(scale, W / sw, H / sh)) end
+    if not call(f, "SetScale", scale) then scale = 1 end
+    if sx and sy then
+      -- Keep the scaled rectangle on this screen without rewriting a place saved on a larger screen.
+      if W and (hubApplied or scale ~= 1) then
+        sx = max(0, min(sx, W - cw * scale))
+        sy = min(H, max(sy, ch * scale))
       end
-    end
-    if sx and sy then call(f, "SetPoint", "TOPLEFT", UIParent, "BOTTOMLEFT", sx, sy); how = "saved"
+      call(f, "SetPoint", "TOPLEFT", UIParent, "BOTTOMLEFT", sx / scale, sy / scale)
+      how = "saved"
+    elseif cw ~= sw or ch ~= sh then
+      -- (M1-241) never placed by the player and opened with a part put away: the WHOLE window is centred, and the cut
+      -- keeps its top left, so the map is where it would be with every part shown
+      local W2, H2 = Win.screenSize()
+      if W2 then
+        call(f, "SetPoint", "TOPLEFT", UIParent, "BOTTOMLEFT", floor((W2 / scale - sw) / 2), floor((H2 / scale + sh) / 2))
+      else call(f, "SetPoint", "CENTER", UIParent, "CENTER", 0, 0) end
+      how = "centre"
     else call(f, "SetPoint", "CENTER", UIParent, "CENTER", 0, 0); how = "centre" end
     Win.view.full = nil
   end
-  if o.fullB then Skin().setLabel(o.fullB, how == "full" and "Restore" or "Full screen") end
-  if o.grip then call(o.grip, how == "full" and "Hide" or "Show") end
+  if o.fullB then Skin().fullIcon(o.fullB, how == "full") end
   o.placeHow = how
+  Win.placeGrip(o)
   return how
 end
 
 -- on = true / false / nil (the other way). -> true when the window is full screen now
 function Win.setFull(on)
+  if w then w.stopScale() end
   local t = winSettings()
   if on == nil then on = not Win.isFull() end
   if on then
@@ -3325,12 +3881,176 @@ function Win.shelfShut()
   return ok and v == true
 end
 
+-- (M1-241) What is put away now, the parts the window is cut by: the shelf (HubShelf.shut(): saved away and not
+-- lent to a giver's quests) and the column (nothing to hold: Hub.sideContent false; a quest, monster or boss asked for
+-- borrows it, and the window grows for as long as it does). Only on the map: a wiki page and the other views have the
+-- whole window (their bodies need it), so the window grows for them and is cut again on the way back.
+-- -> { shelf = bool, column = bool }
+function Win.awayNow()
+  local H = NS.Hub
+  if not (hubApplied and isTable(H) and isFn(H.sideContent)) then return { shelf = false, column = false } end
+  local okV, cur = pcall(Win.currentView)
+  if not (okV and isTable(cur) and cur.key == "zone") then return { shelf = false, column = false } end
+  local okS, content = pcall(H.sideContent, st)
+  return { shelf = Win.shelfShut(), column = okS and content == false }
+end
+
+-- (M1-241) the top bar's least width on the map (HubBar.least: every part at its narrowest, by the game's own
+-- measures), 0 while it cannot say (not built yet): a window cut at the map's right edge is never narrower
+local function barLeast()
+  local HB = NS.HubBar
+  if not (isTable(HB) and isFn(HB.least)) then return 0 end
+  local ok, v = pcall(HB.least)
+  return (ok and type(v) == "number" and v > 0) and math.ceil(v) or 0
+end
+Win.barLeast = barLeast
+
+-- the hub's rectangles for the WHOLE window ww x hh, cut for the parts put away now (Hub.rects' away): R.win is
+-- the size the frame has, R.full the whole one's
 function Win.hubRects(ww, hh)
   local H = NS.Hub
   if not (isTable(H) and isFn(H.rects)) then return nil end
-  local ok, r = pcall(H.rects, ww, hh, { ratio = mapRatio(), shelfShut = Win.shelfShut() })
+  local away = Win.awayNow()
+  local ok, r = pcall(H.rects, ww, hh, { ratio = mapRatio(), away = away, minW = away.column and barLeast() or 0 })
   return ok and isTable(r) and r or nil
 end
+
+-- (M1-241) The frame given a size. Its resize bounds hold the whole window's least (940 x 560); whether the game lets
+-- SetSize go under them is not recorded in PLAN.md, so under them the least is lowered to that size first (the corner
+-- scales the frame and never sizes it: the bounds guard nothing else), and the size is read back: a size the game
+-- did not take is counted (Win.cutLog.refused) and said by /candle view hub. -> took
+function Win.sizeFrame(f, cw, ch)
+  local Z = Win.SIZE
+  if cw < Z.minW or ch < Z.minH then
+    if isFn(f.SetResizeBounds) then pcall(f.SetResizeBounds, f, min(cw, Z.minW), min(ch, Z.minH))
+    elseif isFn(f.SetMinResize) then pcall(f.SetMinResize, f, min(cw, Z.minW), min(ch, Z.minH)) end
+  end
+  call(f, "SetSize", cw, ch)
+  local okW, gw = call(f, "GetWidth")
+  local okH, gh = call(f, "GetHeight")
+  if f == (w and w.frame) then
+    w.setW = (okW and type(gw) == "number") and gw or cw
+    w.setH = (okH and type(gh) == "number") and gh or ch
+  end
+  if okW and okH and type(gw) == "number" and type(gh) == "number" and (math.abs(gw - cw) >= 0.5 or math.abs(gh - ch) >= 0.5) then
+    Win.cutLog.refused = (Win.cutLog.refused or 0) + 1
+    Win.cutLog.lastRefused = floor(cw + 0.5) .. " x " .. floor(ch + 0.5) .. " asked, " .. floor(gw + 0.5) .. " x " .. floor(gh + 0.5) .. " taken"
+    return false
+  end
+  return true
+end
+
+-- (M1-241) the frame's size for the whole window fw x fh: cut for the parts put away (the hub on), else the same
+function Win.cutSize(fw, fh, o)
+  o = o or w
+  if not (hubApplied and o and o == w) then return fw, fh end
+  local R = Win.hubRects(fw, fh)
+  if not (R and isTable(R.win)) then return fw, fh end
+  o.cutAway = { shelf = R.shelfShut == true, column = R.sideHidden == true }
+  return R.win.w, R.win.h
+end
+
+-- (M1-241) the resize corner: hidden in full screen (as before) and with BOTH parts away (the window is then the top
+-- bar and the map, and the corner would lie on the map: nothing of ours is drawn over it; a part brought back brings
+-- the corner back). With one part away it is at that part's foot as before (the shelf's or the column's).
+function Win.placeGrip(o)
+  o = o or w
+  if not (o and o.grip) then return end
+  local away = o.cutAway
+  local both = hubApplied and isTable(away) and away.shelf and away.column
+  local hide = o.placeHow == "full"
+  call(o.grip, hide and "Hide" or "Show")
+  -- (M1-241 review) both away, "just a map": the corner stays, on the map's own bottom right corner, drawn as a tab
+  -- of the window's border (the switches' look: the bar's fill, the window's edge on its two free sides)
+  if o.gripTab then for _, t in ipairs(o.gripTab) do call(t, (both and not hide) and "Show" or "Hide") end end
+  Win.view.grip = not hide
+  Win.view.gripOnMap = (both and not hide) or nil
+end
+
+-- (M1-241) the part the resize corner lies on now: "shelf" (the column put away, the shelf shown: its table ends
+-- short of it, HubShelf.lua), "side" (the column shown), "map" (both away: the corner's own tab) or nil (no corner)
+function Win.cornerOn()
+  if not (w and hubApplied and w.grip) or w.placeHow == "full" then return nil end
+  local okV, cur = pcall(Win.currentView)
+  if not (okV and isTable(cur) and cur.key == "zone") then return nil end
+  local away = isTable(w.cutAway) and w.cutAway or {}
+  if away.column then return away.shelf and "map" or "shelf" end
+  return "side"
+end
+
+-- (M1-241) The frame put at the size the hub's layout asks for (R.win), its TOP LEFT kept, so the map's box (the same
+-- in the cut window as in the whole one) stays where it is on the screen. A window that grew (a part brought back,
+-- borrowed, a page) and would leave the screen is moved the least that keeps it whole; the place saved is not
+-- rewritten (a reopening clamps the same way). The screen is read through Win.screenSize (UIParent's size, else
+-- GetScreenWidth / Height); the game's own clamp (SetClampedToScreen) is not counted on: where the frame ends up is
+-- read back (Win.view.cut.at) and the tests compare both. -> "same" | "cut" | "grown" | "moved"
+-- A window that grew and was MOVED onto the screen remembers where it was (w.homeTL, the top left in UIParent units):
+-- cut again (Back after a borrow, a page closed) it goes back there when that fits, so the map comes back to where
+-- the player left it. The player moving the window or dragging its corner (savePlace) forgets it, and so does a
+-- placing from the saved values (Win.applyPlace).
+-- `at` (optional): the place the same paint's earlier setCut put the frame at ({ x, y, scale }, its answer's second
+-- value): a second cut in one paint starts from it, never from GetLeft / GetTop read right after that cut's own
+-- SetSize / SetPoint (whether they are current there is not in PLAN.md). -> how, { x, y, scale } | nil
+Win.cutLog = { cuts = 0, grown = 0, moved = 0, home = 0, last = "never" }
+local function setCut(R, at)
+  local f = w.frame
+  local win = R.win
+  local okW, fw = call(f, "GetWidth")
+  local okH, fh = call(f, "GetHeight")
+  if isTable(at) and type(at.w) == "number" then fw, fh, okW, okH = at.w, at.h, true, true end
+  w.cutAway = { shelf = R.shelfShut == true, column = R.sideHidden == true }
+  local x, y, scale
+  if isTable(at) and type(at.x) == "number" then x, y, scale = at.x, at.y, at.scale or 1
+  else x, y, scale = topLeft(f) end
+  local same = okW and okH and type(fw) == "number" and type(fh) == "number" and math.abs(fw - win.w) < 0.5 and math.abs(fh - win.h) < 0.5
+  if same and not w.homeTL then
+    Win.placeGrip(w)
+    return "same", x and { x = x, y = y, scale = scale, w = win.w, h = win.h } or nil
+  end
+  local grew = (type(fw) == "number" and win.w > fw + 0.5) or (type(fh) == "number" and win.h > fh + 0.5)
+  if not same then
+    w.ownSize = true
+    Win.sizeFrame(f, win.w, win.h)
+    w.ownSize = false
+  end
+  local how = same and "same" or (grew and "grown" or "cut")
+  local nx, ny = x, y
+  if x and y then
+    -- start from where the player left it (a move onto the screen remembered), else from where it is
+    local home = w.homeTL
+    local bx, by = x, y
+    if isTable(home) then bx, by = home.x, home.y end
+    local SW, SH = Win.screenSize()
+    nx, ny = bx, by
+    if SW then
+      nx = max(0, min(bx, SW - win.w * scale))
+      ny = min(SH, max(by, win.h * scale))
+    end
+    if nx ~= bx or ny ~= by then
+      w.homeTL = { x = bx, y = by }                -- still off its own place: keep it
+      how = "moved"
+    elseif isTable(home) then
+      w.homeTL = nil                                -- back where the player left it
+      if nx ~= x or ny ~= y then how = "home" Win.cutLog.home = Win.cutLog.home + 1 end
+    end
+    if nx ~= x or ny ~= y or not same then
+      call(f, "ClearAllPoints")
+      call(f, "SetPoint", "TOPLEFT", UIParent, "BOTTOMLEFT", nx / scale, ny / scale)
+    elseif same then how = "same" end              -- no size change and nothing moved: nothing to count
+  end
+  if how == "same" then
+    Win.placeGrip(w)
+    return how, x and { x = nx, y = ny, scale = scale, w = win.w, h = win.h } or nil
+  end
+  Win.cutLog.cuts = Win.cutLog.cuts + 1
+  if how == "grown" or how == "moved" then Win.cutLog.grown = Win.cutLog.grown + 1 end
+  if how == "moved" then Win.cutLog.moved = Win.cutLog.moved + 1 end
+  Win.cutLog.last = how .. " to " .. floor(win.w + 0.5) .. " x " .. floor(win.h + 0.5)
+  Win.view.cut = { w = win.w, h = win.h, how = how, at = nx and { x = nx, y = ny } or nil, home = w.homeTL }
+  Win.placeGrip(w)
+  return how, nx and { x = nx, y = ny, scale = scale, w = win.w, h = win.h } or nil
+end
+Win.setCut = function(R, at) if w and isTable(R) and isTable(R.win) then return setCut(R, at) end end
 
 -- a holder: a frame of ours for one rectangle, with a quiet ground and the words of what goes there
 local function makeHolder(o, key, parent, ground)
@@ -3370,16 +4090,13 @@ local function buildHub(o)
   makeHolder(o, "shelf", o.body, true)
   makeHolder(o, "side", o.body, true)
   makeHolder(o, "sidePage", o.body, true)
-  -- the map tools' holder is the strip of one line UNDER the map (the owner, in game, 2026-12-14: nothing of ours
-  -- on the map): a child of the body like the shelf's, never of the map's box
-  local tools = makeHolder(o, "mapTools", o.body, true)
-  if tools and tools.bg then
-    local cb = Skin().C.hubBar or Skin().C.bar
-    call(tools.bg, "SetColorTexture", cb[1], cb[2], cb[3], 1)
-    if isTable(tools.edge) and isTable(tools.edge.bottom) then call(tools.edge.bottom, "Hide") end   -- the shelf's top line is the one line there
-  end
+  -- (M1-238) the map tools' holder draws NOTHING and has no place of its own: the strip of one line that was under
+  -- the map is gone (the owner, 2026-12-17), and the slot's parts (the note mark, coordinates, Floor, Marks, Zoom)
+  -- are built on the top bar by HubMapTools.lua itself. The holder stays so the slot is still built, painted LAST in a
+  -- paint (after the map's own chips and the coordinates are read) and hidden with the map, as the other slots are.
+  makeHolder(o, "mapTools", o.body, false)
   -- a frame of ours that is never shown: with the hub on the map's own foot texts (its note, the pins' key) are its
-  -- children, so they draw nowhere; the strip says their words (placeMapHub; Win.mapFoot)
+  -- children, so they draw nowhere; the top bar's note mark says their words (placeMapHub; Win.mapFoot)
   local okQ, quiet = pcall(CreateFrame, "Frame", nil, o.frame)
   if okQ and isTable(quiet) then
     call(quiet, "Hide")
@@ -3390,9 +4107,9 @@ local function buildHub(o)
   for _, k in ipairs(HUB_KEYS) do
     local h = o.hub.holders[k]
     if h then call(h.frame, "SetFrameLevel", base + 10) end
-    -- the shelf, the side and the strip take the mouse on their empty parts too: a zoomed map's frame reaches under
+    -- the shelf and the side take the mouse on their empty parts too: a zoomed map's frame reaches under
     -- them, and a click there must not reach the map (review S01a SF2)
-    if h and (k == "shelf" or k == "side" or k == "sidePage" or k == "mapTools") then
+    if h and (k == "shelf" or k == "side" or k == "sidePage") then
       call(h.frame, "EnableMouse", true)
       call(h.frame, "EnableMouseWheel", true)     -- the wheel too (it would zoom the map); a slot's own list is above
       if isFn(h.frame.SetScript) then h.frame:SetScript("OnMouseWheel", function() end) end
@@ -3480,8 +4197,12 @@ local function paintSlot(key, r, d, env)
   local again = not rec.shown or rec.fresh
   rec.shown, rec.fresh = true, false
   call(fr, "Show")
-  if rec.def.layout and (again or rec.lw ~= r.w or rec.lh ~= r.h) then
-    rec.lw, rec.lh = r.w, r.h
+  -- (M1-236) laid out again at the same size too once the small face has taken late (the kit's faceEpoch)
+  local epoch = Skin().faceEpoch
+  -- (M1-241) and when the resize corner came onto or left the shelf (its table then ends short of it)
+  local corner = key == "shelf" and tostring(Win.cornerOn()) or nil
+  if rec.def.layout and (again or rec.lw ~= r.w or rec.lh ~= r.h or rec.le ~= epoch or rec.lc ~= corner) then
+    rec.lw, rec.lh, rec.le, rec.lc = r.w, r.h, epoch, corner
     local ok, err = pcall(rec.def.layout, fr, r.w, r.h)
     if not ok then rec.err = "layout: " .. tostring(err); rec.lw = nil; NS.Panel.sayOnce("the hub's " .. key .. " could not be laid out: " .. tostring(err)) end
   end
@@ -3494,36 +4215,32 @@ local function paintSlot(key, r, d, env)
   end
 end
 
--- the side rectangle holds ONE thing (the plan's 3.3.2): the quest's page while a quest is open; slot "sidePage"
--- while the shelf's pick is a monster and that slot is registered; else slot "side" (the cards)
-local function sideChoice()
-  if st.open == true and st.sel ~= false then return "panel" end
-  local H = NS.Hub
-  if isTable(H) and isFn(H.selected) then
-    local p = H.selected()
-    local defs = isFn(H.slots) and H.slots() or {}
-    if isTable(p) and p.kind == "creature" and defs.sidePage then return "sidePage" end
-  end
-  return "side"
-end
 function Win.sideHolds() return w and w.hub and w.hub.sideHolds or false end
-function Win.hubHolder(key) return w and w.hub and w.hub.holders[key] and w.hub.holders[key].frame or nil end
+-- key "window": the window's own frame (not a holder), with the hub on: the Marks menu, hung from the top bar, ends
+-- inside it (WorldMap.lua, M1-238)
+function Win.hubHolder(key)
+  if key == "window" then return w and hubApplied and w.frame or nil end
+  -- (M1-241) "map": the map's box (the handles that put the shelf and the column away lie at its edges)
+  if key == "map" then return w and w.mapArea or nil end
+  return w and w.hub and w.hub.holders[key] and w.hub.holders[key].frame or nil
+end
 
 -- the panel is painted whatever the side holds (its model is the key's, the marker filter's and the tests'); it is
 -- shown only while it holds the side rectangle
 local function paintSide(r, d, env)
   local hub = w.hub
-  local choice = sideChoice()
+  local choice = NS.Hub.sideContent(st)
   local was = hub.sideHolds
-  panel:Layout(r.w, r.h)
+  panel:Layout(choice and r.w or NS.Hub.SIZE.side, r.h)
   panel:Paint(d, env)
   call(w.side, choice == "panel" and "Show" or "Hide")
   for _, k in ipairs({ "side", "sidePage" }) do
-    if k ~= choice then hideSlot(w, k, "the side holds " .. choice) end
+    if k ~= choice then hideSlot(w, k, choice and ("the side holds " .. choice) or "cards hidden") end
   end
-  if choice ~= "panel" then
+  if choice and choice ~= "panel" then
     if was ~= choice then hub.dirty[choice] = true end
     paintSlot(choice, r, d, env)
+    if choice == "side" and was ~= choice and not (d.map or d.marks) then Win.syncCardMarks() end
   end
   hub.sideHolds = choice
   Win.view.hubSide = choice
@@ -3532,9 +4249,8 @@ end
 -- the rectangles put on the frames (only when the size, the fit or the map's shape changed)
 local function placeHub(R)
   local hub = w.hub
-  local T = R.tools or { x = R.map.x, y = R.map.y + R.map.h, w = R.map.w, h = 0 }
   local key = R.bar.w .. "x" .. (R.bar.h + R.side.h) .. ":" .. R.map.w .. "x" .. R.map.h .. ":" .. R.side.w .. ":" .. tostring(R.fit)
-    .. ":" .. T.h .. ":" .. R.shelf.h .. ":" .. R.bar.h
+    .. ":" .. R.shelf.h .. ":" .. R.bar.h
   hub.R = R
   Win.view.hubRects = R          -- what /candle view prints: the answer of this cut, also when no frame moves
   if hub.key == key then return end
@@ -3553,9 +4269,12 @@ local function placeHub(R)
   if hs.bar then at(hs.bar.frame, R.bar, f) end
   at(w.mapArea, R.map, body)
   if hs.shelf then at(hs.shelf.frame, R.shelf, body) end
-  for _, k in ipairs({ "side", "sidePage" }) do if hs[k] then at(hs[k].frame, R.side, body) end end
-  at(w.side, R.side, body)
-  if hs.mapTools then at(hs.mapTools.frame, T, body) end
+  if R.side.w > 0 then
+    for _, k in ipairs({ "side", "sidePage" }) do if hs[k] then at(hs[k].frame, R.side, body) end end
+    at(w.side, R.side, body)
+  end
+  -- the map tools' holder: one unit at the bar's foot, drawing nothing (its slot's parts are on the bar itself)
+  if hs.mapTools then at(hs.mapTools.frame, { x = R.bar.x, y = R.bar.y + R.bar.h - 1, w = 1, h = 1 }, f) end
 end
 
 -- the map in its box (the hub on): the picture as NS.Hub.mapFit says for the fit chosen ("whole": all of it, dark
@@ -3564,10 +4283,9 @@ end
 local function placeMapHub(r)
   local m, H = w.map, NS.Hub
   local fit = w.hub and w.hub.R and w.hub.R.fit or nil
-  local function target()
-    local p = H.mapFit(r.w, r.h, mapRatio(), fit)
-    return p
-  end
+  -- (M1-241) the column put away cuts the WINDOW at the map's right edge: the map keeps its own box (the wide layout
+  -- the column hidden once gave it, which let the map take the room, is gone)
+  local function target() return H.mapFit(r.w, r.h, mapRatio(), fit) end
   local want, arg = mapWant()
   if want and w.mapZone ~= want then
     if not m.model then
@@ -3599,7 +4317,7 @@ local function placeMapHub(r)
     -- the map's own foot texts (the note at its bottom left, the pins' key at its bottom right) would lie ON the
     -- map: with the hub on nothing of ours does (the owner, in game, 2026-12-14). They are given to a frame of ours
     -- that is never shown, so CandleMap may show and hide them as it likes and they draw nowhere; their words are
-    -- read through Win.mapFoot() and said by the strip under the map (HubMapTools.lua; hub-map-tools.md)
+    -- read through Win.mapFoot() and said by the note mark on the top bar (HubMapTools.lua; hub-map-tools.md)
     local host = w.hub and w.hub.quiet or nil
     if host and not w.footHub then
       if m.note then call(m.note, "SetParent", host) end
@@ -3650,7 +4368,7 @@ end
 
 -- The map's foot (HubMapTools' seam): its note and the pins' key, whether CandleMap shows each now (shown with
 -- words) and the words themselves; the marks' level and the canvas's. hub = true: both are drawn nowhere (children
--- of the hidden frame), and the strip under the map is the one place that says them.
+-- of the hidden frame), and the note mark on the top bar is the one place that says them.
 -- -> { note, key, noteShown, keyShown, noteText, keyText, marksLevel, canvasLevel, hub } | nil
 function Win.mapFoot()
   if not (w and w.map) then return nil end
@@ -3664,7 +4382,7 @@ function Win.mapFoot()
   end
   local okC, cl = call(m.canvas, "GetFrameLevel")
   local nt, kt = words(m.note), words(m.legend)
-  -- the neighbouring zones' marks left out by their cap (Marks.NEAR_CAP): said in the strip's note
+  -- the neighbouring zones' marks left out by their cap (Marks.NEAR_CAP): said in the top bar's note
   local nr = Win.view.near
   if isTable(nr) and (tonumber(nr.cut) or 0) > 0 then
     local s = string.format(Win.NEAR_CUT, nr.cut)
@@ -3828,6 +4546,151 @@ function Win.slotDirty(key)
   return true
 end
 
+-- Map bookmarks contain IDs, choices and coordinates. Never retain the
+-- current quest, shelf rows, widgets, tile sets, or callbacks in history.
+do
+  local function slot(key)
+    local rec = w.hub and w.hub.slots[key]
+    return rec and rec.frame
+  end
+  local function values(t)
+    local out = {}
+    for k, v in pairs(t or {}) do
+      if type(v) == "number" or type(v) == "string" or type(v) == "boolean" then out[k] = v end
+    end
+    return out
+  end
+  local function selection(row)
+    if not row then return end
+    local p = { kind = row.kind, id = row.id, name = row.name, variant = row.variant,
+      layer = row.layer, inkKind = row.inkKind, boss = row.boss }
+    if row.link then p.link = values(row.link) end
+    if row.origin then p.origin = values(row.origin) end
+    local at = row.at
+    if row.kind == "node" and row.profId then
+      p.profId, p.type = row.profId, row.type
+      p.objects = row.objects and values(row.objects) or { row.id }
+    elseif at and at.points and #at.points == 1 then
+      p.at = { zone = at.zone, points = { values(at.points[1]) } }
+    end
+    return p
+  end
+
+  function Win.saveMap()
+    local H, m = NS.Hub, w.map
+    local from = m and m.enteringFrom
+    if from then m = from end
+    local a, art = st:artNow(), m and m.art
+    local b = { zone = st.zone, sel = st.sel, open = st.open, boxOff = st.boxOff, chainAll = st.chainAll,
+      filterName = st.filterName, filter = false, tab = H.tab(), pick = selection(H.selected()),
+      art = a and a.art, floor = a and a.floor }
+    if st.filter then
+      local f = st.filter
+      b.filter = values(f)
+      b.filter.keys, b.filter.ids = values(f.keys), f.ids and values(f.ids)
+      b.filter.before = f.before and values(f.before)
+    end
+    if st.instance then
+      b.instance = values(st.instance)
+      b.instance.floors = {}
+      for i, floor in ipairs(st.instance.floors) do b.instance.floors[i] = values(floor) end
+    end
+    if m then
+      b.zoom, b.cx, b.cy = m.zoom, m.cx, m.cy
+      if art and art.cave then b.cave = { id = art.art, floor = art.floor, back = values(art.returnTo) }
+      elseif not art then b.map = m.mapID end
+      -- The continent and the zone just below it can share one list.
+      -- Inserting the continent first saves the zone as a separate visit.
+      if from and from.parent and b.zone ~= "m" .. from.parent then
+        local e = NS.Wiki.current()
+        if e and e.kind == H.KIND and e.id == b.zone and not e.variant then
+          local camera = NS.Wiki.visit().listCamera
+          if camera then
+            b.map, b.zoom, b.cx, b.cy = camera.map, camera.zoom, camera.cx, camera.cy
+          else
+            b.map, b.zoom, b.cx, b.cy = tonumber(b.zone:match("^m(%d+)$")), 1, .5, .5
+          end
+        end
+      end
+    end
+    if NS.HubShelf then b.shelf = NS.HubShelf.bookmark(slot("shelf"), values) end
+    local cards = NS.HubCards and NS.HubCards.viewOf(slot("side"))
+    if cards then
+      b.cards = { off = cards.off, query = cards.query, folds = values(cards.searchFolds), chip = NS.HubCardsData.chip() }
+    end
+    if b.pick and NS.HubSidePage then b.detail = NS.HubSidePage.bookmark(slot("sidePage"), values) end
+    if b.open and NS.HubSidePage then b.compact = NS.HubSidePage.questBookmark(st.onQuestBack) end
+    return b
+  end
+
+  local function prepare(b)
+    local H, p = NS.Hub
+    -- Rehydrate a fresh selection. Spawn lists stay out of the bookmark.
+    if b.pick then
+      p = {}
+      for k, v in pairs(b.pick) do p[k] = v end
+    end
+    H.setTab(b.tab)
+    if b.shelf then NS.HubShelf.restore(slot("shelf"), b.shelf) end
+    local cards = NS.HubCards and NS.HubCards.viewOf(slot("side"))
+    if b.cards and cards then
+      NS.HubCardsData.setChip(b.cards.chip)
+      if cards.find then
+        call(cards.find.box, "SetText", b.cards.query or "")
+        cards.find.shownText(b.cards.query or "")
+      end
+      cards.query, cards.off, cards.searchFolds = b.cards.query, b.cards.off, values(b.cards.folds)   -- (M1-226) a copy
+    end
+    local active = H.selected()
+    if active and p and st.zone == b.zone and active.kind == p.kind and active.id == p.id and active.variant == p.variant then
+      p = active
+    elseif p and p.objects and NS.HubTabProfsData then
+      p.at = NS.HubTabProfsData.nodeAt(p.profId, b.zone, p.objects)
+      if not p.at then p = nil end
+    elseif p and p.kind == "creature" and NS.HubShelfData then
+      local localRow = NS.HubShelfData.creatureAt(p.id, b.zone)
+      if localRow then p.at = localRow.at end
+    end
+    if p and b.detail then NS.HubSidePage.restore(slot("sidePage"), b.detail) end
+    if p and p.layer and NS.HubPicks and NS.HubPicks.showLayer({ zone = b.zone, layer = p.layer }) then return end
+    H.select(p)
+  end
+
+  function Win.restoreMap(b)
+    if not zoneRec(b.zone, Win.env()) then return false end
+    holdPaint = true
+    local ok, err = pcall(prepare, b)
+    holdPaint = false
+    if not ok then error(err) end
+    local m = w.map
+    if m and (m.art and m.art.cave or (b.map and b.map ~= m.mapID)) then w.mapZone = false end
+    -- Two visits can show the same quest, one opened directly, the other
+    -- from a compact detail. Discard only a return owned by that detail.
+    local back
+    if b.compact then back = NS.HubSidePage.questReturn(slot("sidePage"), b.compact, b.zone)
+    elseif NS.HubSidePage and NS.HubSidePage.questBookmark(st.onQuestBack) then back = false end
+    if not st:resumeMap(b, back) or not m then return false end
+    if b.cave then
+      local back = b.cave.back
+      m:SetView(back.zoom, back.cx, back.cy, "zoom")
+      local zone = m.model.terrain or m.model.land
+      for _, area in ipairs(zone and zone.areas or {}) do
+        local art = NS.Terrain.caveArt(area, 1, back)
+        if art.art == b.cave.id then
+          m:Show(NS.Terrain.caveArt(area, min(b.cave.floor, art.floors), back), true)
+          Win.onView("map")
+          break
+        end
+      end
+    elseif b.map and b.map ~= m.mapID then
+      m:Show(b.map)
+      Win.onView("map")
+    end
+    if b.zoom then m:SetView(b.zoom, b.cx, b.cy, "zoom") end
+    return true
+  end
+end
+
 -- the host (the plan's 3.3.1), handed in once the window is built, and the switch heard; Hub.lua loads after this file
 local hubHeard = false
 local function hearHub()
@@ -3840,6 +4703,20 @@ local function hearHub()
     view = function() return Win.currentView().key end,
     showView = function(key) return Win.showView(key) end,
     openZone = function(key, at) return Win.openZone(key, at) end,
+    battleground = function() return w.map and w.map.model and w.map.model.battleground end,
+    enterBattleground = function(id)
+      local bg = w.map and w.map.model and w.map.model.battleground
+      if bg and bg.id == id then w.map:enterMap(id) end
+    end,
+    restoreBattlegroundMap = function(parent)
+      if not w.map then return end
+      if parent and not NS.Map.battleground[parent] then return end
+      local _, zone = mapWant()
+      w.map:Show(parent or zone)
+      Win.onView("map")
+    end,
+    caveBack = Win.caveBack,
+    saveMap = Win.saveMap, restoreMap = Win.restoreMap,
     show = function() return Win.toggle(true) end,
     shown = function() return shown() end,
     dirty = function(key) return Win.slotDirty(key) end,
@@ -3854,7 +4731,16 @@ local function hearHub()
       if not (w and hubApplied) then return end
       Win.hubLog.shut = (Win.hubLog.shut or 0) + 1
       mark({ map = true, chrome = true })
-      if shown() then paint() end
+      if shown() and not holdPaint then paint() end
+    end)
+  end
+  -- (M1-241) /candle reset clears the two parts' saved values: an open window takes its whole size back at once
+  if isFn(NS.onReset) then
+    NS.onReset(function()
+      if not (w and hubApplied) then return end
+      Win.hubLog.reset = (Win.hubLog.reset or 0) + 1
+      mark({ map = true, chrome = true, list = true })
+      if shown() and not holdPaint then paint() end
     end)
   end
 end
@@ -4052,8 +4938,16 @@ function Win.hubLines()
   out[#out + 1] = "hub: switch " .. (hubOn() and "on" or "off") .. ", layout " .. (hubApplied and "applied" or "not applied (the next open)")
     .. ", strata " .. (Win.strataNow()) .. (hubRaised and " (raised: the game's map is shown)" or "")
   if isTable(R) then
-    out[#out + 1] = "hub boxes: bar " .. box(R.bar) .. "; map " .. box(R.map) .. "; strip " .. box(R.tools) .. "; shelf " .. box(R.shelf) .. (R.shelfShut and (" (folded" .. ((tonumber(R.rest) or 0) > 0 and (", " .. floor(R.rest + 0.5) .. " of ground under it") or "") .. ")") or "")
-      .. "; side " .. box(R.side) .. (R.fit and ("; fit " .. tostring(R.fit)) or "")
+    out[#out + 1] = "hub boxes: bar " .. box(R.bar) .. "; map " .. box(R.map) .. "; shelf " .. (R.shelfShut and "put away" or box(R.shelf))
+      .. "; side " .. (R.sideHidden and "put away" or box(R.side)) .. (R.fit and ("; fit " .. tostring(R.fit)) or "")
+    -- (M1-241) the window cut at the map's edge: its size now and the whole one's
+    if isTable(R.win) and isTable(R.full) then
+      out[#out + 1] = "hub window: " .. floor(R.win.w + 0.5) .. " x " .. floor(R.win.h + 0.5)
+        .. ((R.win.w ~= R.full.w or R.win.h ~= R.full.h) and (" (cut; whole " .. R.full.w .. " x " .. R.full.h .. ")") or " (whole)")
+        .. ((tonumber(R.band) or 0) > 0 and ("; " .. R.band .. " of ground beside the map (the top bar's least)") or "")
+        .. "; the corner " .. (Win.view.grip == false and "hidden" or "shown") .. "; cuts " .. Win.cutLog.cuts
+        .. ", moved onto the screen " .. Win.cutLog.moved .. ((Win.cutLog.refused or 0) > 0 and (", sizes refused " .. Win.cutLog.refused .. " (" .. tostring(Win.cutLog.lastRefused) .. ")") or "")
+    end
   else
     out[#out + 1] = "hub boxes: not cut yet (the window has not been painted with the hub on)"
   end
@@ -4132,6 +5026,7 @@ function Win.placeCoords()
     local ok, a, b = pcall(w.map.CursorAt, w.map)
     if ok and type(a) == "number" then cx, cy = a, b end
   end
+  Win.corpseHover(cx, cy)
   local you = Win.view.you
   local parts = {}
   if cx then parts[#parts + 1] = "Cursor " .. oneDec(cx) .. ", " .. oneDec(cy) end
@@ -4140,6 +5035,11 @@ function Win.placeCoords()
   if text ~= w.coordsText then
     w.coordsText = text
     call(w.coords, "SetText", text)
+  end
+  -- A pin can take the mouse from the canvas. Require the game's focus check here:
+  -- a point alone could be behind an unrelated window.
+  if w.map and not w.map.over and isFn(w.map.pollHover) then
+    w.map:pollHover(focusHow ~= "not probed" and cx or nil, cy, true)
   end
   Win.view.coords = { cursor = cx and { cx * 100, cy * 100 } or nil,
     you = (isTable(you) and you.shown and type(you.x) == "number") and { you.x * 100, you.y * 100 } or nil, text = text,
@@ -4261,7 +5161,7 @@ end
 
 ---------------------------------------------------------------------------------------------------------------
 -- The boss list beside a dungeon's map (ticket P2-050; Dungeon.bossList is its content, Dungeon.BOSS its measures).
--- A box of ours on the frame of the map's chips, at the map's left edge UNDER the row of the floor and zoom chips
+-- A box of ours on the frame of the map's chips, normally at the left edge under the floor and zoom chips
 -- and ending ABOVE the room of the caption and the entrance note at the map's foot; over a dungeon with no map it
 -- ends above the words in the map's middle. It takes no mouse: the map under it keeps its clicks. Names that do
 -- not fit are counted in a last line. Every line has the box's own width (no text is placed by an estimated
@@ -4313,7 +5213,8 @@ function Win.paintBosses()
   if hubApplied then return bossHide() end
   local D = NS.Dungeon
   local key = bossKey()
-  local list = key and dungeonCall("bossList", key, Win.artShown()) or nil
+  local art = key and Win.artShown()
+  local list = key and dungeonCall("bossList", key, art) or nil
   if not (isTable(list) and isTable(D) and isTable(D.BOSS) and isFn(D.bossFit)) then return bossHide() end
   local B, m = D.BOSS, w.map
   local mapH = tonumber(m.h) or 0
@@ -4329,7 +5230,13 @@ function Win.paintBosses()
   -- there and covers nothing of the map; else it lies over the map's left edge
   local band = isTable(Win.view.map) and tonumber(Win.view.map.x) or 0
   local inBand = band >= B.w + 2 * B.x
-  call(box, "SetPoint", "TOPLEFT", w.mapUi, "TOPLEFT", inBand and -(B.w + B.x) or B.x, -B.top)
+  local x, top = inBand and -(B.w + B.x) or B.x, B.top
+  -- Mutanus is under the usual box on the Wailing Caverns painting. At the opening zoom the top right
+  -- is free (no zoom chip) and the box ends above the central bosses, even at the smallest window.
+  if not inBand and art and art.art == "wailing" and not art.fallback and (m.zoom or 1) == 1 then
+    x, top = m.w - B.w - B.x, B.pad
+  end
+  call(box, "SetPoint", "TOPLEFT", w.mapUi, "TOPLEFT", x, -top)
   call(box, "SetSize", B.w, height)
   local function put(fs, y, text)
     call(fs, "ClearAllPoints")
@@ -4401,8 +5308,8 @@ function Win.paintBosses()
   w.bossRows = rows
   w.bossLit = nil
   Win.view.bosses = { key = key, map = list.map, names = names, shown = shownN, more = more, foot = list.foot,
-    top = B.top, bottom = B.top + height, limit = limit, w = B.w, mapH = mapH, empty = empty, inBand = inBand,
-    x = inBand and -(B.w + B.x) or B.x, placed = list.placed, floor = list.floor, floors = list.floors }
+    top = top, bottom = top + height, limit = limit, w = B.w, mapH = mapH, empty = empty, inBand = inBand,
+    x = x, placed = list.placed, floor = list.floor, floors = list.floors }
   -- a boss lit before this paint (picked in the list: the map turned to its floor) keeps its line lit
   local litNow = dungeonCall("bossLitNow")
   if litNow ~= nil then Win.bossLight(litNow) end
@@ -4415,7 +5322,7 @@ function Win.bossPick(id)
   if not (r and isTable(r.row)) then return nil end
   local art = Win.artShown()
   local to = dungeonCall("bossGo", r.row, art and art.floor or nil)
-  dungeonCall("bossLight", id)
+  dungeonCall("bossClick", id, Win.view.bosses and Win.view.bosses.map, to)
   if to and isFn(st.setFloor) then st:setFloor(to) end
   Win.bossLight(id)
   return to
@@ -4791,6 +5698,7 @@ function Win.switchView(cur, d)
     call(w.viewNote, "Hide")
   else
     call(w.mapArea, "Hide")
+    if w.map and isFn(w.map.clearPlace) then w.map:clearPlace() end
     if st.picker then st.picker = false; call(w.picker, "Hide"); Win.pickLog.was = false; syncCatcher() end
     pcall(Win.hideLayers, "another view")
     local fr = viewFrameOf(cur, true)
@@ -4876,8 +5784,11 @@ function Win.paintOtherView(cur, d, env, W, bodyH)
     call(fr, "SetPoint", "TOPLEFT", w.body, "TOPLEFT", 0, 0)
     call(fr, "SetPoint", "BOTTOMRIGHT", w.body, "BOTTOMRIGHT", -colW, 0)
     call(fr, "Show")
-    if cur.layout and (cur.lw ~= vw or cur.lh ~= bodyH) then
-      cur.lw, cur.lh = vw, bodyH
+    -- (M1-236) laid out again at the same size too once the small face has taken late (the kit's faceEpoch): the
+    -- view measured its texts in the fall back's letters
+    local epoch = Skin().faceEpoch
+    if cur.layout and (cur.lw ~= vw or cur.lh ~= bodyH or cur.le ~= epoch) then
+      cur.lw, cur.lh, cur.le = vw, bodyH, epoch
       Win.viewLog.layouts = Win.viewLog.layouts + 1
       local ok, err = pcall(cur.layout, fr, vw, bodyH)
       if not ok then cur.err = "layout: " .. tostring(err); Win.viewLog.errors = Win.viewLog.errors + 1; bad = true
@@ -4915,7 +5826,24 @@ function Win.paintOtherView(cur, d, env, W, bodyH)
 end
 
 local painting = false
+local function statusMapLink(bg)
+  if bg == w.bgShown then return end
+  w.bgShown = bg
+  call(w.bgLink, bg and "Show" or "Hide")
+  call(w.bgName, bg and "Show" or "Hide")
+  if bg then call(w.bgName, "SetText", bg.name) end
+  call(w.status, "ClearAllPoints")
+  call(w.status, "SetPoint", "LEFT", bg and w.bgName or w.statusBar, bg and "RIGHT" or "LEFT", 12, 0)
+  call(w.status, "SetPoint", "RIGHT", w.coords, "LEFT", -16, 0)
+end
+
 local function paintNow(d)
+  -- A hover alone must not re-open a hidden column or lay out a slot. The old panel and the hub use the same news.
+  if w.viewShown == "zone" and next(d) == "hover" and next(d, "hover") == nil then
+    panel:lightRows()
+    paintHover()
+    return
+  end
   local K, Z = Skin(), Win.SIZE
   local env = Win.env()
   if st.zone == false then
@@ -4924,27 +5852,41 @@ local function paintNow(d)
     d = NS.State.all()
   end
   local W, H = size()
+  -- (M1-241) the hub on: its layout is worked out for the WHOLE window (the size saved), and the frame is cut for
+  -- the parts put away (setCut: its top left kept, so the map does not move)
+  if hubApplied and w.hub then W, H = fullSize() end
   local bodyH = H - Z.bar - Z.status - 2
   local mapW = W - 2 - Z.side
   -- S01a: the hub on, the body is cut by NS.Hub.rects (no status line; the bar is a holder)
   local R = hubApplied and w.hub and Win.hubRects(W, H) or nil
+  local cutAt = nil                                -- (M1-241) where this paint's cut put the frame (setCut's answer)
   if R then
+    -- A detail opened or closed can move all three boxes without changing the zone; a part put away or brought back
+    -- changes the window's own size (M1-241)
+    local prior = w.hub.R
+    if prior and ((prior.side.w == 0) ~= (R.side.w == 0) or (prior.shelf.h == 0) ~= (R.shelf.h == 0)
+      or not isTable(prior.win) or prior.win.w ~= R.win.w or prior.win.h ~= R.win.h) then d.map, d.chrome = true, true end
+    local _
+    _, cutAt = setCut(R)
     bodyH = R.side.h
     mapW = R.map.w
     placeHub(R)
   end
   Win.view.w, Win.view.h = W, H
+  if R then Win.view.w, Win.view.h, Win.view.whole = R.win.w, R.win.h, { w = W, h = H } end
   Win.view.error = nil
 
   -- wave C: the view the body shows. A change of view paints everything the new one needs.
   local cur = Win.currentView()
   if w.viewShown ~= cur.key then
+    K.edgeColour(w.edge, R and cur.key == "wiki" and K.MIDNIGHT.hubFrame or K.C.edge)
     d = Win.switchView(cur, d)
   end
   if d.view or d.chrome or d.find then Win.paintBar() end
-  if R then paintSlot("bar", R.bar, d, env) end
   if cur.key ~= "zone" then
+    statusMapLink(nil)
     if R then                              -- every hub slot but the bar gives its rectangle to the view (3.3.2)
+      paintSlot("bar", R.bar, d, env)
       for _, k in ipairs({ "shelf", "side", "sidePage", "mapTools" }) do hideSlot(w, k, "another view") end
       w.hub.sideHolds = false
       Win.view.hubSide = false
@@ -4973,6 +5915,8 @@ local function paintNow(d)
           local R2 = Win.hubRects(W, H)
           if R2 then
             R, bodyH, mapW = R2, R2.side.h, R2.map.w
+            local _, at2 = setCut(R, cutAt)
+            cutAt = at2 or cutAt
             placeHub(R)
             placeMapHub(R.map)
             Win.hubLog.reshaped = (Win.hubLog.reshaped or 0) + 1
@@ -4982,19 +5926,42 @@ local function paintNow(d)
     elseif w.map then placeMap(avW, avH) end
   end
   if d.map or d.chrome then paintCrumb(env) end
+  -- Read the map after it has been placed. On a continent the quest list
+  -- can still belong to the previous zone.
+  if R then
+    paintSlot("bar", R.bar, d, env)
+    -- (M1-241) the column put away: the window is never narrower than the top bar's least, which the bar knows once
+    -- it is built and arranged for this map (its crumbs, a battleground button, a floor): cut again when it moved
+    if R.sideHidden then
+      local R3 = Win.hubRects(W, H)
+      if R3 and R3.win.w ~= R.win.w then
+        R, bodyH, mapW = R3, R3.side.h, R3.map.w
+        local _, at3 = setCut(R, cutAt)
+        cutAt = at3 or cutAt
+        placeHub(R)
+        paintSlot("bar", R.bar, d, env)
+        Win.hubLog.barLeast = (Win.hubLog.barLeast or 0) + 1
+      end
+    end
+  end
+  statusMapLink(not R and w.map and w.map.model and w.map.model.battleground or nil)
 
   -- the panel: the list's head and the list, or the quest box (the hub on: the side rectangle, 3.3.2)
   if R then
     paintSide(R.side, d, env)
-    paintSlot("shelf", R.shelf, d, env)
+    -- (M1-241) the shelf put away: nothing of it is left (its slot hidden, its keyboard given back by HubShelf)
+    if R.shelfShut then hideSlot(w, "shelf", "put away") else paintSlot("shelf", R.shelf, d, env) end
   else
     panel:Layout(Z.side, bodyH)
     panel:Paint(d, env)
   end
-  Win.view.host = { view = "zone", column = true, w = mapW, h = bodyH, frame = true }
+  Win.view.host = { view = "zone", column = not R or R.side.w > 0, w = mapW, h = bodyH, frame = true }
 
   local markers = Win.view.markers
-  if d.map or d.marks or not markers then markers = paintMarkers(env) end
+  if d.map or d.marks or not markers then
+    markers = paintMarkers(env)
+    Win.syncCardMarks()
+  end
   if d.map or d.marks or d.hover then paintHover() end      -- MARKS2: the hovered quest's rings, nothing else
   if d.map or d.marks or d.list then paintKey(markers, (panel:Items())) end
   if d.picker or d.chrome or d.map then paintPicker(env) end
@@ -5010,7 +5977,9 @@ local function paintNow(d)
     Win.placeLayers(nil, "paint")
     pcall(Win.placeCoords)
   end
-  if R then paintSlot("mapTools", R.tools or R.map, d, env) end   -- the strip of one line under the map
+  -- the map's tools on the top bar (M1-238): painted last, when the zoom, the floor and the coordinates are all of
+  -- this paint
+  if R then paintSlot("mapTools", R.bar, d, env) end
 end
 
 function paint()
@@ -5068,10 +6037,8 @@ end
 -- player chose: a step on the hub's history) and the list keeps only those people's quests. -> true when done
 function Win.nearClick(mk)
   if not (isTable(mk) and isTable(mk.near) and type(mk.near.zone) == "string") then return false end
-  st:setZone(mk.near.zone, "map")
-  if st.zone ~= mk.near.zone then return false end
-  st:filterMarker({ key = mk.key, keys = mk.keys, ids = mk.ids, name = mk.name, givers = mk.givers })
-  return true
+  st:filterMarker(mk)
+  return st.zone == mk.near.zone
 end
 
 -- Wave C's contract: the quest box for a quest, from any view. In the zone view it is today's open (the list moves
@@ -5138,8 +6105,9 @@ end
 -- window, and its chip is drawn "on" only while it is open (review MT7). -> shown, or nil when it cannot be made
 -- S01a: anchor (optional) is the button the menu hangs from instead of the old Marks chip (S09 hands its own); then
 -- the button's "on" look is its owner's to draw, and onClose(why) (optional, ours) is called when the menu closes.
--- up = true (2026-12-14: the hub's Marks button is in the strip UNDER the map): the menu opens upward, its bottom
--- right corner over the button's top right, so it lies over the map while it is open and never leaves the window.
+-- up = true (2026-12-14, when the hub's Marks button was in a strip UNDER the map): the menu opens upward, its bottom
+-- right corner over the button's top right. Since M1-238 that button is on the top bar and hands no `up`: the menu
+-- opens downward from it, as from the old chip.
 function Win.marksMenu(show, anchor, onClose, up)
   if not w then return nil end
   if show == false and not w.marksMenu then return false end
@@ -5282,6 +6250,36 @@ function Win.tellShown(on)
   for _, fn in ipairs(shownFns) do pcall(fn, on) end
 end
 
+-- THE SMALL FACE TAKEN LATE (M1-236, Skin.lua): the client can refuse the small face's file at first, so the window
+-- may be built and drawn in the fall back. Each open asks again, after the paint, when its texts are on the screen
+-- (and for a few seconds after, the kit's doing; nothing once the face has taken). When it takes, the kit gives
+-- every text drawn in the fall back the face at its size in place and calls here: ONE full paint, the same one a
+-- change of size or of settings makes, lays out every row, column and box again with the new widths and heights.
+-- It runs LAST (the kit's second list): every part that lays out text has already laid itself out again in its own
+-- Skin.onSmallFace, and a measure kept between paints is forgotten by the kit's faceEpoch.
+do
+  local S = Skin()
+  if isTable(S) and isFn(S.onSmallFace) and isFn(S.askSmall) then
+    S.onSmallFace(function()
+      if not w then return end
+      -- THE WINDOW CLOSED (or the interface hidden) AT THE TAKE: nothing is painted and nothing of the window's
+      -- is forgotten. Its texts took the face in place already and every kept measure is forgotten by the kit's
+      -- faceEpoch; everything is marked, and the window's next opening (which marks everything and paints, as
+      -- every opening does) or its OnShow lays it all out for the face. Why not Win.paint() here: it also forgets
+      -- the marks model, and a window opened after that drew a tracked quest's box without the map's colour
+      -- (as any Win.paint() of a closed window does today; seen off-game in three scenes by the review of round
+      -- four, notes/small-face.md).
+      local okV, vis = call(w.frame, "IsVisible")
+      if not shown() or (okV and vis == false) then
+        markAll()
+        return
+      end
+      Win.paint()
+    end, true)
+    Win.onShown(function(on) if on then S.askSmall("when the window opened", S.SMALL_OPEN_SECONDS) end end)
+  end
+end
+
 -- The build, tried again on a later open after a failure, Win.BUILD_TRIES times in all (review WN3 with R24): a try
 -- that fails hides what it made (the game shows a new frame), says what failed once, and a later try makes its
 -- frames without the names the failed one took (freeName), so no name is made twice.
@@ -5342,6 +6340,7 @@ local function showWindow(force)
   if force or isTable(st.instance) then applyInstance() end
   Win.applyPlace(w)                     -- full screen is worked out again at every open (MAPWIN)
   call(w.frame, "Show")
+  if shown() then mapSound("IG_QUEST_LOG_OPEN") end
   paint()
   Win.youTicking(true)
   if w.hubMode == true or w.keyFrame then pcall(Win.takeKeys, w) end   -- S01b: the hub's Escape (never on the hub off)
@@ -5364,7 +6363,7 @@ end
 --   the state was asked while closed (noteAsk above: state:setView(k) then Win.toggle(true), as /candle table,
 --   /candle level and /candle find do; state:openQuest / setZone(pick) then toggle(true, true), as the marks on the
 --   game's map and the minimap do). keep no longer keeps anything by itself.
---   Win.toggle() (no argument: /candle, the minimap button, the key binding, the compartment) and Win.openHere (the
+--   Win.toggle() (no argument: /candle, the key binding, the compartment) and Win.openHere (the
 --   map and quest log keys) are plain opens: fresh, the asks forgotten.
 --   With the window already shown, openOn applies what it is given to the state as it is (no fresh state).
 -- -> true when the window is shown (openQuest / openZone check their own result)

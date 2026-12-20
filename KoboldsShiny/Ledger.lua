@@ -1,3 +1,4 @@
+if KoboldsShinyDataError then return end
 -- Kobold's Shiny: the leveling route, in game
 -- Plans from what the game shows right now: your real skill and cap, the recipes you know (from the collector),
 -- the price ladders of the last scan, vendor prices seen at vendors, what is in your bags. Any profession can be
@@ -116,7 +117,7 @@ local function applySell()
 end
 
 local function data()
-  if not db then db = E.load(KoboldsShinyData) end
+  if not db then db = assert(KoboldsShinyShared) end
   local v = type(KoboldsShinyScan_SellVersion) == "function" and KoboldsShinyScan_SellVersion() or 0
   if v ~= sellSeen then
     sellSeen = v
@@ -262,9 +263,8 @@ local function who()
   return s.profiles[s.profile], s.profile
 end
 -- "A" or "H": the active profile's faction, else the character's; nil when the game does not say.
-local sideReal = false   -- true while the character's own side is wanted whatever the profile
 local function sideOf()
-  local P = not sideReal and who() or nil
+  local P = who()
   if P then return P.faction end
   local f = try(UnitFactionGroup, "player")
   return (f == "Alliance" and "A") or (f == "Horde" and "H") or nil
@@ -526,8 +526,41 @@ end
 -- Engine options that have no default (nil = off) and the type each must have.
 local OPT_TYPE = { maxPoint = "number", skillBonus = "number" }
 
+-- What a trainer window showed in game beats every list (rule 3): a recipe's learn skill becomes the lowest one a
+-- trainer showed for it, at once, and goes back to the shared value when no reading has it any more. A recipe
+-- whose way to learn nobody knows ("?") that a trainer window listed is taught by a trainer from then on, at the fee
+-- that window asked (Heavy Mageweave Bandage, Runecloth Bandage ...). Only Shiny's own copy of the recipe changes,
+-- never Kobold DB's record.
+local overridden = {}   -- [recipe] = { v = the learn skill it had before, src = its way to learn before }
+local function liveLearn()
+  local d = data()
+  local now, listed = {}, {}
+  for _, g in pairs(NS.gameTrainers and NS.gameTrainers() or {}) do
+    for spell, v in pairs(g.spells or {}) do
+      listed[spell] = true
+      if v.skill and v.skill > 0 and (not now[spell] or v.skill < now[spell]) then now[spell] = v.skill end
+    end
+  end
+  for r, was in pairs(overridden) do
+    if not listed[r.id] then
+      r.learn, r.src, overridden[r] = was.v, was.src, nil
+    elseif not now[r.id] then
+      r.learn = was.v
+    end
+  end
+  for spell in pairs(listed) do
+    local r = d.byId[spell]
+    if r then
+      if not overridden[r] then overridden[r] = { v = r.learn, src = r.src } end
+      if now[spell] then r.learn = now[spell] end
+      if overridden[r].src == "?" then r.src = "T" end
+    end
+  end
+end
+
 -- The engine set up for one profession with everything the game knows right now.
 local function context(prof, st)
+  liveLearn()
   local S = settings()
   local items, d = realmItems(), data()
   local vend, vendAll = vendorPrices()
@@ -538,34 +571,73 @@ local function context(prof, st)
   local exclude = {}
   for id in pairs(S.exclude) do exclude[id] = true end
   -- What learning a recipe of this profession costs, once:
-  --   { cost = copper, 0 or nil (it cannot be got), how = "known" | "free" | "trainer" | "vendor" | "AH" | "unknown" | "none",
+  --   { cost = copper, 0 or nil (it cannot be got), how = "known" | "free" | "trainer" | "vendor" | "AH" | "none",
   --     vendor = a vendor's price, ah = the cheapest listing at the last scan, scanned = the recipe item was looked up,
-  --     unknown = true when it can be got but nobody knows the price (counted as 0 and flagged) }
-  -- A trainer recipe costs its fee. A recipe item costs the cheaper of a vendor and the auction house: the vendor
-  -- price is the one seen at a vendor in game when there is one, else the original game's price of a vendor this
-  -- character's faction can use (Places.lua; no discount applied, and limited stock is not known). With no vendor
-  -- and none listed it cannot be got and stays out of routes at every Recipes level. A vendor's item whose price
-  -- nobody recorded counts as 0 and is flagged.
+  --     unknown = true when it can be got but nobody knows the price (counted as 0 and flagged), item = the recipe
+  --     item priced }
+  -- Every way to learn it counts (a trainer and a recipe item, or two recipe items); the cheapest that can be had
+  -- wins, the first listed on a tie. A trainer costs his fee: the one the game asked at a trainer of this side when
+  -- one was read, else the recipe's own. A recipe item costs the cheaper of a vendor and the auction house: the
+  -- vendor price is the one seen at a vendor in game when there is one, else Kobold DB's recorded price, else the
+  -- game's list price, from a vendor this side can use for money alone (a real 0 stays 0). With no vendor and none
+  -- listed it cannot be got and stays out of routes at every Recipes level. A vendor's item whose price nobody knows
+  -- counts as 0 and is flagged.
   local side = sideOf()
-  -- A plan for somebody else (a profile): nothing read at vendors in game is used where the shipped list has a
-  -- price, because those prices carry the owner's own discounts. The shipped ones are the original game's, taken
-  -- less 5% for each of the profile's Bartering ranks (no reputation discount: a fresh character has none).
+  -- A plan for somebody else (a profile): what was read at vendors and trainers in game is not used where the game
+  -- has a list price, because those prices carry the owner's own discounts. The list price is taken less 5% for each
+  -- of the profile's Bartering ranks, once (no reputation discount: a fresh character has none); a recorded price,
+  -- already as somebody saw it, is never discounted again.
   local P = who()
   local barter = P and (1 - 0.05 * P.bartering) or 1
-  local shippedPat = {}   -- [recipe] = { [vendor name] = the shipped price of its recipe item }
-  local function shippedPrice(r, name)
-    local t = shippedPat[r]
-    if not t then
-      t = {}
-      shippedPat[r] = t
-      local PL = type(KoboldsShinyPlaces) == "table" and KoboldsShinyPlaces or nil
-      local text = PL and type(PL.get) == "table" and PL.get[r.id] or nil
-      for entry in (type(text) == "string" and text or ""):gmatch("[^;]+") do
-        local f = E.split(entry, "~")
-        if f[1] == "v" and f[2] and tonumber(f[5]) then t[f[2]] = tonumber(f[5]) end
+  local W = type(KoboldsShinyWhere) == "table" and KoboldsShinyWhere or nil
+  local function itemInfo(r, item)
+    local x = {}
+    local vp = (not P) and vendAll[item] or nil
+    if NS.vendorPrice and not P then   -- a vendor read in game first (his own price), else the recorded or list one
+      local p = try(NS.vendorPrice, r, item)
+      if p and (not vp or p < vp) then vp = p end
+    end
+    local sold, listed = vp ~= nil, 0
+    if (P or not vp) and NS.itemSources then
+      local base = P and W and W.base(item) or nil
+      for _, s in ipairs(NS.itemSources(r, item)) do
+        listed = listed + 1
+        if s.kind == "v" and not s.other and s.name ~= nil and not (s.gone and not s.limited)
+            and (s.side == nil or s.side == "" or s.side == "B" or side == nil or s.side == side) then
+          sold = true
+          local p = s.price
+          if P then   -- the list price less Bartering, once; a price somebody saw is kept as he saw it
+            if base then p = base * barter elseif s.list then p = nil end
+          end
+          if p and (not vp or p < vp) then vp = p end
+        end
       end
     end
-    return t[name]
+    -- the data says a vendor sells it and nothing says which: taken as sold, at a price nobody knows
+    if not sold and listed == 0 and item > 0 and item == r.pat and r.kind:find("vendor", 1, true) then sold = true end
+    local L = E.parseLadder(items[item])
+    local ah = L and #L.tiers > 0 and L.tiers[1][1] or nil
+    x.vendor, x.ah, x.scanned, x.item = vp, ah, L ~= nil, item
+    if vp and (not ah or vp <= ah) then
+      x.cost, x.how = vp, "vendor"
+    elseif ah then
+      x.cost, x.how = ah, "AH"
+    elseif sold then
+      -- A vendor your faction can use sells it, so it can be had for certain (owner, 2026-11-10: "Im ok with it
+      -- recommending ones you can buy from a vendor guaranteed"); the price nobody recorded counts as 0, flagged.
+      x.cost, x.how, x.unknown = 0, "vendor", true
+    else
+      -- a drop, a quest reward or a source nobody knows: only when one is on the auction house (owner, same day:
+      -- "if its a random drop it wouldnt unless its on the ah"), whatever the Recipes switch says
+      x.how = "none"
+    end
+    return x
+  end
+  local function better(a, b)   -- is way a cheaper than way b? One that can be had beats one that cannot
+    if not b or b.cost == nil then return a.cost ~= nil end
+    if a.cost == nil then return false end
+    if (a.unknown or false) ~= (b.unknown or false) then return not a.unknown end   -- a known price before a guess
+    return a.cost < b.cost
   end
   local linfo = {}
   local function learnInfo(r)
@@ -575,57 +647,37 @@ local function context(prof, st)
     linfo[r] = x
     if r.prof ~= prof or (st.known and st.known[r.id]) then
       x.cost, x.how = 0, "known"
+    elseif r.requiresKnown or r.src == "?" then
+      x.how = "none"
     elseif r.start or r.src == "A" then
       x.cost, x.how = 0, "free"
-    elseif r.src ~= "R" then
-      x.cost, x.how = r.fee or 0, "trainer"
     else
-      local vp = (not P) and r.pat > 0 and vendAll[r.pat] or nil
-      if NS.vendorPrice and not P then   -- a vendor read in game first (his own price), else the shipped one
-        local p = try(NS.vendorPrice, r)
-        if p and p > 0 and (not vp or p < vp) then vp = p end
-      end
-      local sold, listed = vp ~= nil, 0
-      if (P or not vp) and NS.sourcesOf then
-        for _, s in ipairs(NS.sourcesOf(r)) do
-          listed = listed + 1
-          if s.kind == "v" and not s.gone and (s.side == nil or s.side == "" or s.side == "B" or side == nil or s.side == side) then
-            sold = true
-            local p = s.price
-            if P then   -- the shipped price less Bartering; a vendor only known from a visit keeps the price he showed
-              local base = s.seen and shippedPrice(r, s.name) or ((not s.seen) and p) or nil
-              if base then p = base * barter end
-            end
-            if p and p > 0 and (not vp or p < vp) then vp = p end
-          end
+      local best
+      for _, p in ipairs(NS.pathsOf and NS.pathsOf(r) or {}) do
+        local way
+        if p.method == "trainer" then
+          local fee = (not P) and NS.seenFee and NS.seenFee(r.id, side) or nil
+          if fee == nil then fee = r.fee end
+          way = { cost = fee, how = "trainer" }
+        elseif p.method == "item" and p.item then
+          way = itemInfo(r, p.item)
+        elseif p.method == "automatic" then
+          way = { cost = 0, how = "free" }
         end
+        if way and better(way, best) then best = way end
       end
-      -- the data says a vendor sells it and nothing says which: taken as sold, at a price nobody knows
-      if not sold and listed == 0 and r.kind:find("vendor", 1, true) then sold = true end
-      local L = r.pat > 0 and E.parseLadder(items[r.pat]) or nil
-      local ah = L and #L.tiers > 0 and L.tiers[1][1] or nil
-      x.vendor, x.ah, x.scanned = vp, ah, L ~= nil
-      if vp and (not ah or vp <= ah) then
-        x.cost, x.how = vp, "vendor"
-      elseif ah then
-        x.cost, x.how = ah, "AH"
-      elseif sold then
-        -- A vendor your faction can use sells it, so it can be had for certain (owner, 2026-11-10: "Im ok with it
-        -- recommending ones you can buy from a vendor guaranteed"); the price nobody recorded counts as 0, flagged.
-        x.cost, x.how, x.unknown = 0, "vendor", true
-      else
-        -- a drop, a quest reward or a source nobody knows: only when one is on the auction house (owner, same day:
-        -- "if its a random drop it wouldnt unless its on the ah"), whatever the Recipes switch says
-        x.how = "none"
-      end
+      if not best and r.src ~= "R" then best = { cost = r.fee, how = "trainer" } end
+      if not best and r.src == "R" then best = itemInfo(r, r.pat) end
+      for k, v in pairs(best or { how = "none" }) do x[k] = v end
     end
     return x
   end
-  if P then   -- a recipe only the faction the profile is NOT on can learn
+  -- a recipe only the faction the plan is NOT for can learn (the profile's faction, else the character's)
+  if P then
     for _, r in ipairs(d.byProf[prof] or {}) do
-      if NS.lockedFor(r, P.faction) then exclude[r.id] = true end
+      if NS.lockedFor and NS.lockedFor(r, P.faction) then exclude[r.id] = true end
     end
-  elseif NS.factionLocked then   -- a recipe only the other faction can learn
+  elseif NS.factionLocked then
     for _, r in ipairs(d.byProf[prof] or {}) do
       if not (st.known and st.known[r.id]) and NS.factionLocked(r) then exclude[r.id] = true end
     end
@@ -634,15 +686,18 @@ local function context(prof, st)
   ctx = E.new(d, {
     ladder = function(id) return E.parseLadder(items[id]) end,
     vendor = function(id)
-      if P then   -- the shipped (original game's) price less the profile's Bartering, when there is one
+      if P then   -- the game's list price less the profile's Bartering, when a vendor sells it for money alone
         local it = d.items[id]
         if it and it.vp then return it.vp * barter end
       end
       return vend[id]
     end,
-    known = function(r) return r.prof == prof and st.known ~= nil and st.known[r.id] == true end,
+    known = function(r)
+      local list = r.prof == prof and st.known or others[r.prof]
+      return list ~= nil and list[r.id] == true
+    end,
     learnAt = function(r)
-      if r.prof == prof and st.known and st.known[r.id] and st.skill then return min(r.learn, st.skill) end
+      if r.prof == prof and st.known and st.known[r.id] and st.skill then return min(r.learn or st.skill, st.skill) end
       return nil
     end,
     canMake = function(r)
@@ -693,9 +748,10 @@ local function scanScope(prof, st, outputs)
   if S.recipes >= 2 then
     patterns = function(r) return not (st.known and st.known[r.id]) end
   end
-  return { skill = from, to = to, outputs = outputs, patterns = patterns,
+  return { skill = from, to = to, known = st.known, outputs = outputs, patterns = patterns,
     use = function(r)
       if st.known and st.known[r.id] then return true end
+      if r.requiresKnown then return false end
       if r.guess and S.recipes < 3 then return false end
       return r.src ~= "R" or S.recipes >= 2
     end }
@@ -704,30 +760,41 @@ end
 -- Where an unlearned recipe comes from, and what learning it costs: a trainer's fee, or for a recipe item the
 -- cheaper of a vendor and the cheapest listing (ctx.learnInfo, see context()). nil = nothing, or not known.
 local function learnText(ctx, r)
+  if r.src == "?" then return "learning method unknown", nil end
   if r.start then return "comes with the profession", nil end
-  if r.src == "R" then
-    local t = (r.pat > 0 and itemName(r.pat) or "a recipe item") .. (r.kind ~= "" and (" (" .. r.kind .. ")") or "")
-    local li = ctx.learnInfo and ctx.learnInfo(r) or nil
+  local li = ctx.learnInfo and ctx.learnInfo(r) or nil
+  -- the way the cost was worked out from: a recipe that a trainer teaches may be cheaper from its recipe item
+  local byItem = r.src == "R" or (li ~= nil and li.item ~= nil and (li.how == "vendor" or li.how == "AH"))
+  if byItem then
+    local pat = li and li.item or r.pat
+    local t = (pat > 0 and itemName(pat) or "a recipe item") .. (r.kind ~= "" and (" (" .. r.kind .. ")") or "")
     if not li then
       local L = r.pat > 0 and ctx.ladder(r.pat) or nil
       local price = L and #L.tiers > 0 and L.tiers[1][1] or nil
       if L and not price then t = t .. ", none on the AH" end
-      return t .. ", needs skill " .. r.learn, price
+      return t .. ", needs skill " .. (r.learn or "?"), price
     end
     if li.vendor then t = t .. ", vendor " .. money(li.vendor) elseif li.how == "vendor" then t = t .. ", vendor price not known" end
     if li.ah then t = t .. ", AH " .. money(li.ah) elseif li.scanned then t = t .. ", none on the AH" else t = t .. ", AH not scanned" end
-    return t .. ", needs skill " .. r.learn, (li.cost and li.cost > 0) and li.cost or nil
+    return t .. ", needs skill " .. (r.learn or "?"), (li.cost and li.cost > 0) and li.cost or nil
   end
-  return "trainer" .. (r.guess and "? (not confirmed)" or "") .. " at skill " .. r.learn .. (r.est and "~" or ""), r.fee > 0 and r.fee or nil
+  local fee = r.fee
+  if li and li.how == "trainer" then fee = li.cost end   -- the fee a trainer of this side asked in game, when read
+  return "trainer at skill " .. (r.learn or "?"), fee and fee > 0 and fee or nil
 end
 
 
 -- Everything a plan depends on, as one string: when it changes, the context and the route are made again.
 function NS.sigOf(prof, st, from, to)
   local S = settings()
-  local nVend = 0   -- the vendors seen and when: a second visit (new stock, new price) changes it too
+  local nVend = 0   -- the vendors and trainers seen and when: a second visit (new stock, new price) changes it too
   for _, m in pairs(type(collected().merchants) == "table" and collected().merchants or {}) do
     nVend = nVend + 1 + (type(m) == "table" and tonumber(m.time) or 0)
+  end
+  -- the trainers seen too: a new reading changes who teaches what, the fees and the learn skills at once
+  local nTrain = 0
+  for _, t in pairs(type(collected().trainers) == "table" and collected().trainers or {}) do
+    nTrain = nTrain + 1 + (type(t) == "table" and tonumber(t.time) or 0)
   end
   local P, name = who()   -- whose plan it is, and what of the profile the sums use
   -- the side too: vendor prices are only those read by a character of that side
@@ -738,39 +805,11 @@ function NS.sigOf(prof, st, from, to)
       tostring(type(leg) == "table" and tonumber(leg.time) or "") }, ":")
   end
   return table.concat({ prof, from, to, st.skill or 0, st.max or 0, st.nKnown or -1, S.recipes, S.sales,
-    S.fast and 1 or 0, priceVersion, nVend, whose }, "|")
+    S.fast and 1 or 0, priceVersion, nVend, nTrain, whose }, "|")
 end
 
--- Whether a recipe can only be learned by the faction that `faction` ("A" / "H") is not: every trainer, or every
--- vendor and quest, belongs to the other side. The same rule as NS.factionLocked (LedgerExtras.lua), for a side
--- that need not be the character's own.
-function NS.lockedFor(r, faction)
-  if faction ~= "A" and faction ~= "H" then return false end
-  local function open(s) return s == nil or s == "" or s == "B" or s == faction end
-  if r.src == "R" then
-    if not NS.sourcesOf then return false end
-    local list = NS.sourcesOf(r)
-    if #list == 0 then return false end
-    for _, s in ipairs(list) do
-      if (s.kind ~= "v" and s.kind ~= "q") or open(s.side) or s.sideGuess then return false end
-    end
-    return true
-  end
-  if not NS.trainersOf then return false end
-  -- the trainer lists are split by the character's own side there: asked with that side, whatever the profile
-  sideReal = true
-  local ok, mineList, other, anyTrainer = pcall(NS.trainersOf, r)
-  local own = sideOf()
-  sideReal = false
-  if not ok or anyTrainer then return false end
-  local usable, foreign = 0, 0
-  for _, n in ipairs(mineList or {}) do
-    if open(n.side) then usable = usable + 1 else foreign = foreign + 1 end
-  end
-  other = tonumber(other) or 0
-  if own ~= nil and own ~= faction then usable = usable + other else foreign = foreign + other end
-  return usable == 0 and foreign > 0
-end
+-- NS.lockedFor(r, faction): whether a recipe can only be learned by the side `faction` is not on, whatever side the
+-- character is (LedgerExtras.lua, with NS.factionLocked).
 
 -- ---- profiles: the calls the pages use -------------------------------------------------------------------------------
 NS.who = who            -- the active profile's table and name, or nil for "Me"
@@ -1181,7 +1220,7 @@ end
 function NS.recipeItems(r, into, seen)
   local ids, has = into or {}, seen or {}
   local function add(id)
-    if type(id) == "number" and id > 0 and not has[id] then
+    if E.scannable(id) and not has[id] then
       has[id] = true
       ids[#ids + 1] = id
       return true
@@ -1313,24 +1352,8 @@ function NS.rowMenu(row)
     add({ text = "Link in chat", func = function() NS.linkRow(row) end })
   end
   local r = row.recipe and data().byId[row.recipe] or nil
-  if r and NS.pin then   -- where to learn it: the first trainer or vendor with a known place, else the first
-    local target, word
-    if r.src ~= "R" and NS.trainersOf then
-      local list = NS.trainersOf(r)
-      for _, n in ipairs(list) do
-        if not target and n.x and n.y then target = n end
-      end
-      target, word = target or list[1], "trainer"
-    elseif r.src == "R" and NS.sourcesOf then
-      local first
-      for _, src in ipairs(NS.sourcesOf(r)) do
-        if src.kind == "v" then
-          first = first or src
-          if not target and src.x and src.y then target = src end
-        end
-      end
-      target, word = target or first, "vendor"
-    end
+  if r and NS.pin and NS.learnPlace then   -- where to learn it: the first trainer or vendor with a place, else the first
+    local target, word = NS.learnPlace(r)
     if target then
       gap()
       add({ text = "Pin " .. word .. " on map", tip = target.name .. ((target.zone and target.zone ~= "") and (", " .. target.zone) or ""),
@@ -1535,7 +1558,7 @@ end
 local RECIPES_TIP = {
   "Only recipes a trainer teaches, plus every recipe you already know.",
   "Also recipes from a recipe item that a vendor sells (a price nobody recorded is marked ? and counts as nothing) or that was on the auction house at the last scan. What the item costs is counted. Drops and quest rewards are used only while one is listed.",
-  "Also recipes whose source is a guess (marked as not confirmed). A recipe item that is neither sold by a vendor nor listed still stays out.",
+  "Also recipes whose way to learn them is a guess. A recipe item that is neither sold by a vendor nor listed still stays out.",
 }
 local SALES_ORDER = { "best", "vendor", "off" }
 local SALES_TIP = {
@@ -1599,7 +1622,7 @@ function NS.planBar(parent)
     end
     return { "Plan for " .. name, FACTION[P.faction] .. ", planned as a new character: no recipes known, skill from the range typed in (1 to 300 to start with), nothing from your bags.",
       "Legacy ranks: Working Overtime " .. P.overtime .. ", Master Chef " .. P.chef .. ", Bartering " .. P.bartering .. ".",
-      "Vendor prices are the original game's price list less 5% a Bartering rank, not what vendors showed you (those carry your own discounts). Auction prices are this realm's.",
+      "Vendor prices are the game's list prices less 5% a Bartering rank, not what vendors showed you (those carry your own discounts). Auction prices are this realm's.",
       "How well things sell still comes from your own auctions.",
       "Ranges, Buy / Make / Have it, where a product sells and skipped recipes are this profile's own." }
   end, 70, 170), 0)
@@ -2329,7 +2352,7 @@ function NS.scanList(cmd)
       for _, id in ipairs(ids) do seen[id] = true end
       local function add(r)
         local li = current.ctx.learnInfo and current.ctx.learnInfo(r)
-        if r.src == "R" and r.pat > 0 and not seen[r.pat] and li and li.how ~= "known" then
+        if r.src == "R" and E.scannable(r.pat) and not seen[r.pat] and li and li.how ~= "known" then
           seen[r.pat] = true
           ids[#ids + 1] = r.pat
         end
@@ -2409,7 +2432,7 @@ function NS.scanList(cmd)
   local have = {}
   for _, id in ipairs(ids) do have[id] = true end
   for _, r in ipairs(data().byProf[prof] or {}) do
-    if r.made > 0 and settings().sellPick[r.made] == "ah" and not have[r.made] then
+    if E.scannable(r.made) and settings().sellPick[r.made] == "ah" and not have[r.made] then
       have[r.made] = true
       ids[#ids + 1] = r.made
     end
@@ -2452,7 +2475,7 @@ function KoboldsShiny_QuickItems()
     if type(fn) == "function" then
       local ok, more = pcall(fn)
       for _, id in ipairs(ok and type(more) == "table" and more or {}) do
-        if type(id) == "number" and id > 0 and not seen[id] then
+        if E.scannable(id) and not seen[id] then
           seen[id] = true
           ids[#ids + 1] = id
         end
@@ -2693,7 +2716,7 @@ function NS.planText()
   put("Kobold's Shiny - leveling plan for " .. (P and (name .. " (" .. FACTION[P.faction] .. ", planned as a new character)") or (try(UnitName, "player") or "my character")))
   if P then
     put("Legacy ranks: Working Overtime " .. P.overtime .. ", Master Chef " .. P.chef .. ", Bartering " .. P.bartering
-      .. ". Vendor prices: the original game's list" .. (P.bartering > 0 and (" less " .. 5 * P.bartering .. "%") or "") .. ".")
+      .. ". Vendor prices: the game's list prices" .. (P.bartering > 0 and (" less " .. 5 * P.bartering .. "%") or "") .. ".")
     if P.note ~= "" then put("Note: " .. P.note) end
   end
   if c then

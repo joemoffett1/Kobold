@@ -13,18 +13,14 @@
 --   WikiPlace.build(id, variant, ctx) -> page model (the registered build)
 --
 -- Blocks, in the prototype's order and on its terms:
---   the atlas (variant A): the continent picker; the continent's map with a mark a zone (its name and range on
---     hover, a click opens it); the panel: the player's zone (Levels, Side, Quests, Flight points, Dungeons, "Read the
---     zone page") or "<continent>" facts (Zones, Dungeons, Flight points); "Zones by level" (the prototype's chart as
---     a list, a group a band of ten levels, in its order); "Zones of <continent>" (Zone, Levels, Side, Quests, Flight
---     points, Dungeons); then ours, asked for by the ticket: "Towns of <continent>".
+--   the atlas: the continent picker, numbered map and searchable zones open the zone overview. Separate
+--     tabs list zones with travel details, towns by name and zones grouped by their starting level.
 --   A dungeon floor's map number (Dire Maul 235 to 240) opens its dungeon's page (WPl.redirect, Wiki.open's redirect).
---   a zone (variant B): the lead; tabs Places, Quests, Creatures, People, Gathering; the info box: the map, The zone
+--   a zone: Overview, Map, Places, Quests, Drops, Creatures, People, Gathering; the info box: the map, The zone
 --     (Levels, Side, Continent, Quests), Flight points, Dungeons. No Neighbours row: the prototype has none and the
 --     data has no zone adjacency (map rectangles overlap too loosely).
---   a town (variant C): the lead; Who is here (People, Monsters; the objects; the rule's note), Quests given here,
---     Flights from here; the info box: the map at the town, The place (Zone, Area level, Side, Stands at, Flight
---     point), Services (one row a service, the prototype's grouping).
+--   a landmark: local services and starts, flights, and the same people on its map. A name-only subzone stays
+--     selected in its parent list.
 
 KoboldsCandleNS = KoboldsCandleNS or {}
 local NS = KoboldsCandleNS
@@ -44,8 +40,6 @@ local DOT = " \194\183 "
 WPl.LIMIT = 15
 WPl.NONE = "none known"
 WPl.LIST_KEEP = 30
-WPl.MARKS_NOTE = "~ worked out by Kobold's Compendium, not stated by the game \194\183 C counted in WoW Forever by players"
-  .. " \194\183 the original game's numbers are marked ~ too"
 -- layout only (the prototype's ICON): the zone's achievement icon beside the title
 WPl.ICON = { ["Alterac Mountains"] = "alteracmountains_01", ["Arathi Highlands"] = "arathihighlands_01",
   ["Ashenvale"] = "ashenvale_01", ["Azshara"] = "azshara_01", ["Badlands"] = "badlands_01", ["The Barrens"] = "barrens_01",
@@ -86,11 +80,11 @@ function WPl.sideText(s)
   return WPl.sideName(s) or "neither"
 end
 local function qside(s) return s == "H" and "Horde" or (s == "A" and "Alliance" or "Both sides") end
--- a level range: "~ 52 to 57"; "..." while it is worked out; nil (no data yet) when nothing gives one
+-- a level range: "52 to 57"; "..." while it is worked out; nil (no data yet) when nothing gives one
 function WPl.lvText(L)
   if L == nil then return "..." end
   if L.none then return nil end
-  return "~ " .. W().levels(L.lo, L.hi)
+  return W().levels(L.lo, L.hi)
 end
 local function lvShort(L) return (L and not L.none) and W().levels(L.lo, L.hi) or nil end
 local KIND_TAG = { zone = "Zone", dungeon = "Dungeon", raid = "Raid", battleground = "Battleground", category = "Quest category" }
@@ -124,38 +118,35 @@ function WPl.roleWords(r)
   return s ~= "" and s or nil
 end
 WPl.RANK = { [1] = "elite", [2] = "rare elite", [3] = "boss", [4] = "rare" }
--- the listed level; where the levels seen in Forever fall outside it, those beside it ("seen 52 to 53 C 12")
+-- Keep both ranges when the recorded levels extend beyond the listed ones.
 function WPl.creLevel(r)
   if r.nameOnly and not r.seen then return nil end
   local lo, hi = r.minLevel, r.maxLevel or r.minLevel
   local s = r.seen
   local seen = ""
   if s and (lo == nil or (tonumber(s[1]) or 0) < lo or (tonumber(s[2]) or 0) > (hi or 0)) then
-    seen = "  seen " .. W().levels(s[1], s[2]) .. (tonumber(s[3]) and (" C " .. num(s[3])) or " C")
+    seen = W().levels(s[1], s[2]) or ""
   end
   local base = W().levels(lo, r.maxLevel)
   if not base and seen == "" then return nil end
-  return (base or nd()) .. seen .. (WPl.RANK[r.rank] and (" " .. WPl.RANK[r.rank]) or "")
+  local levels = base and (base .. (seen ~= "" and (" / " .. seen) or "")) or seen
+  return levels .. (WPl.RANK[r.rank] and (" " .. WPl.RANK[r.rank]) or "")
 end
--- who it is friendly to, as the data says (WikiPlaceData.sideOfRow): "~ " before a guess (a creature the Quests part
--- lacks, its side guessed from its capital, its kills or its zone), nil when not known ("no data yet")
 WPl.SIDE_WORD = { AH = "both sides", A = "Alliance", H = "Horde", none = "hostile" }
 function WPl.friendly(r)
   local P = PD()
-  local s, guess
-  if isTable(P) and isFn(P.sideOfRow) then s, guess = P.sideOfRow(r)
+  local s
+  if isTable(P) and isFn(P.sideOfRow) then s = P.sideOfRow(r)
   elseif not r.nameOnly then s = r.sideFixed and "none" or (r.side or "none") end
   -- what the player's own side saw in Forever decides the list (PD.standing): the cell agrees with it (review SF6)
   local e = env()
   local side = e and (e.side == "A" or e.side == "H") and e.side or nil
   if side and isTable(P) and isFn(P.standing) then
     local st, _, seen = P.standing(r, side)
-    if seen and st == "friend" and (s == nil or s == "none") then return WPl.SIDE_WORD[side] .. " (seen)" end
-    if seen and st == "foe" and s ~= "none" then return "hostile (seen)" end
+    if seen and st == "friend" and (s == nil or s == "none") then return WPl.SIDE_WORD[side] end
+    if seen and st == "foe" and s ~= "none" then return "hostile" end
   end
-  local w = s and WPl.SIDE_WORD[s]
-  if not w then return nil end
-  return guess and ("~ " .. w) or w
+  return s and WPl.SIDE_WORD[s] or nil
 end
 -- the player's side, nil when not known yet (the lists' split: PD.standing)
 local function playerSide()
@@ -200,16 +191,18 @@ function WPl.hereDoes(r)
     local w = WPl.roleWords(r)
     return (WPl.friendly(r) or "") .. (w and (", " .. w) or "")
   end
-  if st == "unknown" then return WPl.roleWords(r) or "~ side not known" end
+  if st == "unknown" then return WPl.roleWords(r) or "side not known" end
   return WPl.friendly(r)
 end
--- a town's Who is here (the prototype's: Name, What they do, Level; a monster's "what they do" is its side)
 WPl.HERE_COLUMNS = {
-  { key = "name", title = "Name", kind = "link", min = 150, flex = 1, value = nameOf },
-  { key = "does", title = "What they do", min = 130, flex = 1, sortable = false,
-    value = function(r) return WPl.hereDoes(r) end, text = function(r) return WPl.hereDoes(r) or nd() end },
-  { key = "level", title = "Level", kind = "number", min = 60, flex = 0.3, align = "RIGHT", sortable = false,
-    value = function(r) return r.minLevel end, text = function(r) return WPl.creLevel(r) or nd() end },
+  { key = "name", title = "Person", kind = "link", min = 132, flex = 1, value = nameOf },
+  -- (M1-236) Service's least width 133 (130) and Location 86 wide (89: "56.5, 52.6" needs 54 with its padding):
+  -- "Gryphon Master, quest giver, flight master" was newly cut at the smallest window
+  { key = "does", title = "Service", min = 133, flex = 1.4, value = WPl.hereDoes },
+  { key = "at", title = "Location", width = 86 },
+  { key = "starts", title = "Starts", kind = "number", width = 60, align = "RIGHT" },
+  { key = "level", title = "Level", kind = "number", width = 64, align = "RIGHT",
+    value = function(r) return r.minLevel end, text = function(r) return WPl.creLevel(r) or "" end },
 }
 WPl.PLACE_COLUMNS = {
   { key = "name", title = "Place", kind = "link", min = 150, flex = 1, value = nameOf },
@@ -223,21 +216,24 @@ WPl.PLACE_COLUMNS = {
 }
 local function questName(r) return r.name or ("quest " .. tostring(r.quest)) end
 WPl.QUEST_COLUMNS = {
-  { key = "name", title = "Quest", kind = "link", min = 170, flex = 1, value = questName },
-  { key = "level", title = "Level", kind = "number", width = 50, align = "RIGHT",
-    text = function(r) return r.level and tostring(r.level) or nd() end, value = function(r) return r.level end },
-  { key = "giver", title = "Given by", kind = "link", min = 120, flex = 0.7,
-    value = function(r) return r.giverName end,
-    text = function(r) return r.giverName or (r.giver and tostring(r.giver)) or nd() end },
-  { key = "tag", title = "Kind", min = 60, flex = 0.3, drop = 1, value = function(r) return r.tag or "" end },
+  { key = "name", title = "Quest", kind = "link", min = 150, flex = 1.4, value = questName },
+  { key = "level", title = "Level", kind = "number", width = 48 },
+  { key = "minLevel", title = "Min", kind = "number", width = 40 },
+  { key = "giver", title = "Starts with", kind = "link", min = 143, flex = 1, value = function(r) return r.giverName end },
+  { key = "start", title = "Start zone", min = 100, flex = .8 },
+  { key = "turn", title = "Turn in to", kind = "link", min = 104, flex = .9, drop = 1 },
+  { key = "limits", title = "Limits", min = 75, flex = .65, drop = 2 },
+  { key = "tag", title = "Kind", min = 58, flex = .4, drop = 3 },
 }
 WPl.TOWN_QUEST_COLUMNS = {
-  { key = "name", title = "Quest", kind = "link", min = 170, flex = 1, value = questName },
-  { key = "level", title = "Level", kind = "number", width = 50, align = "RIGHT",
-    text = function(r) return r.level and tostring(r.level) or nd() end, value = function(r) return r.level end },
-  { key = "side", title = "Side", width = 74, value = function(r) return qside(r.side) end },
-  { key = "giver", title = "Given by", kind = "link", min = 120, flex = 0.7, value = function(r) return r.giverName end,
-    text = function(r) return r.giverName or nd() end },
+  { key = "name", title = "Quest", kind = "link", min = 137, flex = 1.5, value = questName,
+    text = function(r) return (questName(r):gsub(" %(part (%d+) of %d+%)$", DOT .. "%1")) end },
+  WPl.QUEST_COLUMNS[2],
+  { key = "minimum", title = "Min", kind = "number", width = 38, align = "RIGHT" },
+  { key = "giver", title = "Starts with", kind = "link", min = 105, flex = 1, value = function(r) return r.giverName end },
+  { key = "zone", title = "Start zone", kind = "link", min = 64, flex = .55, drop = 1 },
+  { key = "turnIn", title = "Turn in to", kind = "link", min = 121, flex = 1 },
+  { key = "limits", title = "Side / limit", min = 66, flex = .55 },
 }
 local function itemsText(items)
   local names = {}
@@ -254,7 +250,7 @@ WPl.GATHER_COLUMNS = {
   { key = "name", title = "What", min = 150, flex = 1, value = function(r) return r.name or "a node no table names" end },
   { key = "gives", title = "Gives", min = 150, flex = 1.2, value = function(r) return r.gives end },
   { key = "skill", title = "Skill", kind = "number", width = 52, align = "RIGHT",
-    value = function(r) return r.skill end, text = function(r) return r.skill and ("~ " .. r.skill) or (r.fish and "" or nd()) end },
+    value = function(r) return r.skill end, text = function(r) return r.skill and tostring(r.skill) or (r.fish and "" or nd()) end },
   { key = "spawns", title = "Spawns here", kind = "number", width = 76, align = "RIGHT",
     value = function(r) return r.spawns end, text = function(r) return r.spawns and num(r.spawns) or "" end },
 }
@@ -264,30 +260,44 @@ local function mins(s)
   return floor(s / 60) .. " min " .. (s % 60) .. " s"
 end
 WPl.FLIGHT_COLUMNS = {
-  { key = "to", title = "To", kind = "link", min = 140, flex = 1, value = function(r) return r.toName end,
-    text = function(r) return r.toName .. (r.through and "  through other points" or "") end },
+  { key = "to", title = "Destination", kind = "link", min = 125, flex = 1, value = function(r) return r.toName end },
   { key = "zone", title = "Zone", kind = "link", min = 110, flex = 0.7, value = function(r) return r.zoneName end,
     text = function(r) return r.zoneName or nd() end },
-  { key = "time", title = "Time", kind = "number", width = 110, align = "RIGHT", value = function(r) return r.seconds end,
+  { key = "time", title = "Duration", kind = "number", width = 96, align = "RIGHT", value = function(r) return r.seconds end,
     text = function(r)
-      if not r.seconds then return nd() end
-      return mins(r.seconds) .. (tonumber(r.flights) and (" C " .. num(r.flights)) or " C")
+      if not r.seconds then return "" end
+      return mins(r.seconds)
     end },
-  { key = "cost", title = "Cost", kind = "money", width = 70, align = "RIGHT", value = function(r) return r.cost end,
+  { key = "cost", title = "Base fare", kind = "money", width = 94, align = "RIGHT", value = function(r) return r.cost end,
     text = function(r) if r.through then return "" end return r.cost and W().money(r.cost) or nd() end },
-  { key = "yards", title = "Yards", kind = "number", width = 56, align = "RIGHT", value = function(r) return r.yards end,
+  { key = "side", title = "Side", width = 83 },
+  { key = "yards", title = "Yards", kind = "number", width = 60, drop = 1, align = "RIGHT", value = function(r) return r.yards end,
     text = function(r) if r.through then return "" end return r.yards and num(floor(r.yards + 0.5)) or nd() end },
 }
+-- Keep travel cells short. The complete names remain searchable and
+-- available on hover or keyboard focus, even if a column is dropped.
+local function travelCell(names)
+  if #names == 0 then return "none" end
+  if #names == 1 then return names[1] end
+  return names[1] .. " +" .. (#names - 1)
+end
+local function travelTip(r)
+  local lines = {}
+  if r.fps then lines[#lines + 1] = "Flight points: " .. r.fps end
+  if r.doors then lines[#lines + 1] = "Entrances: " .. r.doors end
+  return lines
+end
 WPl.ZONE_COLUMNS = {
-  { key = "name", title = "Zone", kind = "link", min = 130, flex = 1, value = nameOf },
-  { key = "levels", title = "Levels", min = 70, flex = 0.4, value = function(r) return r.lo or 99 end,
+  { key = "name", title = "Zone", kind = "link", min = 130, flex = 0.6, value = nameOf },
+  { key = "levels", title = "Levels", min = 70, flex = 0.1, value = function(r) return r.lo or 99 end,
     text = function(r) return WPl.lvText(r.L) or nd() end },
   { key = "side", title = "Side", width = 76, sortable = false, value = function(r) return WPl.sideText(r.side) end,
     text = function(r) return WPl.sideText(r.side) or nd() end },
   { key = "quests", title = "Quests", kind = "number", width = 54, align = "RIGHT", value = function(r) return r.quests end },
-  { key = "fps", title = "Flight points", min = 110, flex = 0.8, drop = 2, value = function(r) return r.fps end,
-    text = function(r) return r.fps or "none" end },
-  { key = "doors", title = "Dungeons", min = 90, flex = 0.6, drop = 1, value = function(r) return r.doors or "" end },
+  { key = "fps", title = "Flight points", min = 118, flex = 0.8, drop = 2, searchField = "fps",
+    value = function(r) return r.fps end, text = function(r) return r.flightsText end },
+  { key = "doors", title = "Entrances", min = 150, flex = 1, drop = 1, searchField = "doors",
+    value = function(r) return r.doors or "" end, text = function(r) return r.doorsText end },
 }
 WPl.TOWN_COLUMNS = {
   { key = "name", title = "Town", kind = "link", min = 140, flex = 1, value = nameOf },
@@ -305,6 +315,7 @@ local function waitOn(list)
   for _, w in ipairs(list) do if w and not w.ready then busy[#busy + 1] = w end end
   if #busy == 0 then return false end
   Wk.wait({
+    sharedAcrossTabs = true,
     step = function()
       for _, w in ipairs(busy) do
         if not w.ready and not w.cancelled then
@@ -337,41 +348,63 @@ local function hasWords(t, gather)
 end
 WPl.hasWords = hasWords
 
--- the zone's quests, in the prototype's order (Horde, Alliance, both; each by level), hidden and "not in the game
--- yet" ones left out (the prototype's note)
+-- A quest's filing zone and its pickup location are separate facts.
+local function zoneLimits(q)
+  local words, seen = {}, {}
+  local function names(set, records)
+    if not set then return end
+    for i, v in pairs(records) do
+      if not seen[v.name] and NS.Rules.inSet(set, i, records) then
+        words[#words+1], seen[v.name] = v.name, true
+      end
+    end
+  end
+  -- Full faction masks add no further race restrictions.
+  local restricted = false
+  for i, race in ipairs(NS.Rules.RACES) do
+    if (not q.side or race.side == q.side or q.side == "AH") and q.races
+      and not NS.Rules.inSet(q.races, i, NS.Rules.RACES) then restricted = true end
+  end
+  if restricted then names(q.races, NS.Rules.RACES) end
+  names(q.classes, NS.Rules.CLASSES)
+  table.sort(words)
+  return concat(words, ", ")
+end
+
+local function questRow(id, q, e)
+  local Q = NS.WikiQuest
+  local zone = Q.zoneOf(q, e) or EMPTY
+  local g = Q.people(q.starts, e, zone.map)[1] or EMPTY
+  local t = Q.people(q.ends, e, zone.map)[1] or EMPTY
+  local start = g.spot and g.spot.zone or (g.carried and "Item" or "Unknown")
+  local finish = t.spot and t.spot.zone
+  return { quest = id, name = Q.questName(id, e), level = (q.level or 0) > 0 and q.level or nil,
+    minLevel = q.minLevel, side = q.side, tag = q.tag, limits = zoneLimits(q), giver = g.id,
+    giverName = g.name or "Unknown", giverLink = g.link, start = start, turn = t.name or "Unknown",
+    turnLink = t.link, route = finish and finish ~= start and (start .. " to " .. finish) or start }
+end
+
+local function questTip(r)
+  local lines = { r.name, "Starts with " .. r.giverName .. " · " .. r.start, "Turn in to " .. r.turn,
+    qside(r.side) .. (r.limits ~= "" and (" · " .. r.limits) or "") }
+  if r.needs then lines[#lines+1] = r.needs == "Start" and r.needs or ("Needs " .. r.needs) end
+  if r.outside then lines[#lines+1] = "Quest zone · " .. r.outside end
+  return lines
+end
+
 local questKept = setmetatable({}, { __mode = "k" })
 function WPl.questRows(z)
   if not isTable(z) or not isTable(z.quests) then return {} end
   local hit = questKept[z.quests]
-  if hit then return hit end
-  local D, M = NS.DB, NS.Model
-  local e = env()
-  local side = mySide()
+  local Q, e = NS.WikiQuest, NS.WikiQuest.env()
+  local key = NS.Model.questVisibilityKey(e)
+  local items = KoboldDB and KoboldDB.part and KoboldDB.part("Items")
+  key = key .. "/" .. tostring(NS.Rules.raceIndex(e)) .. "/" .. tostring(NS.Rules.classIndex(e))
+  if hit and hit.key == key and hit.items == items and not NS.WikiData.stale(hit) then return hit.rows end
   local rows = {}
   for _, id in ipairs(z.quests) do
-    local hid = W().hidden("quest", id)
-    if not hid and isTable(M) and isFn(M.notInGameHidden) then
-      local ok, h = pcall(M.notInGameHidden, id, e)
-      hid = ok and h == true
-    end
-    if not hid then
-      local q = isTable(D) and isFn(D.quest) and D.quest(id, side) or nil
-      if isTable(q) then
-        local name = q.name
-        if isTable(M) and isFn(M.taggedName) then
-          local ok, n = pcall(M.taggedName, id, e)
-          if ok and type(n) == "string" then name = n end
-        end
-        local g = isTable(q.starts) and isTable(q.starts.npc) and q.starts.npc[1] or nil
-        local gname
-        if g and not W().hidden("creature", g) then
-          local WC = NS.WikiCreature
-          gname = isTable(WC) and isFn(WC.name) and WC.name(g) or nil
-        end
-        rows[#rows + 1] = { quest = id, name = name, level = (tonumber(q.level) or 0) > 0 and q.level or nil, side = q.side,
-          giver = g, giverName = gname, tag = q.tag }
-      end
-    end
+    local q = not Q.questHidden(id, e) and NS.DB.quest(id, Q.side(e))
+    if q then rows[#rows+1] = questRow(id, q, e) end
   end
   local order = { H = 0, A = 1 }
   table.sort(rows, function(a, b)
@@ -380,7 +413,7 @@ function WPl.questRows(z)
     if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) < (b.level or 0) end
     return a.quest < b.quest
   end)
-  questKept[z.quests] = rows
+  questKept[z.quests] = { key = key, rows = rows, of = NS.WikiData.dataOf(), items = items }
   return rows
 end
 local function questGroups(rows)
@@ -394,7 +427,11 @@ local function questGroups(rows)
   return out
 end
 local function questLink(r, key)
-  if key == "giver" then return r.giverName and { kind = "creature", id = r.giver } or nil end
+  if key == "turn" then return r.turnLink end
+  if key == "giver" then
+    if r.start then return r.giverLink end
+    return r.giverName and { kind = "creature", id = r.giver } or nil
+  end
   return { kind = "quest", id = r.quest }
 end
 
@@ -529,8 +566,166 @@ local function doorLink(d)
 end
 
 ---------------------------------------------------------------------------------------------------------------
--- The zone page (the prototype's variant B)
----------------------------------------------------------------------------------------------------------------
+-- A numbered place always has a list row, even without a pin. Keep a
+-- logical identifier so a later load or alphabetical sort cannot move it.
+local function location(id, name, link, x, y)
+  if not NS.WikiMap.validPoint(x, y, 100) then x, y = nil, nil end
+  return { id = id, link = link, name = name, x = x, y = y,
+    where = x and format("%.1f, %.1f", x, y) or "Unknown" }
+end
+
+local function placeRows(prows, doors, map, id)
+  local rows = {}
+  for _, r in ipairs(prows) do
+    local x, y = r.x, r.y
+    if not (x and y) and r.area and map then x, y = PD().areaPoint(map, { id = r.area }) end
+    rows[#rows+1] = location("place:" .. (r.area or r.name), r.name, townLink(id, r.name), x, y)
+  end
+  for _, d in ipairs(doors) do
+    rows[#rows+1] = location("door:" .. d.key, d.name, doorLink(d), d.x, d.y)
+  end
+  return rows
+end
+
+-- Use the focused tree's visible components, including prerequisites across
+-- zone boundaries. The standalone bucket is never itself a connected group.
+local function featured(key, z, qrows)
+  local cached = z.quests and questKept[z.quests]
+  if cached and cached.featured then return cached.featured end
+  local out = {}
+  if #qrows > 0 then
+    for _, g in ipairs(NS.WikiQuest.zoneGroups(key, z, NS.WikiQuest.env())) do
+      if not g.single and g.home >= 3 then
+        local joins, forks, endings, starts = false, false, 0, 0
+        for _, n in ipairs(g.nodes) do
+          if #n.before == 0 then starts = starts + 1 end
+          if #n.after == 0 then endings = endings + 1 end
+          if #n.before > 1 then joins = true end
+          if #n.after > 1 then forks = true end
+        end
+        local away = #g.nodes - g.home
+        out[#out+1] = { key = g.key, name = g.name, count = g.home, total = #g.nodes, nodes = g.nodes,
+          levels = g.levels, giver = g.giver, start = g.nodes[1].start,
+          path = endings > 1 and plural(endings, "ending") or (joins and forks) and "Splits and rejoins"
+            or joins and "Joins" or starts == 1 and "Linear" or "Branches",
+          zones = away > 0 and (g.home .. " here · " .. away .. " away") or "All here" }
+      end
+    end
+    table.sort(out, function(a, b)
+      if a.count ~= b.count then return a.count > b.count end
+      if a.total ~= b.total then return a.total > b.total end
+      if a.name ~= b.name then return a.name < b.name end
+      return a.key < b.key
+    end)
+  end
+  if cached and cached.rows == qrows then cached.featured = out end
+  return out
+end
+
+local function stepNeeds(n, numbers)
+  local required, other, alternatives = {}, {}, {}
+  for _, id in ipairs(n.any) do alternatives[id] = true end
+  for _, id in ipairs(n.before) do
+    local a = alternatives[id] and other or required
+    a[#a+1] = numbers[id]
+  end
+  if #other > 0 then
+    local words = concat(other, " or ")
+    required[#required+1] = #required > 0 and ("(" .. words .. ")") or words
+  end
+  return #required == 0 and "Start" or concat(required, " + ")
+end
+
+local function chainSections(sections, key, z, qrows, picks)
+  local groups = featured(key, z, qrows)
+  local active = groups[1]
+  for _, g in ipairs(groups) do if g.key == picks.zoneChain then active = g end end
+  sections[#sections+1] = list("Featured quest chains", groups, {
+    -- (M1-236) the chain's least width 216 (214) and Starts with 148 (150): a chain's name at its least width was
+    -- newly cut by a pixel
+    { key = "name", title = "Chain", kind = "link", min = 216, flex = 1.45,
+      colour = function(g, palette) if active == g and palette then return palette.pgGold end end },
+    { key = "levels", title = "Levels", width = 52 },
+    { key = "total", title = "Quests", kind = "number", width = 48 },
+    { key = "giver", title = "Starts with", min = 148, flex = 1.1, drop = 2 },
+    { key = "path", title = "Path", min = 86, flex = .4, drop = 3 },
+    { key = "zones", title = "Quest zones", min = 96, flex = .55, drop = 1 },
+  }, function(g) return { pick = "zoneChain", key = g.key } end, {
+    empty = "No chains with three or more local quests.",
+    headLink = { text = "All quest trees", kind = "questTrees", id = key },
+    tip = function(g) return { g.name, g.giver, g.path, g.zones, g.start } end })
+  if not active then return end
+  local numbers, steps = {}, {}
+  local Q, e = NS.WikiQuest, NS.WikiQuest.env()
+  for i, n in ipairs(active.nodes) do numbers[n.id] = i end
+  for i, n in ipairs(active.nodes) do
+    local r = questRow(n.id, NS.DB.quest(n.id, Q.side(e)), e)
+    r.step, r.needs, r.outside = i, stepNeeds(n, numbers), n.outside
+    if r.outside then r.route = r.start .. " · " .. r.outside end
+    steps[i] = r
+  end
+  local c = WPl.QUEST_COLUMNS
+  sections[#sections+1] = list(active.name, steps, {
+    { key = "step", title = "Step", kind = "number", width = 44 },
+    c[1], c[2], { key = "minLevel", title = "Min", kind = "number", width = 40, drop = 2 },
+    { key = "needs", title = "Needs", min = 64, flex = .25 },
+    { key = "giver", title = "Starts with", kind = "link", min = 114, flex = 1, drop = 1, value = c[4].value },
+    { key = "route", title = "Route or dungeon", min = 142, flex = 1.1 },
+  }, questLink, { key = "zoneSteps:" .. active.key, tip = questTip })
+end
+
+-- Keep the overview's destinations in the same coordinate system as
+-- the embedded map, leading with travel, then other located places.
+local function around(name, prows, mapped, doors, id)
+  local rows = {}
+  for i, p in ipairs(prows) do
+    local spot = mapped and mapped[i]
+    rows[#rows+1] = { name = p.name, id = p.area or p.name, has = p.has or (p.level and ("Area level " .. p.level)),
+      where = spot and spot.where or "Unknown", link = townLink(id, p.name),
+      rank = p.has and 2 or spot and spot.x and 3 or 4 }
+  end
+  for i, door in ipairs(doors) do
+    local spot = mapped[#prows+i]
+    rows[#rows+1] = { name = door.name, id = spot.id, has = DOOR_WORD[door.kind],
+      where = spot.where, rank = 1, link = spot.link }
+  end
+  table.sort(rows, function(a,b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    return a.name < b.name
+  end)
+  return list("Around " .. name, rows, {
+    { key = "name", title = "Place", kind = "link", min = 142, flex = 1 },
+    { key = "has", title = "Look for", min = 124, flex = 1 },
+    { key = "where", title = "Location", width = 98 },
+  }, function(r) return r.link end)
+end
+
+-- Only the active visit owns the expanded item/source pairs. HubZoneJob
+-- resolves rates through DB.dropRate. Never cancel or refilter its shelf.
+local dropJob
+local function zoneDrops(map, busy)
+  local placeholder = { title = "Drops", kind = "list", loading = true }
+  if not map or not NS.HubZoneJob then return { title = "Drops", kind = "empty", what = "No drop data." } end
+  if busy then return placeholder end
+  local hub = NS.HubZoneJob.start(map)
+  if not hub.ready then
+    W().wait({ step = hub.step })
+    return placeholder
+  end
+  if hub.missing then return { title = "Drops", kind = "empty", what = "Drop data unavailable." } end
+  local visit, revision = W().visit(), NS.HubDrops.logRevision
+  local e = NS.WikiQuest.env()
+  local visibility = NS.Model.questVisibilityKey(e)
+  local job = dropJob
+  if not job or job.visit ~= visit or job.hub ~= hub or job.revision ~= revision or job.visibility ~= visibility then
+    job = { visit = visit, hub = hub, revision = revision, visibility = visibility }
+    dropJob = job
+    NS.WikiItem.acquisitions({ drops = true, zoneItems = hub.all }, false, e, nil, job)
+  end
+  if job.result then return job.result end
+  W().wait({ step = job.step, cancel = function() if dropJob == job then dropJob = nil end end })
+  return placeholder
+end
 
 function WPl.zoneModel(key, ctx)
   ctx = isTable(ctx) and ctx or {}
@@ -546,36 +741,35 @@ function WPl.zoneModel(key, ctx)
   local scan = map and P.scan(map) or nil
   local doors = doorRows(map)
   local LI = P.levelIndex()
-  waitOn({ scan, #doors > 0 and LI or nil })
+  local jobs = {}
+  if scan then jobs[#jobs+1] = scan end
+  if #doors > 0 then jobs[#jobs+1] = LI end
+  local side = NS.WikiQuest.side()
+  local names
+  if ctx.full and not NS.Model.warmNames(side, 200) then
+    names = { step = function() names.ready = NS.Model.warmNames(side, 200) end }
+    jobs[#jobs+1] = names
+  end
+  local busy = waitOn(jobs)
+  -- Tab sections are evaluated after Wiki.wait stops accepting work.
+  local drops = ctx.tab == "drops" and zoneDrops(map, busy)
   local L = P.levels(key, scan)
   local F = P.flights(map)
   local towns = map and P.towns(map) or EMPTY
-  local qrows = WPl.questRows(z)
-  local nq = isTable(z.quests) and #z.quests or 0
+  local qrows = not names and WPl.questRows(z) or EMPTY
+  local nq = not names and #qrows or nil
   local picks = isTable(ctx.picks) and ctx.picks or EMPTY
 
   local zside = P.zoneSide(key)          -- the Compendium part's area: "A" | "H" | "neither" | nil (no data)
   local prows = WPl.partsRows(map, id, key)
-  local m = { title = name, tag = KIND_TAG[kind] or "Zone", icon = WPl.icon(name), notes = { WPl.MARKS_NOTE } }
+  local m = { title = name, tag = KIND_TAG[kind] or "Zone", icon = WPl.icon(name) }
   local sub = {}
-  if lvShort(L) then sub[#sub + 1] = "Levels ~ " .. lvShort(L) end
+  if lvShort(L) then sub[#sub + 1] = "Levels " .. lvShort(L) end
   if WPl.sideName(zside) then sub[#sub + 1] = WPl.sideName(zside) end
   if cname then sub[#sub + 1] = cname end
   m.sub = #sub > 0 and concat(sub, DOT) or nil
 
-  -- the lead (the prototype's words)
-  local lead = name .. " is a " .. (kind == "zone" and "zone" or kind) .. (cname and (" in " .. cname) or "")
-    .. (lvShort(L) and (", for levels " .. lvShort(L) .. " (worked out)") or "") .. ". "
-    .. "The database names " .. plural(#prows, "place") .. " in it, " .. plural(#F, "flight point") .. " and "
-    .. plural(nq, "quest") .. "."
-  if (kind == "dungeon" or kind == "raid") then lead = lead .. " Its own page is in Dungeons and raids." end
-  if #doors > 0 then
-    local names = {}
-    for _, d in ipairs(doors) do names[#names + 1] = d.name end
-    lead = lead .. " Dungeon door" .. (#doors > 1 and "s" or "") .. " here: " .. concat(names, ", ") .. "."
-  end
-  m.lead = lead
-  -- a dungeon's own page and the doors: links of their own (a lead is plain text)
+  if ctx.tab == "parts" then m.lead = plural(#prows, "place") .. " in " .. name .. "." end
   local facts = {}
   if kind == "dungeon" or kind == "raid" then
     facts[#facts + 1] = { label = "Its own page", value = name, link = { kind = "dungeon", id = key } }
@@ -592,38 +786,53 @@ function WPl.zoneModel(key, ctx)
     nC, nP = #split[2], #split[1]
   end
   local loadingScan = scan ~= nil and not scan.ready
-  m.tabsAt = "body"
+  local mapped
+  if map then mapped = placeRows(prows, doors, map, id) end
+  m.tabsAt = "head"
   m.tabs = {
+    { key = "overview", label = "Overview", sections = function()
+      local sections = {}
+      if names then sections[1] = { kind = "loading" }
+      else chainSections(sections, key, z, qrows, picks) end
+      sections[#sections+1] = around(name, prows, mapped, doors, id)
+      return sections
+    end },
+    { key = "map", label = "Map", sections = function()
+      local rows = mapped or placeRows(prows, doors, map, id)
+      local spec = { zone = name, label = name, map = map }
+      local sections = NS.WikiMap.embed(spec, rows, picks, "Places")
+      if not names then chainSections(sections, key, z, qrows, picks) end
+      return sections
+    end },
     { key = "parts", label = "Places", count = #prows, sections = function()
       local areas = P.hasAreas() and P.zoneArea(key) ~= nil
       return { list(nil, prows, WPl.PLACE_COLUMNS, function(r) return townLink(id, r.name) end,
-        { limit = 50, note = (areas and "Level is the area level the game files give."
-            or "Level is the area level the game files give: not in the shipped data yet.")
-          .. " Where is the middle of the place's quest-hub or map marks, in percent of the zone map. Places are the"
-          .. (areas and " areas the game files name in the zone," or "") .. " names the game showed"
-          .. " in the zone, the named places and the flight points." }) }
+        { limit = 50, note = (areas and "Level shows the area level." or "Area levels are unavailable.")
+          .. " Where gives the center of the place's quest or map markers as a percentage of the zone map."
+          .. " Places include named locations and flight points." }) }
     end },
-    { key = "quests", label = "Quests", count = #qrows, sections = function()
-      if #qrows == 0 then return { list(nil, nil, WPl.QUEST_COLUMNS) } end
-      return { { kind = "list", columns = WPl.QUEST_COLUMNS, groups = questGroups(qrows), link = questLink,
-        note = "Quests marked \"not in the game yet\" are left out." } }
+    { key = "quests", label = "Quests", count = nq, sections = function()
+      if names then return { { kind = "loading" } } end
+      return { { title = "Quests", kind = "list", columns = WPl.QUEST_COLUMNS, groups = questGroups(qrows),
+        link = questLink, tip = questTip, empty = "No quests here.",
+        headLink = { text = "Quest trees", kind = "questTrees", id = key } } }
+    end },
+    { key = "drops", label = "Drops", sections = function()
+      return { drops }
     end },
     { key = "creatures", label = "Creatures", count = nC, sections = function()
       local rows = split and split[2] or {}
       return { list(nil, rows, WPl.CREATURE_COLUMNS, creatureLink, { loading = loadingScan or nil, limit = 50,
         note = "Creatures are the ones your side can attack here (the other side's people are under People)."
           .. " Spawns here counts the creature's points in this zone. A creature known by name only shows \"no data"
-          .. " yet\" for its level; \"~\" before its side is a guess (its capital, a service, a guard's name, its"
-          .. " kills)."
-          .. " \"seen\" levels are the levels counted in WoW Forever, shown where they fall outside the listed ones." }) }
+          .. " yet\" for its level." }) }
     end },
     { key = "people", label = "People", count = nP, sections = function()
       local rows = split and split[1] or {}
       return { list(nil, rows, WPl.PEOPLE_COLUMNS, creatureLink, { loading = loadingScan or nil, limit = 50,
-        note = "People are creatures friendly to your side or both, the ones the data gives no side (Friendly to"
-          .. " \"no data yet\"; a creature with only a kill list and no role is under Creatures), then the other"
-          .. " side's people (attackable: their side under Does). What they do comes"
-          .. " from their title, the game's npc flags and what the data says they sell, teach or give." }) }
+        note = "Friendly people appear first, followed by those whose side is unknown and then the opposing side."
+          .. " Creatures known only as kill targets appear under Creatures."
+          .. " The Does column shows each person's role and, for attackable enemies, their side." }) }
     end },
     { key = "gather", label = "Gathering", sections = function()
       local G = map and WPl.gatherGroups(map) or nil
@@ -633,8 +842,7 @@ function WPl.zoneModel(key, ctx)
         return { s }
       end
       return { { kind = "list", columns = WPl.GATHER_COLUMNS, groups = G,
-        note = "Herbs and ore are the database's one list of gathering nodes, the same one Professions shows. Spawns"
-          .. " here counts the node's points in this zone. Skill is the original game's lock (~)." } }
+        note = "Professions lists the same herb and ore nodes. Spawns here counts each node's locations in this zone." } }
     end },
   }
 
@@ -652,7 +860,7 @@ function WPl.zoneModel(key, ctx)
       { "Levels", WPl.lvText(L) },
       { "Side", WPl.sideText(zside) },
       cname and { label = "Continent", value = cname, link = { kind = "place", id = cmap } } or { "Continent", nil },
-      { "Quests", num(nq) },
+      { "Quests", nq and num(nq) or "..." },
     } },
   }
   local fr = {}
@@ -668,16 +876,22 @@ function WPl.zoneModel(key, ctx)
     local dr = {}
     for _, d in ipairs(doors) do
       local lv = lvShort(d.L)
-      dr[#dr + 1] = { label = DOOR_WORD[d.kind] or "Dungeon", value = d.name .. (lv and ("  ~ " .. lv) or ""), link = doorLink(d) }
+      dr[#dr + 1] = { label = DOOR_WORD[d.kind] or "Dungeon", value = d.name .. (lv and ("  " .. lv) or ""), link = doorLink(d) }
     end
     groups[#groups + 1] = { title = "Dungeons", rows = dr }
+  end
+  if pic and map then
+    pic.preview = "map"
+    for _, r in ipairs(mapped) do
+      if r.x and r.y then pic.x, pic.y, pic.label = r.x, r.y, r.name break end
+    end
   end
   m.infobox = { picture = pic, groups = groups }
   return m
 end
 
 ---------------------------------------------------------------------------------------------------------------
--- The town page (the prototype's variant C)
+-- Landmarks and subzones
 ---------------------------------------------------------------------------------------------------------------
 
 -- Services: the prototype's svc(): one row per service, in its order, the names of everyone giving it joined. A box
@@ -692,7 +906,10 @@ function WPl.services(people)
     for _, r in ipairs(people or EMPTY) do if hasFlag(r.flags, sv[1]) then who[#who + 1] = r end end
     if #who > 0 then
       local names = {}
-      for i, r in ipairs(who) do names[i] = r.name end
+      for i, r in ipairs(who) do
+        local opposing = PD().standing(r, playerSide()) == "theirs"
+        names[i] = (opposing and (WPl.friendly(r) .. DOT) or "") .. r.name
+      end
       out[#out + 1] = { label = sv[2], value = concat(names, ", "), link = #who == 1 and creatureLink(who[1]) or nil }
     end
   end
@@ -700,172 +917,257 @@ function WPl.services(people)
   return out
 end
 
+-- Local people may start quests filed under another zone. Their actual
+-- pick-up location here is independent of the quest's filing and turn-in.
+local function limits(q)
+  local R = NS.Rules
+  local races, classes, all = {}, {}, true
+  if q.races then
+    for i, r in ipairs(R.RACES) do
+      if not q.side or q.side == "AH" or q.side == r.side then
+        if R.inSet(q.races, i, R.RACES) then races[#races+1] = r.name else all = false end
+      end
+    end
+  end
+  if q.classes then
+    for i, c in pairs(R.CLASSES) do if R.inSet(q.classes, i, R.CLASSES) then classes[#classes+1] = c.name end end
+    table.sort(classes)
+  end
+  local who = (#races > 0 and not all) and concat(races, ", ") or qside(q.side)
+  return #classes > 0 and who .. DOT .. concat(classes, ", ") or who
+end
+
+local function startsHere(people, key, z, supplement)
+  local ids, byId, rows = {}, {}, {}
+  local e = env() or {}
+  for _, p in ipairs(people) do ids[#ids+1], byId[p.id] = p.id, p end
+  if #ids == 0 then return rows end
+  if supplement and not supplement.ready and W().wait(supplement) then return rows, nil, true end
+  local starts, limited = PD().questsBy(ids, key, supplement)
+  for _, start in ipairs(starts) do
+    local id = start.quest
+    local q = not NS.WikiQuest.questHidden(id, e) and NS.DB.quest(id, e.side)
+    if q then
+      -- The Book includes both factions. Use the quest's faction to
+      -- disambiguate chain names even for the opposing character.
+      local naming = (q.side == "A" or q.side == "H") and q.side ~= e.side and { side = q.side } or e
+      -- The other faction's name index may still be cold. Let the
+      -- page pump build it incrementally before asking for tagged names.
+      local side = naming.side
+      if not NS.Model.warmNames(side, 0) and W().wait({
+        step = function() return not NS.Model.warmNames(side, 80) end,
+      }) then return {}, nil, true end
+      local finish = NS.WikiQuest.people(q.ends, e, z.map)[1]
+      local row = { quest = id, name = NS.WikiQuest.questName(id, naming), level = q.level and q.level > 0 and q.level or nil,
+        minimum = q.minLevel, giver = start.giver, giverName = byId[start.giver].name, zone = z.name,
+        turnIn = finish and finish.name, destination = finish and finish.link, limits = limits(q) }
+      rows[#rows+1] = row
+      for giver in pairs(start.givers) do
+        local p = byId[giver]
+        p.starts = (p.starts or 0) + 1
+        p.quests[id] = true
+      end
+    end
+  end
+  table.sort(rows, function(a, b)
+    if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) < (b.level or 0) end
+    return a.quest < b.quest
+  end)
+  return rows, limited and ("Only quests filed in " .. z.name .. " are listed.") or nil
+end
+
+local function personAt(person, x, y)
+  local pts = person.pts or EMPTY
+  local px, py, nearest
+  for i = 1, #pts-1, 2 do
+    local dx, dy = pts[i] - (x or pts[i]), pts[i+1] - (y or pts[i+1])
+    local distance = dx*dx + dy*dy*4/9
+    if not nearest or distance < nearest then px, py, nearest = pts[i], pts[i+1], distance end
+  end
+  local row = location(person.id, person.name, creatureLink(person), px, py)
+  row.at, row.quests, row.flight = row.where, {}, hasFlag(person.flags, 8)
+  -- Keep counts and the nearest point local to this visit, off the zone scan.
+  return setmetatable(row, { __index = person })
+end
+
+local function flightsAt(fps)
+  local P = PD()
+  local direct, through = {}, {}
+  for _, f in ipairs(fps) do
+    for _, r in ipairs(P.flightsFrom(f)) do
+      local tk = r.to.map and P.keyOf(r.to.map) or nil
+      local tz = tk and rawget(_G, "KoboldDB") and KoboldDB.zone(tk) or nil
+      -- the town the point stands in ("Crossroads" is the town "The Crossroads"; review 2026-12-13)
+      local townName
+      for _, tw in ipairs(r.to.map and P.towns(r.to.map) or EMPTY) do
+        if P.fpIs(r.to, tw.name) then townName = tw.name break end
+      end
+      local rows = r.through and through or direct
+      rows[#rows + 1] = { id = f.id .. "/" .. r.to.id, pointSide = f.side, side = WPl.sideName(f.side),
+        toName = P.fpName(r.to),
+        townName = townName, zoneName = isTable(tz) and tz.name or nil, zoneId = tk and P.idOf(tk) or nil,
+        toMap = r.to.map, seconds = r.seconds, flights = r.flights, cost = r.cost, yards = r.yards, through = r.through }
+    end
+  end
+  local function link(r, k)
+    if not r.zoneId then return nil end
+    if k == "zone" then return { kind = "place", id = r.zoneId } end
+    return townLink(r.zoneId, r.townName or r.toName)
+  end
+  local flights = {}
+  if #direct > 0 then flights[1] = list("Flights from here", direct, WPl.FLIGHT_COLUMNS, link) end
+  if #through > 0 then
+    flights[#flights+1] = list("Through routes", through, WPl.FLIGHT_COLUMNS, link,
+      { note = "These trips pass through other flight points." })
+  end
+  return flights, #direct
+end
+
 function WPl.townModel(key, tname, ctx)
   local P = PD()
   local z = P.zone(key) or {}
-  local id = P.idOf(key)
-  local zname = tostring(z.name or key)
+  local id, zname = P.idOf(key), tostring(z.name or key)
   local map = type(z.map) == "number" and z.map or nil
   local t = map and P.town(map, tname) or nil
   if not t and map then
-    -- the area "The Crossroads" is the town "Crossroads" (a flight point's name)
     for _, tw in ipairs(P.towns(map)) do if ("The " .. tw.name) == tname then t = tw break end end
   end
-  -- the area of that name inside the zone (the Compendium part's areas): its level, side, parent and places inside
   local area = P.subArea(key, tname)
   local za = area and P.zoneArea(key) or nil
   local parent = (area and area.parent and za and area.parent ~= za.id) and P.area(area.parent) or nil
-  local scan = map and P.scan(map) or nil
-  local sub = {}
-  if area and WPl.sideName(area.side) then sub[#sub + 1] = WPl.sideName(area.side) end
-  sub[#sub + 1] = zname
-  local m = { title = tname, tag = "Place", sub = concat(sub, DOT), sections = {} }
-  local S = m.sections
-  m.lead = tname .. " is a place in " .. zname .. (parent and (", inside " .. parent.name) or "") .. "."
-  local kids = {}
-  if area then
-    for _, a in ipairs(P.subAreas(key) or EMPTY) do if a.parent == area.id then kids[#kids + 1] = a.name end end
-    table.sort(kids)
-    if #kids > 0 then m.lead = m.lead .. " It holds " .. concat(kids, ", ") .. "." end
-  end
-  local f1 = { { label = "Zone", value = zname, link = placeLink(key) } }
-  if parent then f1[#f1 + 1] = { label = "Inside", value = parent.name, link = townLink(id, parent.name) } end
-  for _, k in ipairs(kids) do f1[#f1 + 1] = { label = "Holds", value = k, link = townLink(id, k) } end
-  m.facts = { f1 }
-
-  -- who is here
-  local here
-  if t then
-    here = P.here(map, t, scan, playerSide())
-    if here == nil then waitOn({ scan }) end
-  elseif area and isFn(P.areaHere) then
-    -- no town in the data (Goldshire, Valley of Trials, Hearthglen): the part's areaPeople when it offers it
-    here = P.areaHere(map, area, scan, playerSide())
-  end
-  if here == nil and t then
-    S[#S + 1] = { title = "Who is here", kind = "list", rows = EMPTY, columns = WPl.HERE_COLUMNS, loading = true }
-  elseif here == nil then
-    -- the prototype's townPage for a place with no marks and no named place: Who is here, "no data yet" (an empty
-    -- list draws that one line), no Quests given here, Services "no data yet"
-    S[#S + 1] = { title = "Who is here", kind = "list", rows = EMPTY, columns = WPl.HERE_COLUMNS }
-  else
-    local G = {}
-    if #here.people > 0 then G[#G + 1] = { title = "People", rows = here.people, limit = #here.people } end
-    if #here.monsters > 0 then G[#G + 1] = { title = "Monsters", rows = here.monsters, limit = #here.monsters } end
-    local note
-    if here.how == "near" then
-      note = "Rough rule: the database names no place here that creatures are counted at, so these are the creatures"
-        .. " with a spawn point within " .. P.NEAR .. " percent of the map of the place's marks."
-    elseif here.how == "place" then
-      note = "Each creature and object is counted at the named place nearest its spawn points (within 6 percent of the"
-        .. " zone map), and these are the ones counted at " .. concat(here.places, ", ") .. "."
-        .. " \"seen\" levels are the levels counted in WoW Forever, shown where they fall outside the listed ones."
-    end
-    if #G > 0 then
-      S[#S + 1] = { title = "Who is here", kind = "list", columns = WPl.HERE_COLUMNS, groups = G, link = creatureLink, note = note }
-    else
-      S[#S + 1] = { title = "Who is here", kind = "list", rows = EMPTY, columns = WPl.HERE_COLUMNS, note = note }
-    end
-    if #here.objects > 0 then
-      local names = {}
-      for i, o in ipairs(here.objects) do if i <= 12 then names[#names + 1] = o.name end end
-      S[#S + 1] = { kind = "text", text = "Objects here: " .. concat(names, ", ")
-        .. (#here.objects > 12 and (" and " .. (#here.objects - 12) .. " more") or "") }
-    end
-    -- quests given here
-    local ids = {}
-    for _, r in ipairs(here.people) do ids[#ids + 1] = r.id end
-    local qs = P.questsBy(ids, key)
-    local D, M = NS.DB, NS.Model
-    local e = env()
-    local rows = {}
-    local nameOfId = {}
-    for _, r in ipairs(here.people) do nameOfId[r.id] = r.name end
-    for _, q in ipairs(qs) do
-      local hid = W().hidden("quest", q.quest)
-      if not hid and isTable(M) and isFn(M.notInGameHidden) then
-        local ok, h = pcall(M.notInGameHidden, q.quest, e)
-        hid = ok and h == true
-      end
-      local rec = (not hid) and isTable(D) and isFn(D.quest) and D.quest(q.quest, mySide()) or nil
-      if isTable(rec) then
-        local nm = rec.name
-        if isTable(M) and isFn(M.taggedName) then
-          local ok, n = pcall(M.taggedName, q.quest, e)
-          if ok and type(n) == "string" then nm = n end
-        end
-        rows[#rows + 1] = { quest = q.quest, name = nm, level = (tonumber(rec.level) or 0) > 0 and rec.level or nil,
-          side = rec.side, giver = q.giver, giverName = nameOfId[q.giver] }
-      end
-    end
-    table.sort(rows, function(a, b)
-      if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) < (b.level or 0) end
-      return a.quest < b.quest
-    end)
-    if #rows > 0 then
-      S[#S + 1] = list("Quests given here", rows, WPl.TOWN_QUEST_COLUMNS, questLink)
-    end
-  end
-
-  -- flights from here
-  local fps = t and t.fps or EMPTY
-  if #fps > 0 then
-    local rows = {}
-    for _, f in ipairs(fps) do
-      for _, r in ipairs(P.flightsFrom(f)) do
-        local tk = r.to.map and P.keyOf(r.to.map) or nil
-        local tz = tk and rawget(_G, "KoboldDB") and KoboldDB.zone(tk) or nil
-        -- the town the point stands in ("Crossroads" is the town "The Crossroads"; review 2026-12-13)
-        local townName
-        for _, tw in ipairs(r.to.map and P.towns(r.to.map) or EMPTY) do
-          if P.fpIs(r.to, tw.name) then townName = tw.name break end
-        end
-        rows[#rows + 1] = { toName = P.fpName(r.to), townName = townName, zoneName = isTable(tz) and tz.name or nil, zoneId = tk and P.idOf(tk) or nil,
-          toMap = r.to.map, seconds = r.seconds, flights = r.flights, cost = r.cost, yards = r.yards, through = r.through }
-      end
-    end
-    S[#S + 1] = list("Flights from here", rows, WPl.FLIGHT_COLUMNS, function(r, k)
-      if k == "zone" and r.zoneId then return { kind = "place", id = r.zoneId } end
-      if k == "to" and r.zoneId then return townLink(r.zoneId, r.townName or r.toName) end
-      return nil
-    end, { note = "Cost and length of the path come from the game files. Times were measured in WoW Forever: the number"
-      .. " after C is the number of flights timed. A trip through other points has no single cost or length." })
-  end
-
-  -- the info box
   local x, y = t and t.x, t and t.y
-  -- no town in the data: the client's own marker of the area (the part's areaPoint, guarded) when it has one
-  if not (x and y) and area and map and isFn(P.areaPoint) then x, y = P.areaPoint(map, area) end
-  local fpWord
-  if #fps > 0 then
-    local w = {}
-    for _, f in ipairs(fps) do w[#w + 1] = WPl.sideName(f.side) or "side not known" end
-    fpWord = concat(w, ", ")
+  if not (x and y) and area and map then x, y = P.areaPoint(map, area) end
+  local scan = map and P.scan(map) or nil
+  local here
+  if t then here = P.here(map, t, scan, playerSide())
+  elseif area then here = P.areaHere(map, area, scan, playerSide()) end
+  local loading = t and not here
+  if loading then waitOn({ scan }) end
+  local people = {}
+  for _, r in ipairs(here and here.people or EMPTY) do people[#people+1] = personAt(r, x, y) end
+  local supplement = #people > 0 and P.markedStarts(env()) or nil
+  local quests, coverage, pending = startsHere(people, key, z, supplement)
+  -- Lead with the people a visitor can look up by service or quest.
+  -- Keep the full People tab in standing order.
+  local featured = {}
+  for i, r in ipairs(people) do featured[i], r.hasRole = r, WPl.roleWords(r) ~= nil end
+  table.sort(featured, function(a, b)
+    local x1, x2 = a.starts or 0, b.starts or 0
+    if x1 ~= x2 then return x1 > x2 end
+    if a.hasRole ~= b.hasRole then return a.hasRole end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.id < b.id
+  end)
+  local fps = t and t.fps or EMPTY
+  local flights, direct = flightsAt(fps)
+  local m = { title = tname, tag = "Place", sub = zname, tabsAt = "head" }
+  local facts = { { label = "Zone", value = zname, link = placeLink(key) } }
+  if parent then facts[#facts+1] = { label = "Inside", value = parent.name, link = townLink(id, parent.name) } end
+  facts[#facts+1] = { "Exploration level", area and tonumber(area.level) or nil }
+  facts[#facts+1] = { "Side", area and WPl.sideText(area.side or "neither") or nil }
+  facts[#facts+1] = { "Stands at", (x and y) and format("%.1f, %.1f", x, y) or nil }
+  for _, f in ipairs(fps) do
+    local at = f.x and f.y and format("%.1f, %.1f", f.x, f.y)
+    facts[#facts+1] = { "Flight point", (WPl.sideName(f.side) or "Unknown") .. (at and DOT .. at or "") }
   end
-  local services
-  if here == nil and t then
-    services = { { "Services", "..." } }
-  elseif not here then
-    services = { { "Services", nil } }
-  else
-    services = WPl.services(here.people)
+  if area then
+    for _, a in ipairs(P.subAreas(key) or EMPTY) do
+      if a.parent == area.id then facts[#facts+1] = { label = "Holds", value = a.name, link = townLink(id, a.name) } end
+    end
   end
-  local prow = { { label = "Zone", value = zname, link = placeLink(key) } }
-  if parent then prow[#prow + 1] = { label = "Inside", value = parent.name, link = townLink(id, parent.name) } end
-  prow[#prow + 1] = { "Area level", area and tonumber(area.level) or nil }
-  -- the prototype's sideText(a.side) (places.js townPage): an area the game files give no side says "neither", as the
-  -- zone pages do (PD.zoneSide); "no data yet" only without the area (fix round of the wiring review)
-  prow[#prow + 1] = { "Side", area and WPl.sideText(area.side or "neither") or nil }
-  prow[#prow + 1] = { "Stands at", (x and y) and format("%.1f, %.1f", x, y) or nil }
-  prow[#prow + 1] = { "Flight point", fpWord or "none" }
+  local services = #people > 0 and WPl.services(here.people) or { { "Services", loading and "..." or nil } }
   m.infobox = {
-    picture = map and { zone = zname, map = map, x = x, y = y, label = tname } or nil,
-    groups = {
-      { title = "The place", rows = prow },
-      { title = "Services", rows = services },
-    },
+    picture = map and x and y and { zone = zname, map = map, x = x, y = y, label = tname, preview = "map" } or nil,
+    groups = { { title = "The place", rows = facts }, { title = "Services", rows = services } },
   }
+  -- Dungeon doors are zone travel links, never evidence of a local service.
+  local travel = {}
+  for _, d in ipairs(map and P.doors(map) or EMPTY) do
+    local link = doorLink(d)
+    if link then travel[#travel+1] = { label = DOOR_WORD[d.kind], value = d.name, link = link } end
+  end
+  if #travel > 0 then m.infobox.groups[3] = { title = "In " .. zname, rows = travel } end
+  local function questSection(who)
+    local rows = quests
+    if who then
+      rows = {}
+      for _, q in ipairs(quests) do
+        if who.quests[q.quest] then
+          rows[#rows+1] = setmetatable({ giver = who.id, giverName = who.name }, { __index = q })
+        end
+      end
+    end
+    return list(who and ("Starts with " .. who.name) or "Quests starting here", rows, WPl.TOWN_QUEST_COLUMNS,
+      function(r, k)
+        if k == "zone" then return placeLink(key) end
+        if k == "turnIn" then return r.destination end
+        return questLink(r, k)
+      end, { key = who and ("starts:" .. who.id) or "starts",
+        empty = #people > 0 and "No recorded starts." or "Local quest givers unknown.", note = coverage,
+        loading = pending or loading })
+  end
+  local function mapSections()
+    local spec = { zone = zname, label = tname, map = map }
+    if #people == 0 then spec.x, spec.y = x, y end
+    local sections, who = NS.WikiMap.embed(spec, people, ctx and ctx.picks or EMPTY, "People")
+    if who then
+      if who.flight then
+        -- The selected master determines the network, not the player.
+        -- Only exclude a known opposing point. Shared routes stay visible.
+        local side, guessed = P.sideOfRow(who)
+        local exclude = not guessed and (side == "A" and "H" or side == "H" and "A")
+        for _, fl in ipairs(flights) do
+          local rows = {}
+          for _, route in ipairs(fl.rows) do
+            if not exclude or route.pointSide ~= exclude then rows[#rows+1] = route end
+          end
+          if #rows > 0 then
+            sections[#sections+1] = list(fl.title, rows, fl.columns, fl.link,
+              { key = fl.title .. ":" .. who.id, note = fl.note })
+          end
+        end
+      end
+      sections[#sections+1] = questSection(who)
+    end
+    return sections
+  end
+  local mapTab = { key = "map", label = "Map", sections = mapSections }
+  -- Preserve incoming name variants. Unknown membership is never filled
+  -- with everyone standing in the parent zone.
   if not t and not area then m.lead = tname .. " is not a place the data names in " .. zname .. "." end
+  if not loading and (t or area) and not (x and y) and #fps == 0 and #people == 0
+    and (not here or (#here.monsters == 0 and #here.objects == 0)) then
+    local places = list("Places in " .. zname, WPl.partsRows(map, id, key), WPl.PLACE_COLUMNS,
+      function(r) return townLink(id, r.name) end, { rowKey = nameOf, initialId = tname })
+    m.tabs = { { key = "parts", label = "Places", count = #places.rows, sections = { places } }, mapTab }
+    return m
+  end
+
+  local note = here and here.how == "near" and ("Nearby people are within " .. P.NEAR .. "% of this place on the zone map.") or nil
+  local function peopleSection(rows, maxVisible)
+    return list("People & services", rows, WPl.HERE_COLUMNS, creatureLink,
+      { loading = loading, note = note, maxVisible = maxVisible })
+  end
+  local overview = { peopleSection(featured, 8) }
+  if direct > 0 then
+    overview[2] = list("Flights from here", flights[1].rows, WPl.FLIGHT_COLUMNS, flights[1].link, { maxVisible = 4 })
+  end
+  if #people > 0 then overview[#overview+1] = questSection() end
+  m.tabs = {
+    { key = "overview", label = "Overview", sections = overview },
+    mapTab,
+    { key = "people", label = "People", count = #people > 0 and #people or nil, sections = function()
+      local s = peopleSection(people)
+      if here then s.groups = { { title = "People", rows = people }, { title = "Monsters", rows = here.monsters } } end
+      local sections = { s }
+      if here and #here.objects > 0 then
+        sections[2] = list("Objects", here.objects, { { key = "name", title = "Object", flex = 1 } })
+      end
+      return sections
+    end },
+    { key = "quests", label = "Quests", count = #people > 0 and not pending and #quests or nil, sections = { questSection() } },
+  }
+  if #flights > 0 then m.tabs[#m.tabs+1] = { key = "flights", label = "Flights", count = direct, sections = flights } end
   return m
 end
 
@@ -873,39 +1175,31 @@ end
 -- The atlas (the prototype's variant A): the section's own page, and the continents' place pages
 ---------------------------------------------------------------------------------------------------------------
 
--- The atlas map's height (the prototype's is 592 of a 668 picture; the page's column is narrower)
-WPl.ATLAS_MAP_H = 400
 -- a zone's level label on the continent map: "52-57", "12", or "." for none (the prototype's lvShort)
 function WPl.mapLabel(L)
   if not L or L.none then return "\194\183" end
   if L.lo == L.hi then return tostring(L.lo) end
   return L.lo .. "-" .. L.hi
 end
--- the marks of the continent map: one for each zone, at the middle of the zone's own map put on the continent's (the
--- game's own map rectangles: KoboldDB.mapWorld / worldMap; no hand-placed spot); its name and level label show on
--- hover (WikiPage's markTips), a click opens the zone
+-- Project each zone's centre into continent percentages for the shared
+-- embedded map. Keep rows without coordinates in the same numbered list.
 function WPl.atlasMarks(cmap, rows)
   local K = rawget(_G, "KoboldDB")
-  if not (isTable(K) and isFn(K.mapWorld) and isFn(K.worldMap)) then return nil end
-  local out = {}
+  local project = isTable(K) and isFn(K.mapWorld) and isFn(K.worldMap)
   for _, r in ipairs(rows) do
-    local map = r.map
-    if map then
-      local ok, inst, north, west = pcall(K.mapWorld, map, 50, 50)
+    r.where, r.tip = WPl.lvText(r.L) or "Unknown", r.name .. ": " .. WPl.mapLabel(r.L)
+    r.link = { kind = "place", id = r.id }
+    if project and r.map then
+      local ok, inst, north, west = pcall(K.mapWorld, r.map, 50, 50)
       if ok and inst and north and west then
-        local ok2, x, y = pcall(K.worldMap, cmap, inst, north, west)
-        x, y = ok2 and tonumber(x) or nil, ok2 and tonumber(y) or nil
-        if x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100 then
-          -- the label on hover only: anchored on their points the labels pile up where zones are small or a city
-          -- stands in its zone (Undercity in Tirisfal Glades, Ironforge in Dun Morogh), and no label is moved aside
-          -- by a guessed width (the prototype's hand-placed spots are not the game's)
-          out[#out + 1] = { x = x / 100, y = y / 100, text = "", tip = r.name .. ": " .. WPl.mapLabel(r.L),
-            link = { kind = "place", id = r.id }, key = r.key, name = r.name }
+        local valid, x, y = pcall(K.worldMap, cmap, inst, north, west)
+        if valid and NS.WikiMap.validPoint(tonumber(x), tonumber(y), 100) then
+          r.x, r.y = tonumber(x), tonumber(y)
         end
       end
     end
   end
-  return out
+  return rows
 end
 -- the zone the player stands in, when it is one of the continent's zones: its row in PD.contZones, else nil
 function WPl.playerZone(cmap, zs)
@@ -915,20 +1209,14 @@ function WPl.playerZone(cmap, zs)
   for _, z in ipairs(zs) do if z.map == map then return z end end
   return nil
 end
--- the prototype's aboutZone for a zone: Levels, Side, Quests, Flight points, Dungeons, and the way to its page
+-- Reuse the zone row so the panel and the directory always agree.
 function WPl.zonePanel(z)
-  local P = PD()
-  local L = P.levels(z.key)
-  local q = P.zone(z.key)
-  local fn, seen = {}, {}
-  for _, f in ipairs(P.flights(z.map)) do local n = P.fpName(f) if not seen[n] then seen[n] = true fn[#fn + 1] = n end end
-  local line = { { "Levels", WPl.lvText(L) }, { "Side", WPl.sideText(P.zoneSide(z.key)) },
-    { "Quests", num(q and isTable(q.quests) and #q.quests or 0) }, { "Flight points", #fn > 0 and concat(fn, ", ") or "none" } }
-  local dn = {}
-  for _, d in ipairs(z.map and P.doors(z.map) or EMPTY) do dn[#dn + 1] = d.name end
-  if #dn > 0 then line[#line + 1] = { "Dungeons", concat(dn, ", ") } end
-  -- the prototype's head link "Read the zone page", as a link line of its own (a box's label column is short)
-  return { line, { { label = "Zone", value = "Read the zone page", link = { kind = "place", id = z.id } } } }
+  local details = travelTip(z)
+  local line = { { "Levels", WPl.lvText(z.L), tip = #details > 0 and details or nil },
+    { "Side", WPl.sideText(z.side) }, { "Quests", z.quests and num(z.quests) or "..." },
+    { "Flight points", z.flightsText } }
+  if z.doors then line[#line + 1] = { "Entrances", z.doorsText } end
+  return { line }
 end
 WPl.CHART_COLUMNS = {
   { key = "name", title = "Zone", kind = "link", min = 160, flex = 1, sortable = false, value = nameOf },
@@ -959,8 +1247,19 @@ function WPl.levelChart(rows)
     rows = #groups == 0 and EMPTY or nil, link = function(r) return { kind = "place", id = r.id } end }
 end
 
-function WPl.atlas(cmap, landing)
+-- M1-224: an older Kobold DB without the reference tables names no continent: each of the atlas's tabs says an update
+-- is needed (it drew "Zones of " .. nil, a blank tab)
+local function atlasUpdateNeeded()
+  local function says() return { { kind = "text", text = PD().UPDATE_NEEDED } } end
+  return { title = "Places", tag = "Atlas", sub = PD().UPDATE_NEEDED, tabsAt = "head", tabs = {
+    { key = "overview", label = "Overview", sections = says }, { key = "zones", label = "Zones", sections = says },
+    { key = "towns", label = "Towns", sections = says }, { key = "levels", label = "By level", sections = says } } }
+end
+WPl.ATLAS_MAPS = { [947] = true, [1414] = true, [1415] = true }   -- Azeroth and the continents: the atlas's own ids
+
+function WPl.atlas(cmap, landing, ctx)
   local P = PD()
+  if not P.REFERENCE then return atlasUpdateNeeded() end
   cmap = P.CONT_NAME[cmap] and cmap or 1415
   local cname = P.CONT_NAME[cmap]
   local LI = P.levelIndex()
@@ -969,9 +1268,8 @@ function WPl.atlas(cmap, landing)
   local nz = #P.contZones(1415) + #P.contZones(1414)
   local nf = #P.flights(1415) + #P.flights(1414)
   local inst = P.instances()
-  local m = { title = landing and "Places" or cname, tag = "Atlas", sections = {}, notes = { WPl.MARKS_NOTE } }
-  m.sub = nz .. " zones" .. DOT .. nf .. " flight points" .. DOT .. inst.dungeon .. " dungeons" .. DOT .. inst.raid .. " raids"
-  local S = m.sections
+  local m = { title = landing and "Places" or cname, tag = "Atlas", sections = {} }
+  m.sub = "Both continents" .. DOT .. nz .. " zones" .. DOT .. nf .. " flight points" .. DOT .. inst.dungeon .. " dungeons" .. DOT .. inst.raid .. " raids"
   local rows, ndoors, nfp = {}, 0, #P.flights(cmap)
   for _, z in ipairs(zs) do
     local L = P.levels(z.key)
@@ -985,9 +1283,9 @@ function WPl.atlas(cmap, landing)
       -- the prototype's count (contDoors) is dungeons and raids; the column also names battlegrounds
       if d.kind == "dungeon" or d.kind == "raid" then ndoors = ndoors + 1 end
     end
-    local q = P.zone(z.key)
     rows[#rows + 1] = { key = z.key, id = z.id, map = z.map, name = z.name, L = L, lo = L and not L.none and L.lo or nil,
-      hi = L and not L.none and L.hi or nil, quests = q and isTable(q.quests) and #q.quests or 0, side = P.zoneSide(z.key),
+      hi = L and not L.none and L.hi or nil, quests = P.questCount(z.key), side = P.zoneSide(z.key),
+      flightsText = travelCell(fn), doorsText = travelCell(dn),
       fps = #fn > 0 and concat(fn, ", ") or nil, doors = #dn > 0 and concat(dn, ", ") or nil }
   end
   table.sort(rows, function(a, b)
@@ -995,45 +1293,80 @@ function WPl.atlas(cmap, landing)
     if x ~= y then return x < y end
     return a.name < b.name
   end)
-  -- the continent picker (the prototype's two buttons): a choice opens that continent's page; the zones' level labels
-  -- on the map (the prototype's cmap(): its range, "." for none), each at the middle of the zone's own map
-  local sel = WPl.playerZone(cmap, zs)
-  S[#S + 1] = { kind = "map", map = { zone = cname, map = cmap, label = cname, marks = WPl.atlasMarks(cmap, rows) },
-    height = WPl.ATLAS_MAP_H,
-    picker = { name = "continent", label = "Continent", selected = tostring(cmap),
-      options = { { key = "1415", label = "Eastern Kingdoms" }, { key = "1414", label = "Kalimdor" } },
-      onPick = function(k) W().open("place", tonumber(k)) end } }
-  -- the panel beside the map (the prototype's aboutZone): the zone the player stands in, when it is on this continent,
-  -- else the continent's counts
-  if sel then
-    S[#S + 1] = { title = sel.name, kind = "facts", facts = WPl.zonePanel(sel) }
-  else
-    S[#S + 1] = { title = cname, kind = "facts", facts = { { { "Zones", num(#zs) }, { "Dungeons", num(ndoors) },
-      { "Flight points", num(nfp) } } } }
+  local picks, bookmark = ctx and ctx.picks or {}, ctx and ctx.bookmark or {}
+  local visit = W().visit()
+  local picker = { name = "continent", label = "Continent", selected = tostring(cmap),
+    options = { { key = "1415", label = "Eastern Kingdoms" }, { key = "1414", label = "Kalimdor" } },
+    onPick = function(k) if W().visit() == visit and tonumber(k) ~= cmap then W().open("place", tonumber(k)) end end }
+  local function overview()
+    if bookmark.zone == nil then
+      local here = WPl.playerZone(cmap, zs)
+      bookmark.zone = here and here.id or false
+    end
+    local choice = picks.mapChoice or {}
+    local spec = { zone = cname, map = cmap, label = cname, atlas = true }
+    local sections, sel = NS.WikiMap.embed(spec, WPl.atlasMarks(cmap, rows), {
+      mapZoom = picks.mapZoom,
+      mapChoice = { id = bookmark.zone or nil, group = choice.group, cx = choice.cx, cy = choice.cy },
+    }, "Zone")
+    local view = spec.embed
+    view.whereTitle = "Levels"
+    -- A zoomed pin can be near the edge. Back should restore the same
+    -- neighbourhood. Choosing from the full list can centre a distant zone.
+    if bookmark.zoom == view.zoom then view.cx, view.cy = bookmark.cx, bookmark.cy end
+    -- Opening a zone preserves this visit, even when choosing from a cluster.
+    view.open = function(id, pin)
+      if W().visit() ~= visit then return end
+      bookmark.zone = id
+      bookmark.zoom = (pin or view.group) and view.zoom or nil
+      bookmark.cx, bookmark.cy = view.cx, view.cy
+      if view.group and not choice.group[id] then W().pick("mapChoice", nil) end
+      W().open("place", id)
+    end
+    sections[1].picker = picker
+    if sel then
+      sections[2] = { title = sel.name, kind = "facts", facts = WPl.zonePanel(sel),
+        headLink = { text = "Open zone", kind = "place", id = sel.id } }
+    elseif not view.group then
+      sections[2] = { title = cname, kind = "facts", facts = { { { "Zones", num(#zs) }, { "Dungeons", num(ndoors) },
+        { "Flight points", num(nfp) } } } }
+    end
+    return sections
   end
-  -- Zones by level (the prototype's chart): its rows in its order (from level, to level, name), one group a band of
-  -- ten levels where each starts; the bars have no widget here
-  S[#S + 1] = WPl.levelChart(rows)
-  if not LI.ready then S[#S].loading = true end
-  local off = P.offZones()
-  local offNames = {}
-  for _, z in ipairs(off) do offNames[#offNames + 1] = z.name end
-  S[#S + 1] = { title = "Zones of " .. cname, kind = "list", rows = rows, columns = WPl.ZONE_COLUMNS, limit = 80,
-    loading = (not LI.ready and #rows == 0) or nil,
-    link = function(r) return { kind = "place", id = r.id } end,
-    note = "~ levels are worked out, not stated: from the levels of a zone's hostile creatures, or for a zone with none"
-      .. " (a city), from its quests." .. (P.hasAreas()
-        and " Side is the side the game files give the zone; \"neither\" when they give none."
-        or " Side: the side the game files give a zone is not in the shipped data yet.")
-      .. (#offNames > 0 and (" Not on either continent in the data: " .. concat(offNames, ", ") .. ".") or "") }
-  local trows = {}
-  for _, e in ipairs(P.contTowns(cmap)) do
-    trows[#trows + 1] = { name = e.town.name, zoneName = e.zone.name, zoneId = e.zone.id, has = hasWords(e.town) }
+  local function zones()
+    local out = { { title = "Zones of " .. cname, picker = picker, kind = "list", rows = rows,
+      columns = WPl.ZONE_COLUMNS, tip = travelTip, empty = "No zones recorded.", link = function(r) return { kind = "place", id = r.id } end,
+      note = "Levels reflect hostile creatures or, in cities, quests." } }
+    local off = P.offZones()
+    if #off > 0 then
+      out[2] = list("Other zones", off, { WPl.ZONE_COLUMNS[1] }, out[1].link)
+    end
+    return out
   end
-  S[#S + 1] = list("Towns of " .. cname, trows, WPl.TOWN_COLUMNS, function(r, k)
-    if k == "zone" then return { kind = "place", id = r.zoneId } end
-    return townLink(r.zoneId, r.name)
-  end, { limit = 25, note = "Towns are the names the game showed in each zone, the named places and the flight points." })
+  local function towns()
+    local trows, hidden = {}, WPl.hiddenPlaceNames()
+    for _, e in ipairs(P.contTowns(cmap)) do
+      if not leftOut(e.town.name, nil, hidden) then
+        trows[#trows + 1] = { id = e.zone.key .. ":" .. e.town.name, name = e.town.name,
+          zoneName = e.zone.name, zoneId = e.zone.id, has = hasWords(e.town) }
+      end
+    end
+    return { list("Towns of " .. cname, trows, WPl.TOWN_COLUMNS, function(r, k)
+      if k == "zone" then return { kind = "place", id = r.zoneId } end
+      return townLink(r.zoneId, r.name)
+    end, { picker = picker, empty = "No towns recorded." }) }
+  end
+  m.tabsAt = "head"
+  m.tabs = {
+    { key = "overview", label = "Overview", sections = overview },
+    { key = "zones", label = "Zones", count = #rows, sections = zones },
+    { key = "towns", label = "Towns", sections = towns },
+    { key = "levels", label = "By level", sections = function()
+      local chart = WPl.levelChart(rows)
+      chart.picker, chart.loading = picker, not LI.ready
+      return { chart }
+    end },
+  }
   return m
 end
 
@@ -1084,7 +1417,8 @@ end
 
 function WPl.build(id, variant, ctx)
   local P = PD()
-  if tonumber(id) and P.WORLD[tonumber(id)] then return WPl.atlas(tonumber(id)) end
+  if tonumber(id) and P.WORLD[tonumber(id)] then return WPl.atlas(tonumber(id), false, ctx) end
+  if not P.REFERENCE and WPl.ATLAS_MAPS[tonumber(id) or -1] then return WPl.atlas(tonumber(id), false, ctx) end
   local key, z = P.keyOf(id)
   if not key then
     local dk = P.dungeonOf(id)
@@ -1113,6 +1447,9 @@ end
 -- zones, the level index's id list, the towns): coming back reads them again.
 local shown = false
 local function onWiki(why)
+  if dropJob and (dropJob.visit ~= W().visit() or (why == "tab" and W().current().tab ~= "drops")) then
+    dropJob = nil
+  end
   if why ~= "page" then return end
   local Wk = W()
   local c = isTable(Wk) and isFn(Wk.current) and Wk.current() or nil
@@ -1136,7 +1473,7 @@ local function register()
     crumbs = function(id, variant) return WPl.crumbs(id, variant) end,
     build = function(id, variant, ctx) return WPl.build(id, variant, ctx) end,
     children = { { title = "Eastern Kingdoms", kind = "place", id = 1415 }, { title = "Kalimdor", kind = "place", id = 1414 } } })
-  Wk.register("places", { build = function() return WPl.atlas(1415, true) end })
+  Wk.register("places", { build = function(_, _, ctx) return WPl.atlas(1415, true, ctx) end })
   if not WPl.listening and isFn(Wk.listen) then WPl.listening = true Wk.listen(onWiki) end
   return true
 end

@@ -6,38 +6,58 @@ Addons for **WoW Forever**, made to work together. They show and plan; they neve
 |---|---|---|
 | **Kobold's Candle** | Quests, the map and an in-game wiki in one window | `/candle` |
 | **Kobold's Shiny** | Profession leveling routes and crafting profit from live auction house prices | `/kobold` |
-| **Kobold DB** | The data behind Candle, in nine folders that load with it | `/kdb` |
 
 This is an early version. If something looks different in game, the game is right.
 
 ## Install
 
-1. Click the green **Code** button on this page, then **Download ZIP**, and unzip it.
-2. Open the unzipped folder. Copy every folder whose name starts with `Kobold` into
-   `World of Warcraft\_forever_\Interface\AddOns\`, so that `...\AddOns\KoboldsCandle\KoboldsCandle.toc` exists.
-3. Restart the game. On the character screen, open **AddOns** and check that they are all ticked.
+1. Open **[Releases](https://github.com/joemoffett1/Kobold/releases/latest)** and download one ZIP:
 
-**Updating:** quit the game, delete the old `Kobold` folders from `AddOns`, then copy the new ones in. Your settings
-and prices are kept somewhere else and stay.
+   | Download | You get |
+   |---|---|
+   | `Kobold-Everything.zip` | Candle and Shiny |
+   | `Kobold-Candle.zip` | Candle |
+   | `Kobold-Shiny.zip` | Shiny |
 
-**Only want one?**
+2. Quit the game. Unzip the download into `World of Warcraft\_forever_\Interface\AddOns\`, so that
+   `...\AddOns\KoboldDB\KoboldDB.toc` exists.
+3. Start the game. On the character screen, open **AddOns** and check that every `Kobold` line is ticked.
 
-- Only Shiny: copy `KoboldsShiny`. It needs nothing else.
-- Only Candle: copy `KoboldsCandle` and every folder that starts with `KoboldDB`.
+Each download also holds folders named `KoboldDB`: the game data the addons read. Leave them where they land. You
+never pick them yourself, and two downloads share them.
 
-**Coming from Kebold's Shiny?** Read "Coming from Kebold's Shiny" in [KoboldsShiny/README.md](KoboldsShiny/README.md)
-before you log in, so you keep your prices and settings.
+Do not use the green **Code** button: that is the same files without the sorting.
+
+## Update
+
+Quit the game, delete every folder in `AddOns` whose name starts with `Kobold`, then unzip the new download there.
+Your settings, prices and quest history are kept somewhere else and stay.
+
+## Coming from Kebold's Shiny
+
+Until 2026-12-13 Shiny's name was spelt Kebold's Shiny. To keep your prices, sales history and settings, do this once,
+before you log in with the new version:
+
+1. Quit the game.
+2. In `World of Warcraft\_forever_\WTF\Account\<your account>\SavedVariables\`, copy `KeboldsShiny.lua` and name the
+   copy `KoboldsShiny.lua`. Keep the old file: it is your backup.
+3. Delete the old folder `Interface\AddOns\KeboldsShiny`.
+4. Install as above and start the game. Shiny moves your data to its new name by itself.
+
+If you skip step 2, Shiny starts empty; your old file stays untouched and you can still do the steps later. More
+in [KoboldsShiny/README.md](KoboldsShiny/README.md).
 
 ## First steps
 
-- **Candle:** type `/candle`. A value marked `~` comes from the original game and has not been seen in Forever yet.
+- **Candle:** type `/candle`. One window opens with the map, your quests and the wiki. A value marked `~` comes from
+  the original game and has not been seen in Forever yet.
 - **Shiny:** open the auction house, click the **Kobold** button under it and run **Quick scan**, then type `/kobold`.
   Nothing has a price before the first scan. The full guide is in [KoboldsShiny/README.md](KoboldsShiny/README.md).
 
 ## Your privacy
 
-Kobold DB's collector notes what the game shows you (vendors, trainers, loot, quest text) to correct the data. It stays
-on your computer unless you turn the export on and send the file yourself.
+The `KoboldDB_Collect` folder notes what the game shows you (vendors, trainers, loot, quest text) to correct the
+data. It stays on your computer unless you turn the export on and send the file yourself. `/kdb` shows what it holds.
 
 ## Credits and licence
 

@@ -36,9 +36,9 @@ local function part(name)
   local ok, p = pcall(k.part, name)
   return (ok and isTable(p)) and p or nil
 end
-local function hidden(kind, id)
+local function hidden(kind, id, e)
   local Wk = W()
-  return isTable(Wk) and isFn(Wk.hidden) and Wk.hidden(kind, id) or false
+  return isTable(Wk) and isFn(Wk.hidden) and Wk.hidden(kind, id, e) or false
 end
 
 -- slices (LuaJIT on this machine: 5,611 quests decode in ~32 ms, 25,163 items in ~44 ms): about 1 ms each, so the
@@ -51,16 +51,18 @@ FD.NPC_SLICE = 4000
 -- Standings: the game's words and scale (the prototype's ST and word())
 ---------------------------------------------------------------------------------------------------------------
 
-FD.ST = { [0] = "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
--- the lower edge of each standing and its size, as the game counts
-FD.EDGE = { { "Exalted", 42000, 1000 }, { "Revered", 21000, 21000 }, { "Honored", 9000, 12000 },
-  { "Friendly", 3000, 6000 }, { "Neutral", 0, 3000 }, { "Unfriendly", -3000, 3000 }, { "Hostile", -6000, 3000 },
-  { "Hated", -42000, 36000 } }
+local ref = KoboldDB and type(KoboldDB.reference) == "function" and KoboldDB.reference() or {}
+FD.ST = ref.standing or {}
+FD.EDGE = {}
+local edges = ref.boundaries or {}
+for i = #edges - 1, 1, -1 do
+  FD.EDGE[#FD.EDGE + 1] = { FD.ST[i - 1], edges[i], edges[i + 1] - edges[i] }
+end
 function FD.word(v)
   v = tonumber(v)
   if not v then return nil end
   for _, e in ipairs(FD.EDGE) do if v >= e[2] then return e[1] end end
-  return "Hated"
+  return FD.ST[0]
 end
 function FD.progress(v)
   v = tonumber(v)
@@ -68,7 +70,7 @@ function FD.progress(v)
   for _, e in ipairs(FD.EDGE) do
     if v >= e[2] then return { standing = e[1], within = min(v - e[2], e[3]), cap = e[3] } end
   end
-  return { standing = "Hated", within = 0, cap = 36000 }
+  if FD.ST[0] then return { standing = FD.ST[0], within = 0, cap = edges[2] - edges[1] } end
 end
 function FD.sideWord(s) return s == "H" and "Horde" or (s == "A" and "Alliance" or "Horde and Alliance") end
 
@@ -97,6 +99,290 @@ function FD.name(id)
   end
   return nil
 end
+-- Merchant's Favor. The compact map list and the wiki share the same ordered fill choices.
+-- Cache the catalogue only. Counts belong to one paint, never to a cached database record.
+local tierNames = { "Apprentice", "Journeyman", "Expert", "Artisan" }
+local catalogue
+function FD.crateTiers()
+  local C, I = part("Crafts"), part("Items")
+  if not (C and isFn(C.crateIds) and isFn(C.crate)) then return {} end
+  if catalogue and catalogue.crafts == C and catalogue.items == I then return catalogue.tiers end
+  local tiers, byTier = {}, {}
+  local function itemName(id)
+    local item = I and isFn(I.item) and I.item(id)
+    if not item and NS.DB and isFn(NS.DB.item) then item = NS.DB.item(id) end
+    return item and item.name or ("Item " .. id)
+  end
+  for _, id in ipairs(C.crateIds()) do
+    local c = C.crate(id)
+    if c and c.tier and c.kind and isTable(c.options) and #c.options > 0 then
+      local t = byTier[c.tier]
+      if not t then
+        t = { tier = c.tier, name = tierNames[c.tier] or ("Tier " .. c.tier), crates = {} }
+        byTier[c.tier], tiers[#tiers + 1] = t, t
+      end
+      local crate = { item = id, name = c.kind, class = c.goods == 1 and "Crafted" or "Raw",
+        source = c, options = {}, itemPage = I and isFn(I.item) and I.item(id) ~= nil }
+      for _, option in ipairs(c.options) do
+        crate.options[#crate.options + 1] = { item = option.item, name = itemName(option.item), count = option.count }
+      end
+      t.crates[#t.crates + 1] = crate
+    end
+  end
+  table.sort(tiers, function(a, b) return a.tier < b.tier end)
+  catalogue = { crafts = C, items = I, tiers = tiers }
+  return tiers
+end
+
+-- Compare buying one full stack. Bag counts are a separate readiness check,
+-- never a discount. Keep the first catalogue option on a tie.
+function FD.crates(quote)
+  local data = { rows = {}, byItem = {}, tiers = {}, crafted = 0 }
+  local tiers = FD.crateTiers()
+  for i = #tiers, 1, -1 do
+    local t = tiers[i]
+    data.tiers[i] = { t.name, #t.crates }
+    for _, c in ipairs(t.crates) do
+      local s = c.source
+      local r = { name = t.name .. " " .. c.name, class = c.class, item = c.item, source = s,
+        favor = s.favor, coin = s.silver, options = {}, cratePrice = quote and quote(c.item, 1) }
+      local ids, labels = { c.item, s.quest, s.sealed }, {}
+      for _, o in ipairs(c.options) do
+        local f = { item = o.item, count = o.count, label = o.count .. " × " .. o.name, name = o.name,
+          cost = quote and quote(o.item, o.count) }
+        if f.cost and r.cratePrice then
+          f.total = f.cost + r.cratePrice
+          if r.coin then
+            f.net = f.total - r.coin
+            if r.favor and r.favor > 0 then f.perFavor = math.floor(f.net / r.favor + 0.5) end
+          end
+        end
+        if f.cost and (not r.best or f.cost < r.best.cost) then
+          r.best, r.cheapest, r.fillCost, r.perFavor = f, f.label, f.cost, f.perFavor
+        end
+        r.options[#r.options + 1], labels[#labels + 1], ids[#ids + 1] = f, f.label, f.item
+      end
+      r.accepted, r.searchText = table.concat(labels, " · "), table.concat(ids, " ")
+      if s.goods == 1 then data.crafted = data.crafted + 1 end
+      data.rows[#data.rows + 1], data.byItem[r.item] = r, r
+    end
+  end
+  return data
+end
+
+function FD.fillRecipes(item)
+  local C, out = part("Crafts"), {}
+  if C and isFn(C.makes) and isFn(C.recipe) then
+    for _, spell in ipairs(C.makes(item)) do
+      local recipe = C.recipe(spell)
+      if recipe then out[#out + 1] = recipe end
+    end
+  end
+  return out
+end
+
+-- One completion per quest, including when two different professions can fill it.
+-- Only the tier counters follow a profession filter. Searching never changes the totals.
+function FD.writs(env, side, quote, profession)
+  local C = part("Crafts")
+  if not (C and isFn(C.writIds) and isFn(C.writ)) then return nil end
+  env = env or {}
+  local function counter(label)
+    return { label = label, done = 0, total = 0 }
+  end
+  local function add(t, completed)
+    t.total = t.total + 1
+    -- A session-only history proves individual hand-ins, never the missing ones.
+    if completed == nil then t.done = nil
+    elseif completed and t.done then t.done = t.done + 1 end
+  end
+  local result = { rows = {}, byQuest = {}, all = counter("Completed"), professions = {}, tiers = {} }
+  for i = 1, 3 do result.tiers[i] = counter(tierNames[i + 1]) end
+  for _, id in ipairs(C.writIds()) do
+    local w = C.writ(id)
+    if w and w.quest and not result.byQuest[w.quest] and not W().hidden("quest", w.quest, env) then
+      local r = { item = id, quest = w.quest, name = w.name, wants = w.wants, count = w.count,
+        source = w, rank = w.rank, tier = tierNames[w.rank + 1], customer = w.customer, zone = w.zone, rep = w.rep,
+        faction = side == "A" and w.faction_a or w.faction_h, professions = {}, recipes = {} }
+      r.done = NS.Rules.isDone(env, w.quest)
+      r.searchText = table.concat({ w.quest, id, w.wants, w.envelope }, " ")
+      result.faction = r.faction
+      result.byQuest[w.quest] = r
+      add(result.all, r.done)
+      local names = {}
+      if isFn(C.makes) and isFn(C.recipe) then
+        for _, spell in ipairs(C.makes(w.wants)) do
+          local recipe = C.recipe(spell)
+          local name = recipe and NS.WikiProfData.name(recipe.skill_line)
+          if name then
+            r.recipes[#r.recipes + 1] = { name = name, recipe = recipe }
+            if not r.professions[name] then
+              names[#names + 1], r.professions[name] = name, true
+              local counts = result.professions
+              counts[name] = counts[name] or counter(name)
+              add(counts[name], r.done)
+            end
+          end
+        end
+      end
+      table.sort(names)
+      r.profession = table.concat(names, " / ")
+      if #names > 1 then result.shared = true end
+      if not profession or r.professions[profession] then
+        add(result.tiers[r.rank], r.done)
+        result.rows[#result.rows + 1] = r
+      end
+      if quote then
+        r.writPrice, r.itemPrice = quote(id, 1), quote(w.wants, w.count)
+        if r.writPrice and r.itemPrice then
+          r.total = r.writPrice + r.itemPrice
+          if r.rep and r.rep > 0 then r.perRep = math.floor(r.total / r.rep + 0.5) end
+        end
+      end
+    end
+  end
+  table.sort(result.rows, function(a, b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    if a.profession ~= b.profession then return a.profession < b.profession end
+    return a.name < b.name
+  end)
+  return result
+end
+
+-- Trade contacts and reputation ids are stable even without the optional Crafts
+-- records. Discover deliveries from each contact's quest roles, including those
+-- with no reputation or matching crate (see prototype/writs-evidence.md).
+local trade = { A = { npc = 256390, faction = 2586 }, H = { npc = 256386, faction = 2587 } }
+
+local function deliveryCrates()
+  local byQuest = {}
+  for _, tier in ipairs(FD.crateTiers()) do
+    for _, c in ipairs(tier.crates) do
+      local id = c.source.quest
+      if id then
+        local group = byQuest[id]
+        if not group then
+          group = { tier = tier.name, class = c.class, source = c.source, items = {} }
+          byQuest[id] = group
+        end
+        group.items[#group.items + 1] = { item = c.item, name = tier.name .. " " .. c.name }
+      end
+    end
+  end
+  return byQuest
+end
+
+local function deliveryRow(q, side, crate)
+  local contact = trade[side]
+  local r = { quest = q.id, name = q.name, category = "Trade quests", faction = contact.faction, side = side,
+    chain = q.next ~= nil or (q.preAny and q.preAny[1] ~= nil) }
+  local payout = q.reward and q.reward.money
+  if payout and payout > 0 then r.money = payout end
+  for _, rr in ipairs(q.repReward or {}) do
+    if rr[1] == contact.faction and rr[2] > 0 then r.rep = rr[2] end
+  end
+  if crate or q.name == "A Sealed Crate" then r.category, r.sealed = "Sealed crates", true end
+  if crate then
+    local s = crate.source
+    r.item, r.favor, r.money, r.crates = s.sealed, s.favor, s.silver or r.money, crate.items
+    r.objective = "Sealed " .. crate.tier .. " Crate · " .. (crate.class == "Crafted" and "Goods" or "Raw")
+  else
+    for _, obj in ipairs(q.objectives or {}) do
+      if obj.kind == "item" then
+        local item = NS.DB.item(obj.id, side) or NS.WikiProfData.item(obj.id)
+        r.item = obj.id
+        r.objective = "1 × " .. (item and item.name or "Item " .. obj.id)
+        break
+      end
+    end
+    -- The chain's NPC objectives name the contact. Its text supplies the task and count.
+    if not r.objective and q.text then
+      local count = q.text:match("^Complete (%d+) shipments by delivering stocked crates")
+      r.objective = count and (count .. " × Stocked crates delivered")
+        or q.text:match("^(Fulfill %d+ Craftsman's Writs)") or q.text
+    end
+  end
+  r.objective = r.objective or "Objective unknown"
+  local rewards = {}
+  if r.rep then rewards[#rewards + 1] = "+" .. W().num(r.rep) .. " rep" end
+  if q.xp and q.xp > 0 then rewards[#rewards + 1] = W().num(q.xp) .. " XP" end
+  if r.favor then rewards[#rewards + 1] = r.favor .. " Favor" end
+  if r.money then rewards[#rewards + 1] = W().money(r.money) end
+  r.rewards = #rewards > 0 and table.concat(rewards, " · ") or "—"
+  return r
+end
+
+-- a quest's hand-in NPCs; none when the record lacks them (M1-224: never indexed bare)
+local function endNpcs(q)
+  return type(q.ends) == "table" and type(q.ends.npc) == "table" and q.ends.npc or {}
+end
+
+function FD.delivery(q, side)
+  for _, npc in ipairs(endNpcs(q)) do
+    if npc == trade[side].npc then return deliveryRow(q, side, deliveryCrates()[q.id]), npc end
+  end
+end
+
+function FD.deliveries(e, side)
+  local hub = trade[side]
+  local wd = NS.WikiData
+  local cp = wd.readyMade()
+  local roles
+  local _, supplement = NS.Model.questVisibilityKey(e)
+  if cp and isFn(cp.questsOf) and not supplement then roles = cp.questsOf("npc", hub.npc) end
+  if not roles then
+    local f = wd.creature(hub.npc, { side = side, env = e })
+    if not f.ready then return nil, f end
+    roles = f.quests or {}
+  end
+  local exclude, ids = {}, {}
+  local C = part("Crafts")
+  if C and isFn(C.writIds) and isFn(C.writ) then
+    for _, item in ipairs(C.writIds()) do
+      local w = C.writ(item)
+      if w and w.quest then exclude[w.quest] = true end
+    end
+  end
+  local crates = deliveryCrates()
+  local person = NS.WikiQuest.people({ npc = { hub.npc } }, e)[1]
+  local zone = person.spot and person.spot.zone or "Unknown"
+  local result = { person = person, faction = hub.faction, rows = {}, sealed = 0 }
+  for _, link in ipairs(roles) do
+    local id = link.quest
+    if link.role == "ends" and not exclude[id] and not hidden("quest", id, e) then
+      local q = NS.DB.quest(id, side)
+      if q and (not q.side or q.side == side) then
+        for _, npc in ipairs(endNpcs(q)) do
+          if npc == hub.npc then
+            exclude[id], ids[#ids + 1] = true, id
+            local r = deliveryRow(q, side, crates[id])
+            r.customer, r.zone = person.name, zone
+            if r.sealed then result.sealed = result.sealed + 1 end
+            r.searchText = zone .. " " .. (r.item or "")
+            result.rows[#result.rows + 1] = r
+            break
+          end
+        end
+      end
+    end
+  end
+  local tags = NS.Model.distinct(ids, { side = side }, { hide = false })
+  for _, r in ipairs(result.rows) do
+    -- Multiple contacts on a shared quest can give a tag from the opposite side.
+    if tags[r.quest] then r.name = r.name .. " (" .. r.quest .. ")" end
+  end
+  table.sort(result.rows, function(a, b)
+    if a.sealed ~= b.sealed then return not a.sealed end
+    if a.chain ~= b.chain then return a.chain end
+    return a.quest < b.quest
+  end)
+  return result
+end
+
+function FD.fillCounts(required, carried)
+  if type(carried) == "number" and carried >= 0 then return carried, math.max(0, required - carried) end
+end
+
 function FD.ids()
   local C = part("Compendium")
   if not (C and isFn(C.factionIds)) then return {} end
@@ -125,11 +411,17 @@ function FD.listed(all)
 end
 
 -- the prototype's groups: { key, label, side, parent id }: the game's own parents, then the rest by side
-FD.GROUPS = { { key = "67", side = "H", parent = 67 }, { key = "892", side = "H", parent = 892 },
-  { key = "oH", label = "Other Horde factions", side = "H" }, { key = "469", side = "A", parent = 469 },
-  { key = "891", side = "A", parent = 891 }, { key = "oA", label = "Other Alliance factions", side = "A" },
-  { key = "169", parent = 169 }, { key = "oN", label = "Either side", side = "N" },
-  { key = "oX", label = "Not in the game's reputation list" } }
+FD.GROUPS = {}
+for _, group in ipairs({ { "H", "Other Horde factions" }, { "A", "Other Alliance factions" }, { "N", "Either side" } }) do
+  local side = group[1]
+  for _, r in ipairs(ref.parents or {}) do
+    if r.side == side then
+      FD.GROUPS[#FD.GROUPS + 1] = { key = tostring(r.id), side = side ~= "N" and side or nil, parent = r.id }
+    end
+  end
+  FD.GROUPS[#FD.GROUPS + 1] = { key = "o" .. side, label = group[2], side = side }
+end
+FD.GROUPS[#FD.GROUPS + 1] = { key = "oX", label = "Not in the game's reputation list" }
 local groupBy = {}
 for _, g in ipairs(FD.GROUPS) do groupBy[g.key] = g end
 function FD.group(key) return groupBy[tostring(key)] end
@@ -190,7 +482,7 @@ function FD.raceName(race)
 end
 function FD.startText(e)
   if not e then return nil end
-  if (tonumber(e.max) or 0) <= -42000 then return "Hated (cannot rise)" end
+  if edges[1] and (tonumber(e.max) or 0) <= edges[1] then return FD.ST[0] .. " (cannot rise)" end
   return FD.word(e.base)
 end
 -- where each playable race starts, grouped by standing; nil when every race starts the same (the prototype's byRace)
@@ -216,6 +508,7 @@ function FD.mine(fid, env)
   local ok, v = pcall(function() return env.rep[fid] end)
   if not ok or type(v) ~= "number" then return nil end
   local p = FD.progress(v)
+  if not p then return nil end
   p.value = v
   return p
 end
@@ -246,10 +539,17 @@ end
 local S = nil          -- the index being built or built
 local gen = 0
 
+local function offers()
+  local k = KDB()
+  local crafts = k and k.raw and k.raw.crafts
+  return crafts and crafts.sellers
+end
 local function fresh()
   gen = gen + 1
+  local crafts, sellers = part("Crafts"), offers()
   return { gen = gen, of = NS.WikiData.dataOf(), phase = "quests", pos = 1, keys = nil, quests = {}, items = {}, titled = {}, ready = false,
-    missing = {}, seenQ = {} }
+    missing = { offers = not (crafts and isFn(crafts.sellers) and isTable(sellers)) or nil },
+    seenQ = {}, itemPart = part("Items"), craftsPart = crafts, sellers = sellers }
 end
 
 local function itemFields()
@@ -408,7 +708,9 @@ end
 -- the index (and the rows kept by its gen) belongs to the data it was read from: NS.WikiData.stale, the one check
 -- (fix round of the wiring review: rowsKept survived the part's arrival); a build under way is dropped too (its
 -- work's gen no longer matches: nothing late is filled)
-local function dropStale() if S and NS.WikiData.stale(S) then S = nil end end
+local function dropStale()
+  if S and (NS.WikiData.stale(S) or S.itemPart ~= part("Items") or S.craftsPart ~= part("Crafts") or S.sellers ~= offers()) then S = nil end
+end
 function FD.index() dropStale() return S and S.ready and S or nil end
 function FD.building() dropStale() return S ~= nil and not S.ready end
 -- the work a page hands to Wiki.wait; a build begun by a page that was left is dropped (cancel), so nothing late
@@ -419,6 +721,7 @@ function FD.work()
   if not S then S = fresh() end
   local mine = S.gen
   return {
+    sharedAcrossTabs = true, -- filters and tabs all wait for the same index
     step = function()
       if not S or S.gen ~= mine then return false end
       return FD.step()
@@ -453,15 +756,20 @@ local function kept(kind, fid)
   if not st then return nil end
   local k = kind .. tostring(fid)
   local r = rowsKept[k]
-  if r and r.gen == st.gen then return r end
+  if r and r.gen == st.gen then return r, k, st end
   return nil, k, st
 end
 
-local function notInGame(id)
-  local Q = part("Quests")
-  if not (Q and isFn(Q.notInGame)) then return nil end
-  local ok, v = pcall(Q.notInGame, id)
-  return ok and v or nil
+-- Pass one visibility key through a whole directory paint. A Settings
+-- change invalidates just the visible rows, not the sliced reverse index.
+function FD.visibility(e)
+  if not e and isFn(NS.env) then
+    local ok, current = pcall(NS.env)
+    if ok and isTable(current) then e = current end
+  end
+  local m = NS.Model
+  e = e or {}
+  return { env = e, key = m and isFn(m.questVisibilityKey) and m.questVisibilityKey(e) or nil }
 end
 local function zoneName(home)
   local k = KDB()
@@ -472,19 +780,20 @@ end
 
 -- the quests in the game that give reputation with it, by level (the prototype's liveQuests); left = how many
 -- quests marked "not in the game yet" (or left out of the Compendium) were left out
-function FD.questRows(fid)
+function FD.questRows(fid, visibility)
   local hit, key, st = kept("q", fid)
-  if hit then return hit.rows, hit.left end
+  visibility = visibility or FD.visibility()
+  if hit and hit.visibility == visibility.key then return hit.rows, hit.left end
   if not st then return nil, 0 end
   local rows, left = {}, 0
   for _, r in ipairs(st.quests[tonumber(fid)] or {}) do
-    if notInGame(r.quest) or hidden("quest", r.quest) then left = left + 1
+    if hidden("quest", r.quest, visibility.env) then left = left + 1
     else
       r.zoneName = r.zoneName or zoneName(r.home)
       rows[#rows + 1] = r
     end
   end
-  rowsKept[key] = { gen = st.gen, rows = rows, left = left }
+  rowsKept[key] = { gen = st.gen, rows = rows, left = left, visibility = visibility.key }
   return rows, left
 end
 
@@ -506,11 +815,11 @@ function FD.itemRows(fid)
   for _, r in ipairs(st.items[tonumber(fid)] or {}) do
     if not hidden("item", r.item) then
       local best
-      local sl = sellers(r.item)
+      local sl = not st.missing.offers and sellers(r.item) or nil
       for _, s in ipairs(sl or {}) do
         if not best or (SELL_RANK[s.label] or 4) < (SELL_RANK[best.label] or 4) then best = s end
       end
-      r.sold = best ~= nil
+      r.offersKnown, r.sold = sl ~= nil, best ~= nil
       r.costMark = best and ((best.label == "game" and "G") or (best.label == "open" and "F") or (best.label == "open-old" and "~")) or nil
       r.sellers = sl
       rows[#rows + 1] = r
@@ -585,17 +894,139 @@ function FD.vendorRows(fid)
   return rows
 end
 
+-- Read the selected faction only. Keep detail rows out of directory counts,
+-- and rebuild their quest links when Settings changes the visible quest set.
+local function requirement(fid, req, below)
+  if not (isTable(req) and req[1] and tonumber(req[2])) or hidden("faction", req[1]) then return end
+  local rank = FD.word(req[2])
+  if not rank then return end
+  local p = FD.progress(req[2])
+  local name = req[1] ~= fid and ((FD.name(req[1]) or "Other faction") .. " ") or ""
+  return name .. (below and "Below " or "") .. rank .. (p.within > 0 and (" +" .. W().num(p.within)) or ""), rank
+end
+
+local function gains(fid, visible, e)
+  local ids, rows, rewards = {}, {}, {}
+  for i, r in ipairs(visible) do ids[i] = r.quest end
+  local tags = NS.Model.distinct(ids, e, { hide = false })
+  for _, original in ipairs(visible) do
+    local id = original.quest
+    local q = NS.DB.quest(id, original.side or e.side)
+    local tag = tags[id]
+    local title = original.name or ("Quest " .. id)
+    local r = { quest = id, name = tag and (title .. " (" .. tag .. ")") or title,
+      amount = original.amount, mark = original.mark, zoneName = original.zoneName, home = original.home }
+    if q then
+      r.minLevel, r.maxLevel = q.minLevel, q.maxLevel
+      r.kind = NS.Labels.isRepeatable(q) and "repeat" or "once"
+      r.xp, r.money = NS.Xp.full(q), q.reward and q.reward.money
+      local low, rank = requirement(fid, q.minRep)
+      local high, ceiling = requirement(fid, q.maxRep, true)
+      r.requires = low and high and (low .. ", " .. high) or low or high
+      r.rank, r.ceiling = rank, ceiling
+      local who, names = NS.WikiQuest.people(q.starts, e), {}
+      for _, person in ipairs(who) do names[#names + 1] = person.name end
+      r.giver, r.giverLink = table.concat(names, ", "), #who == 1 and who[1].link or nil
+      if q.reward then
+        for _, group in ipairs({ q.reward.items or {}, q.reward.choices or {} }) do
+          for _, item in ipairs(group) do
+            if item[1] then rewards[item[1]] = rewards[item[1]] or r end
+          end
+        end
+      end
+    end
+    rows[#rows + 1] = r
+  end
+  table.sort(rows, function(a, b)
+    if a.minLevel ~= b.minLevel then return (a.minLevel or -1) < (b.minLevel or -1) end
+    return a.quest < b.quest
+  end)
+  return rows, rewards
+end
+
+local function itemFact(reader, id)
+  if not isFn(reader) then return end
+  local ok, fact = pcall(reader, id)
+  if ok and isTable(fact) then return fact end
+end
+
+local function unlocks(items, rewards, byNpc)
+  local rows, I, C, WI = {}, part("Items"), part("Compendium"), NS.WikiItem
+  for _, item in ipairs(items) do
+    local r = { item = item.item, name = item.name or ("Item " .. item.item), quality = item.quality,
+      standing = item.standing, sell = item.sell, sold = item.sold, offersKnown = item.offersKnown }
+    local it = itemFact(I and I.item, r.item)
+    if it then
+      r.level, r.ilvl, r.slot = it.required_level, it.item_level, WI.SLOT[it.slot]
+      local types = WI.SUBCLASS[it.class]
+      r.type = types and types[it.subclass] or WI.CLASS[it.class]
+      if item.sold and (it.buy_count or 1) > 1 then r.name = r.name .. " × " .. it.buy_count end
+    end
+    local n = itemFact(C and C.itemNumbers, r.item)
+    if n then r.armor, r.dps = n.armor, n.dps end
+    if item.sold then
+      r.cost = item.buy
+      local vendors = {}
+      for _, offer in ipairs(item.sellers) do
+        local npc = byNpc[offer.npc]
+        if npc and npc.name then
+          vendors[#vendors + 1] = npc.name
+          if #vendors == 1 and npc.known then r.sourceLink = { kind = "creature", id = npc.npc } end
+        end
+      end
+      r.source = vendors[1]
+      if #vendors > 1 then
+        r.source = r.source .. " +" .. (#vendors - 1)
+        r.otherVendors = table.concat(vendors, ", ")
+      end
+    elseif rewards[r.item] then
+      r.questReward = true
+      local q = rewards[r.item]
+      r.source, r.sourceLink = q.name, { kind = "quest", id = q.quest }
+    end
+    rows[#rows + 1] = r
+  end
+  table.sort(rows, function(a, b)
+    if a.standing ~= b.standing then return (a.standing or 8) < (b.standing or 8) end
+    if a.level ~= b.level then return (a.level or -1) < (b.level or -1) end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.item < b.item
+  end)
+  return rows
+end
+
+function FD.details(fid, visibility)
+  local hit, key, st = kept("details", fid)
+  if not st then return end
+  local e = visibility.env
+  if hit and hit.visibility == visibility.key and hit.side == e.side then return hit end
+  local visible, left = FD.questRows(fid, visibility)
+  local quests, rewards = gains(fid, visible, e)
+  local vendors, byNpc = {}, {}
+  for _, v in ipairs(FD.vendorRows(fid)) do
+    local person = NS.WikiQuest.people({ npc = { v.npc } }, e)[1]
+    local r = { npc = v.npc, name = v.name, known = v.known, goods = v.goods, how = v.how, spot = person and person.spot }
+    vendors[#vendors + 1], byNpc[r.npc] = r, r
+  end
+  local items = unlocks(FD.itemRows(fid), rewards, byNpc)
+  local data = { gen = st.gen, visibility = visibility.key, side = e.side,
+    quests = quests, left = left, vendors = vendors, items = items, missing = st.missing }
+  rowsKept[key] = data
+  return data
+end
+
 -- counts for the lists: quests in the game, items not left out
-function FD.counts(fid)
-  local q = FD.questRows(fid)
-  local i = FD.itemRows(fid)
+function FD.counts(fid, visibility)
+  local st = FD.index()
+  local q = st and not st.missing.quests and FD.questRows(fid, visibility)
+  local i = st and not st.missing.items and FD.itemRows(fid)
   return q and #q or nil, i and #i or nil
 end
 
 -- the zones a faction has quests in (the "My zone" filter): { [home key] = true }
-function FD.zonesOf(fid)
+function FD.zonesOf(fid, visibility)
   local out = {}
-  for _, r in ipairs(FD.questRows(fid) or {}) do if r.home then out[r.home] = true end end
+  for _, r in ipairs(FD.questRows(fid, visibility) or {}) do if r.home then out[r.home] = true end end
   return out
 end
 

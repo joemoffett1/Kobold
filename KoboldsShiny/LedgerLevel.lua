@@ -40,6 +40,7 @@
 -- The shell, the shared state and the menus are in Ledger.lua; the recipe's own details are LedgerRecipes.lua's.
 
 local NS = KoboldsShinyNS
+if not NS then return end
 local UI = KoboldsShinyUI
 local E = NS.E
 local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, math.abs
@@ -113,29 +114,23 @@ local function payUpTo(ctx, item, qty)
 end
 NS.payUpTo = payUpTo
 
--- Where a recipe is learned: the first trainer or vendor with a known place, else the first (as the line menu's
--- "Pin on map" picks it). Returns the target, "trainer" | "vendor", and "Name, Zone".
+-- Where a recipe is learned: the first trainer or vendor with a place to pin, else the first (as the line menu's
+-- "Pin on map" picks it). Returns the target, "trainer" | "vendor", and "Name, Zone" (NS.learnPlace, LedgerExtras.lua).
 local function learnPlace(lr)
-  local target, first, word
-  if lr.src ~= "R" and NS.trainersOf then
-    word = "trainer"
-    for _, n in ipairs(NS.trainersOf(lr)) do
-      first = first or n
-      if not target and n.x and n.y then target = n end
-    end
-  elseif lr.src == "R" and NS.sourcesOf then
-    word = "vendor"
-    for _, src in ipairs(NS.sourcesOf(lr)) do
-      if src.kind == "v" then
-        first = first or src
-        if not target and src.x and src.y then target = src end
-      end
-    end
-  end
-  target = target or first
-  if not target then return nil end
-  return target, word, target.name .. ((target.zone and target.zone ~= "") and (", " .. target.zone) or "")
+  if not NS.learnPlace then return nil end
+  return NS.learnPlace(lr)
 end
+
+-- The line for a rank to train at skill b: its name and the nearest trainer of this side who teaches it, with his
+-- fee when known ("At 150: train Expert at Ghak Healtouch, Loch Modan, 1g").
+local function rankLine(prof, b)
+  local k = NS.rankAt and NS.rankAt(prof, b) or nil
+  if not k then return "At " .. b .. ": train the next rank at a trainer", nil end
+  local t = k.trainer
+  local where = t and (" at " .. t.name .. ((t.zone and t.zone ~= "") and (", " .. t.zone) or "")) or " at a trainer"
+  return "At " .. b .. ": train " .. k.name .. where .. ((k.fee and k.fee > 0) and (", " .. money(k.fee)) or ""), t
+end
+NS.rankLine = rankLine
 
 -- ---- choices as controls ---------------------------------------------------------------------------------------------
 
@@ -480,8 +475,10 @@ local function addRouteToShopping()
   -- A started plan goes on as its own steps (what is left of them), and so does any route with Buy for bad luck
   -- on: the Shopping list's "route" entry plans by itself and would follow neither.
   if (cur.started or settings().routeSafe == true) and NS.addPlanToShopping then
-    local n, safe = NS.addPlanToShopping()
-    if n > 0 then
+    local n, safe, warning = NS.addPlanToShopping()
+    if warning then
+      NS.notice("Shopping list unchanged. " .. warning .. ".")
+    elseif n > 0 then
       NS.notice((cur.started and "What is left of the started " or "The ") .. cur.prof .. (cur.started and " plan" or " route") .. " is on the Shopping list: " .. n .. (n == 1 and " step" or " steps")
         .. (safe and ", with enough for bad luck 9 times out of 10." or "."), "info")
     else
@@ -521,7 +518,7 @@ local function stepRows(out, ctx, st, prof, rec, route, P, prog)
     add({ left = GOLD .. "Selected step|r  " .. g.from .. "-" .. g.to .. "  no usable recipe", section = "step", stepHead = true, action = function() end })
     add({ left = RED .. "No recipe gives points from " .. g.from .. " to " .. g.to .. ".|r" })
     for _, line in ipairs(rec.cause and rec.cause.lines or {}) do add({ left = line }) end
-    for _, b in ipairs(rec.ranks) do add({ left = GOLD .. "At " .. b .. ": train the next rank at a trainer.|r" }) end
+    for _, b in ipairs(rec.ranks) do add({ left = GOLD .. rankLine(prof, b) .. ".|r" }) end
     return
   end
   local n = g.all or g.crafts
@@ -605,7 +602,10 @@ local function stepRows(out, ctx, st, prof, rec, route, P, prog)
       end
     end
     for _, b in ipairs(rec.ranks) do
-      add({ left = GOLD .. "   At " .. b .. ": train the next rank at a trainer|r" .. (b == g.from and " before this step." or " to go on.") })
+      local text, trainer = rankLine(prof, b)
+      add({ left = GOLD .. "   " .. text .. "|r" .. (b == g.from and " before this step." or " to go on."),
+        pin = trainer, control = (trainer and NS.pin and NS.pinnable and NS.pinnable(trainer)) and { kind = "button", text = "Pin on map", w = 76,
+          func = function() NS.pin(trainer) end, tip = { "Pin on map", "Puts a pin on the map at " .. trainer.name .. "." } } or nil })
     end
   end
 
@@ -855,8 +855,9 @@ local function buildRoute()
               or "the recipe item's cheapest listing at the last scan")) .. ". It is in To learn, once.")
             or (li.unknown and (RED .. "What it costs is not known" .. (li.how == "vendor" and " (a vendor sells it, at a price nobody recorded; visit him once and Kobold knows it)" or " (no vendor known, none on the auction house at the last scan)")
               .. ": nothing is counted for it.|r") or "Learning it costs nothing that is known.") }
-          if lr.src == "R" and li.vendor and li.ah then tip[#tip + 1] = "Vendor " .. money(li.vendor) .. ", auction house " .. money(li.ah) .. ": the cheaper one is counted." end
-          if lr.src == "R" and li.how == "vendor" and not vendorSeen[lr.pat] then tip[#tip + 1] = DIM .. "The vendor price is the original game's, without your discounts; it is replaced once you have seen the vendor.|r" end
+          local pat = li.item or lr.pat
+          if li.vendor and li.ah then tip[#tip + 1] = "Vendor " .. money(li.vendor) .. ", auction house " .. money(li.ah) .. ": the cheaper one is counted." end
+          if li.how == "vendor" and pat > 0 and not vendorSeen[pat] then tip[#tip + 1] = DIM .. "The vendor price is the game's list price, without your discounts; it is replaced once you have seen the vendor.|r" end
           if NS.whereLines then
             for _, line in ipairs(NS.whereLines(lr)) do tip[#tip + 1] = line end
           end
@@ -1005,7 +1006,7 @@ local function buildRoute()
     end
     for _, b in ipairs(rec.ranks) do
       steps[#steps + 1] = { lv = "steps", step = i, sub = true, rank = b, action = act,
-        left = GOLD .. "      At " .. b .. ": train the next rank at a trainer|r" .. (b == g.from and " before this step." or " to go on."),
+        left = GOLD .. "      " .. rankLine(prof, b) .. "|r" .. (b == g.from and " before this step." or " to go on."),
         tip = { "Your skill stops at " .. b .. " until a trainer teaches the next rank." } }
       if behind then dimRow(steps[#steps]) end
     end

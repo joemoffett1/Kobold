@@ -6,6 +6,7 @@
 -- NS.newProfile, NS.editProfile, NS.renameProfile, NS.deleteProfile).
 
 local NS = KoboldsShinyNS
+if not NS then return end
 local UI = KoboldsShinyUI
 local E = NS.E
 local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, math.abs
@@ -178,8 +179,8 @@ local function aboutData()
   local d = NS.data()
   local nIt = 0
   for _ in pairs(d.items) do nIt = nIt + 1 end
-  out[#out + 1] = { "Shipped with the addon", #d.recipes .. " recipes in " .. #d.profs .. " professions, " .. nIt .. " items"
-    .. (type(KoboldsShinyPlaces) == "table" and ", trainer and vendor places (original game)" or "") }
+  out[#out + 1] = { "Shared data (Kobold DB)", #d.recipes .. " recipes in " .. #d.profs .. " professions, " .. nIt .. " items"
+    .. (type(KoboldsShinyWhere) == "table" and ", trainers, vendors and where recipes come from" or "") }
   out[#out + 1] = { "Profiles", tostring(#NS.profiles()) }
   aboutAt, aboutRows = NS.version(), out
   return out
@@ -216,7 +217,7 @@ function NS.buildSettings()
     add({ left = "   Their Master Chef rank", right = P.chef .. " of 5" })
     add({ left = "   Their Bartering rank", right = P.bartering .. " of 2" })
     if P.note ~= "" then add({ left = "   Note", right = P.note }) end
-    add({ left = DIM .. "   Planned as a new character: no recipes known, no bags, vendor prices from the original game's list less Bartering.|r" })
+    add({ left = DIM .. "   Planned as a new character: no recipes known, no bags, vendor prices from the game's list prices less Bartering.|r" })
   end
   local names = NS.profiles()
   if #names > 0 then add({ left = "   Profiles", right = table.concat(names, ", ") }) end
@@ -266,7 +267,7 @@ function NS.buildSettings()
   -- Waylaid crates (LedgerCrates.lua): not engine options, kept under S.crates
   if NS.crateOptions then
     add({ left = "" })
-    add({ left = GOLD .. "Waylaid crates|r  " .. DIM .. "from guide sites of the beta; the Artisan reward seen in game|r" })
+    add({ left = GOLD .. "Waylaid crates|r" })
     for _, o in ipairs(NS.crateOptions()) do
       add({ left = "   " .. o.label, right = o.text(), crateOpt = o.key,
         action = function(button) o.set(o.get() + (button == "RightButton" and -1 or 1)) end,
@@ -276,7 +277,7 @@ function NS.buildSettings()
   -- Craftsman's Writs (LedgerWrits.lua): the reputation typed in, kept under S.writs
   if NS.writOptions then
     add({ left = "" })
-    add({ left = GOLD .. "Craftsman's Writs|r  " .. DIM .. "from guide sites of the beta, not seen in game|r" })
+    add({ left = GOLD .. "Craftsman's Writs|r" })
     for _, o in ipairs(NS.writOptions()) do
       add({ left = "   " .. o.label, right = o.text(), writOpt = o.key,
         action = function(button) o.set(o.get() + (button == "RightButton" and -1 or 1) * (o.step or 1)) end,
@@ -301,7 +302,7 @@ function NS.buildSettings()
       talent = "Master Chef", notRead = not found,
       tip = { "The chance that a Cooking craft makes one extra item.", (not found and UNREAD_TIP) or (rank > 0 and "Counted as 10% for each rank.") or "No rank bought." } })
   end
-  add({ left = "   Vendor prices", right = DIM .. (P and "for this profile: the original game's list less Bartering" or "as seen at vendors you visited, your discounts included") .. "|r" })
+  add({ left = "   Vendor prices", right = DIM .. (P and "for this profile: the game's list prices less Bartering" or "as seen at vendors you visited, your discounts included") .. "|r" })
   for _, pair in ipairs(aboutData()) do
     add({ left = "   " .. pair[1], right = DIM .. pair[2] .. "|r", about = true })
   end
@@ -684,7 +685,7 @@ local function buildPage(page)
   end
   rank("overtime", "Working Overtime rank", 5, "0 to 5: +2 points to the chance of a point a rank", "The Legacy talent: added to the chance of a point on every craft that is not orange.")
   rank("chef", "Master Chef rank", 5, "0 to 5: the chance of one extra item on a Cooking craft", "The Legacy talent: 10% a rank up to 4, 50% at 5.")
-  rank("bartering", "Bartering rank", 2, "0 to 2: vendor prices 5% lower a rank", "The Legacy talent. Applied to the original game's vendor price list, because the prices you saw at vendors carry your own discounts.")
+  rank("bartering", "Bartering rank", 2, "0 to 2: vendor prices 5% lower a rank", "The Legacy talent. Applied once to the game's list prices, because the prices you saw at vendors carry your own discounts.")
   y = y - LINE
   only(label(c0.content, "Note", 4, y - 4, 120))
   pf.note = only(UI.edit(c0.content, 420))
@@ -1021,7 +1022,7 @@ NS.page({ key = "settings", title = "Settings", order = 6, icon = "Interface\\Ic
     pf.text:SetPoint("RIGHT", cards.planfor.content, "RIGHT", -4, 0)
     if P then
       pf.text:SetText("Planned as a new character: no recipes known, skill from the range typed in (1 to 300 to start with), nothing taken from your bags. "
-        .. "Vendor prices are the original game's price list less Bartering, not the prices vendors showed you (those carry your own discounts). "
+        .. "Vendor prices are the game's list prices less Bartering, not the prices vendors showed you (those carry your own discounts). "
         .. "Auction prices are this realm's, and how well things sell still comes from your own auctions. "
         .. "Ranges, Buy / Make / Have it, where a product sells and skipped recipes are this profile's own. /kobold copy gives the plan as text.")
     else

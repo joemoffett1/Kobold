@@ -16,4 +16,5 @@ DataQuestZones.lua
 DataChains.lua
 DataEscorts.lua
 DataPresence.lua
+DataMineIds.lua
 Quests.lua

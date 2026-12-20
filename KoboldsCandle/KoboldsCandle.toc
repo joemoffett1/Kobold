@@ -6,18 +6,18 @@
 ## IconTexture: Interface\Icons\INV_Misc_Candle_03
 ## AddonCompartmentFunc: KoboldsCandle_OnCompartmentClick
 ## SavedVariables: KoboldsCandleDB, KeboldsCandleDB
-## Dependencies: KoboldDB, KoboldDB_Quests
-## OptionalDeps: KoboldDB_Maps, KoboldDB_Items, KoboldDB_Crafts, KoboldDB_World, KoboldDB_Text, KoboldDB_Compendium
+## Dependencies: KoboldDB, KoboldDB_Quests, KoboldDB_Text
+## OptionalDeps: KoboldDB_Maps, KoboldDB_Items, KoboldDB_Crafts, KoboldDB_World, KoboldDB_Compendium
 
 # Load order (one window since 2026-11-18, notes/standard-window.md; a file listed here that does not exist is an
 # error in game):
-#   1. (the data)          the folders KoboldDB and KoboldDB_Quests, loaded first by the game (Dependencies line)
+#   1. (the data)          the folders KoboldDB, KoboldDB_Quests and KoboldDB_Text, loaded first by the game (Dependencies line)
 #   2. DB.lua              Candle's only reader of the data (a thin layer over KoboldDB)
 #   3. Core.lua            namespace, saved table, readers, /candle, events, start-up
 #   4. Rules.lua .. View.lua  logic, no game calls
 #   4b. Marks.lua          what Candle draws on a map: one model for the game's map and Candle's own (logic)
 #   4c. Travel.lua         "Getting there": the flight to take and the walk, in words (logic; ticket P2-035)
-#   5. Game.lua            env from the client; then Goals, Counts, Collect, Mine, MineIds, Alerts, Chat
+#   5. Game.lua            env from the client; then Goals, Counts, Collect, Mine, Alerts, Chat
 #   5b. Keys.lua           the map and quest log keys open Candle's window when switched on (/candle keys)
 #   5c. TipIndex.lua, Tips.lua  "Needed for" / "Starts" lines in the game's tooltips (the index, logic; the post calls); /candle tips
 #       (5b and 5c need nothing of the drawing files at load time: Keys reaches NS.Window only when a key is pressed)
@@ -41,7 +41,7 @@
 #  21. SearchView.lua      the Search view: quests, people, items, zones for the top bar's text (/candle find)
 #  22. LevelView.lua       the "At my level" view: zones with something for you now (/candle level)
 #  23. GraphBox.lua        "Needs and opens": a quest's neighbourhood as a picture in the quest box (/candle graph)
-#  24. Settings.lua        the settings panel: every switch of the other files, through their own setters (/candle settings)
+#  24. Credits.lua, Settings.lua        the settings panel: every switch of the other files, through their own setters (/candle settings)
 #  24b. WikiList.lua       the Compendium's list widget: sortable columns, a fixed pool of rows (M1-034)
 #  24b1. WikiData.lua      the Compendium's page facts for a creature or an item, gathered in slices (logic; M1-037)
 #  24b2. Wiki.lua         the Compendium's logic: the page stack, the registry of page kinds, the tree (M1-035)
@@ -59,7 +59,7 @@
 #  24b-prof. WikiProfData.lua, WikiProf.lua  the profession pages: the landing, a profession, its recipes, its nodes (logic; M1-045)
 #  24b-home. WikiHome.lua  the Compendium's home page: the nine picture doors and their counts (logic; M1-050)
 #  (21a. SearchKeys.lua, before SearchView.lua: the Compendium search's filter keys, the prototype's grammar; logic; M1-050)
-#  25. The hub: the one window's new layout, off until /candle hub on (notes/hub.md; thirteen files, each a stub
+#  25. The hub: the one window's new layout, the default since M1-081 (/candle hub off for the old one; notes/hub.md; thirteen files, each a stub
 #      until its slice lands, 2026-12-13; none seen in game). All after Window.lua and WikiHome.lua:
 #  25a. Hub.lua            the switch, the five slots, the layout arithmetic, the one history (logic)
 #  25b. HubBarData.lua     the top bar's model (logic)
@@ -73,7 +73,7 @@
 #        (the three shelf tabs that draw their own body instead of the table, 2026-12-14; before HubShelf.lua, which shows them)
 #  25g. HubShelf.lua      the shelf under the map: tab strip and one list, or a tab's own body (the slot "shelf")
 #  25h. HubCards.lua       the "Your quests" cards column (the slot "side")
-#  25i. HubMapTools.lua    Marks, Zoom and the legend on the map (the slot "mapTools")
+#  25i. HubMapTools.lua    the map's tools on the top bar: coordinates, Floor, Marks, Zoom (the slot "mapTools")
 #  25j. HubPicks.lua       the picked shelf row shown on the map (a map layer)
 #  25k. HubSuggest.lua     suggestions under the search box
 #  25l. HubSidePage.lua    a monster (or any page) shown small in the right column (the slot "sidePage")
@@ -103,7 +103,6 @@ Goals.lua
 Counts.lua
 Collect.lua
 Mine.lua
-MineIds.lua
 Alerts.lua
 Chat.lua
 Keys.lua
@@ -131,6 +130,7 @@ SearchKeys.lua
 SearchView.lua
 LevelView.lua
 GraphBox.lua
+Credits.lua
 Settings.lua
 WikiList.lua
 WikiData.lua

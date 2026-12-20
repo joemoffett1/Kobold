@@ -1,6 +1,6 @@
 -- DB.lua: Candle's reader of the shipped data. PLAN.md 3.4 / 3.5. Since 2026-11-17 (Kobold DB step 1) the data
 -- itself is in the shared database addon: KoboldDB (zones, maps, factions) and KoboldDB_Quests (the packed quests,
--- NPCs, objects, items and chains, and their reader), both named as dependencies in the .toc, so the game loads
+-- NPCs, objects, items and chains, and their reader), plus KoboldDB_Text. All three are required, so the game loads
 -- them first. This file is a thin layer over them that returns EXACTLY what it returned when the data was Candle's
 -- own Data*.lua, and keeps what is Candle's: the player's own saved readings laid over a quest (below), the race
 -- and class sets, the live hub names. Makes no game call. When the data addon is not loaded every reader answers
@@ -14,13 +14,17 @@ NS.DB = DB
 
 local type, tonumber, tostring, pairs, ipairs, pcall, floor = type, tonumber, tostring, pairs, ipairs, pcall, math.floor
 
--- the data addon: a global table its two folders set when they loaded before this file
+-- the data addon: a global table its folders set when they loaded before this file
 local K = type(KoboldDB) == "table" and type(KoboldDB.decode) == "function" and KoboldDB or nil
 local KQ = K and type(K.part) == "function" and K.part("Quests") or nil
 if type(KQ) ~= "table" then KQ = nil end
--- what was found at load: "KoboldDB" (both folders), "KoboldDB only" (no KoboldDB_Quests) or "none"
+-- what was found at load: "KoboldDB" (core and quests), "KoboldDB only" (no KoboldDB_Quests) or "none"
 DB.source = K and (KQ and "KoboldDB" or "KoboldDB only") or "none"
 DB.api = K and K.api or nil
+
+-- A mixed install with an older core can still read quests through the part.
+function DB.mineIds() if K and K.mineIds then return K.mineIds() end end
+function DB.credits() return K and K.credits and K.credits() or {} end
 
 -- The field lists of the packed records (KoboldDB_Quests/Quests.lua's; tests/lua/db_test.lua checks the decode).
 DB.QUEST_FIELDS = KQ and KQ.QUEST_FIELDS or {}
@@ -28,7 +32,7 @@ DB.QUEST_LISTS = KQ and KQ.QUEST_LISTS or {}
 DB.NPC_FIELDS = KQ and KQ.NPC_FIELDS or {}
 DB.OBJECT_FIELDS = KQ and KQ.OBJECT_FIELDS or {}
 DB.ITEM_FIELDS = KQ and KQ.ITEM_FIELDS or {}
--- Where an item's drop chance is from (item.chanceSrc[npcId]); every one is the ORIGINAL game's figure (shown ~):
+-- Where an item's raw quest estimate is from (item.chanceSrc[npcId]). Only DB.dropRate chooses a display value.
 -- "server" a reconstructed server database, "observed" Wowhead's loot statistics, "fix" a hand correction in QuestieDB.
 DB.CHANCE_SRC = { p = "server", w = "observed", m = "fix" }
 DB.ZONE_FIELDS = { "name", "map", "kind", "quests", "startsHere", "entrance", "group", "only", "startsOnly" }
@@ -57,7 +61,7 @@ end
 -- the shipped record alone (decoded once and cached by KoboldDB_Quests)
 local function shippedQuest(id, side)
   if not KQ then return nil end
-  return KQ.quest(id, side)
+  return (K.quest or KQ.quest)(id, side)
 end
 
 ------------------------------------------------------------------------------------------------------------
@@ -360,7 +364,7 @@ end
 
 ---Every quest id in the data, ascending (a new table each call).
 function DB.questIds()
-  if KQ then return KQ.questIds() end
+  if KQ then return (K.questIds or KQ.questIds)() end
   return {}
 end
 
@@ -376,6 +380,20 @@ function DB.notInGame(id)
 end
 
 ---{ certain, likely, build, source } of the mark, or nil when the data addon ships none.
+-- A sorted list for supplements to optional indexes. Older readers have no presence list.
+local markedIds, markedReader
+function DB.notInGameIds()
+  local reader = KQ and KQ.notInGameIds
+  if reader ~= markedReader then
+    markedIds, markedReader = nil, reader
+    if type(reader) == "function" then
+      local ok, ids = pcall(reader)
+      if ok and type(ids) == "table" then markedIds = ids end
+    end
+  end
+  return markedIds or {}
+end
+
 function DB.notInGameMeta()
   local m = KQ and KQ.notInGameMeta or nil
   return type(m) == "table" and m or nil
@@ -387,13 +405,73 @@ end
 
 ---An NPC: { id, name, title, minLevel, maxLevel, rank, side ("A" | "H" | "AH" | nil = hostile to both), flags,
 ---spawns = {[uiMapID] = {{x, y}}}, paths = {[uiMapID] = {{{x, y}}}}, unmapped = {[areaId] = {{x, y}}} | nil }
-function DB.npc(id, side) if KQ then return KQ.npc(id, side) end return nil end
+function DB.npc(id, side) if KQ then return (K.npc or KQ.npc)(id, side) end return nil end
 ---An object: { id, name, spawns = {[uiMapID] = {{x, y}}}, unmapped }
-function DB.object(id, side) if KQ then return KQ.object(id, side) end return nil end
+function DB.object(id, side) if KQ then return (K.object or KQ.object)(id, side) end return nil end
 ---An item: { id, name, class, vendors = {npcIds}, drops = {npcIds}, objects = {objectIds}, startsQuest,
 ---chance = { [npcId] = percent }, chanceSrc = { [npcId] = "server" | "observed" | "fix" } } (chance only for the
 ---NPCs of `drops` that have a figure)
-function DB.item(id, side) if KQ then return KQ.item(id, side) end return nil end
+function DB.item(id, side) if KQ then return (K.questItem or KQ.item)(id, side) end return nil end
+
+-- Keep DB.item and the data addon's records untouched. World and its Compendium reverse index already
+-- resolve to one record per method, creature and item. Quests carries a second, older estimate for kills.
+-- Neither pack currently distinguishes quest eligibility, difficulty or party. A more specific request
+-- must match all three fields exactly and must never fall back to the unqualified estimate.
+local UNSPECIFIED = {}
+function DB.dropRate(item, npc, how, record, conditions)
+  local r, c = record or UNSPECIFIED, conditions or UNSPECIFIED
+  local id = type(item) == "table" and item.id or item
+  if (r.id and r.id ~= npc) or (r.item and r.item ~= id) or (r.how and r.how ~= how)
+      or r.quest ~= c.quest or r.difficulty ~= c.difficulty or r.group ~= c.group then return nil end
+  local value, count = tonumber(r.chance), tonumber(r.n)
+  if value and not (value >= 0 and value <= 100) then return nil end
+  if count or r.source == "eg-link" or r.source == "droptables" then
+    if count and count >= 50 then return value, r.source end
+    return nil
+  end
+  if how ~= "kill" or c.quest ~= nil or c.difficulty ~= nil or c.group ~= nil then return value, r.source end
+  local it = type(item) == "table" and item or DB.item(item)
+  local old = it and it.chance and it.chance[npc]
+  local from = it and it.chanceSrc and it.chanceSrc[npc]
+  if value and old and value ~= old then return nil end
+  if value then return value, r.source end
+  -- For a quest item, raw loot observations alone have no count of eligible attempts. Removing the
+  -- optional World and Compendium parts must not make an unsupported figure reappear.
+  if it and it.class == 12 and from == "observed" then return nil end
+  if old and old >= 0 and old <= 100 then return old, from end
+  return nil
+end
+
+-- The quest reader only considers the NPCs named on its own item. Read World once per item, never
+-- dropsFrom (which indexes the whole database). With only Compendium present use its current index.
+function DB.questChances(it)
+  if not it or type(it.drops) ~= "table" or #it.drops == 0 then return UNSPECIFIED, UNSPECIFIED end
+  local world = K and K.part("World")
+  local comp = not world and K and K.part("Compendium")
+  local byNpc, chance, from = {}, {}, {}
+  if world and type(world.drops) == "function" then
+    for _, r in ipairs(K.drops(it.id) or UNSPECIFIED) do
+      if r.how == "kill" and not (r.quest or r.difficulty or r.group) then byNpc[r.id] = r end
+    end
+  end
+  for _, npc in ipairs(it.drops) do
+    local record = byNpc[npc]
+    if comp and type(comp.dropsBy) == "function" then
+      for _, r in ipairs(comp.dropsBy("kill", npc) or UNSPECIFIED) do
+        if r.item == it.id then record = r break end
+      end
+    end
+    chance[npc], from[npc] = DB.dropRate(it, npc, "kill", record)
+  end
+  return chance, from
+end
+
+---Selected item effect rates, grouped by spell. The optional Items part owns the rows, including source and seen.
+function DB.procRates(id)
+  local p = K and type(K.part) == "function" and K.part("Items") or nil
+  if type(p) == "table" and type(p.procRates) == "function" then return p.procRates(id) end
+  return nil
+end
 
 ---A zone or category: { key, name, map, kind = "zone"|"dungeon"|"raid"|"battleground"|"category" (dungeon, raid and
 ---battleground are what the client's own Map table calls the instance: kobold-db, P2-040), quests, startsHere, entrance,
@@ -403,10 +481,10 @@ function DB.item(id, side) if KQ then return KQ.item(id, side) end return nil en
 ---(43 library quests: Stormwind for the Alliance, Undercity for the Horde) is listed in its own view's home only,
 ---so it has one home per view. Without a side, both factions' quests are listed (`only[id]` / `startsOnly[id]`
 ---name the one view that puts a quest there).
-function DB.zone(key, side) if KQ then return KQ.zone(key, side) end return nil end
+function DB.zone(key, side) if KQ then return (K.questZone or KQ.zone)(key, side) end return nil end
 
 ---Every zone key, in key order ("d..." then "m..." then "s...", numbers ascending).
-function DB.zones() if KQ then return KQ.zones() end return {} end
+function DB.zones() if KQ then return K.zones() end return {} end
 
 DB.meta = KQ and KQ.meta or { counts = {} }
 DB.cuts = KQ and KQ.cuts or {}
@@ -485,6 +563,42 @@ if K and type(K.ground) == "function" and type(K.groundMeta) == "table" then
     if type(M) == "table" and type(M.caveMaps) == "function" then return M.caveMaps(zoneMap) end
     return {}
   end
+  function DB.caveFlagged(file)
+    local M = K.Maps
+    return type(M) == "table" and type(M.flagged) == "function" and M.flagged(file)
+  end
+  -- A neighbouring floor may not itself touch the current zone.
+  local painted, outside
+  function DB.allCaveMaps()
+    if painted then return painted end
+    local M = K.Maps
+    painted = {}
+    if type(M) == "table" and type(M.caveMapIds) == "function" and type(M.caveMap) == "function" then
+      for _, id in ipairs(M.caveMapIds()) do painted[#painted + 1] = M.caveMap(id) end
+    end
+    return painted
+  end
+  -- Two caves have no zone map. Find them from the public lists once, when zooming into a continent.
+  function DB.outsideCaves(continent)
+    local M = K.Maps
+    if not (type(M) == "table" and type(M.cavesOn) == "function" and type(K.zones) == "function") then return {} end
+    if not outside then
+      local seen = {}
+      for _, key in ipairs(K.zones()) do
+        local z = K.zone(key)
+        if z and z.map then
+          for _, c in ipairs(DB.caves(z.map)) do seen[c.id] = true end
+        end
+      end
+      outside = {}
+      for _, land in ipairs({0, 1}) do
+        local list = {}
+        for _, c in ipairs(M.cavesOn(land)) do if not seen[c.id] then list[#list + 1] = c end end
+        outside[land] = list
+      end
+    end
+    return outside[continent] or {}
+  end
 end
 ---One taxi node { id, name, map, x, y, side, cmap, cx, cy }, or nil.
 function DB.flightPoint(id) if K and type(K.flightPoint) == "function" then return K.flightPoint(id) end return nil end
@@ -513,7 +627,7 @@ function DB.sortGroup(sort) if KQ then return KQ.sortGroup(sort) end return nil 
 
 ---Quests, NPCs and items whose English name contains `text` (plain, case-insensitive).
 function DB.find(text)
-  if KQ then return KQ.find(text) end
+  if KQ then return (K.find or KQ.find)(text) end
   return { quests = {}, npcs = {}, items = {} }
 end
 

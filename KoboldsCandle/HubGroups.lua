@@ -4,24 +4,23 @@
 -- giver's quests belong to. NOT SEEN IN GAME.
 --
 --   HubGroups.MIN = 4                a group of fewer rows in one list is not folded
---   HubGroups.NEAREST = 3            the books always show this many nearest under their folded row
+--   HubGroups.NEAREST = 3            Special shows this many nearest books under their folded row
 --   HubGroups.LIST                   THE hand list (titles, and what the data cannot tell): see below
 --   HubGroups.classify(id, env) -> c | nil      which group a quest belongs to (kept per quest and side):
 --       c = { key, title, entry (the hand list's, or nil for the data's own rule), role = "book" | "milestone" |
 --             "member", need = the books a milestone asks (milestone) }
 --   HubGroups.fold(rows, env, opts) -> out, info
---       rows: one shelf list's quest rows (HubShelfData's take / status rows; never written). opts = { list = "take" |
+--       rows: one shelf list's quest rows (HubShelfData's take / status rows; never written). opts = { list = "special" | "take" |
 --       "notyet" | "never" | "done", zone, map, all = View.rows(zone, env, { all = true }) (the books' progress) }.
 --       out: the same rows with each group of MIN or more rows in this list replaced, at its first row's place, by
---       a head row and (opened, or the books' nearest three) its lines. info = { n = the rows a player counts (a
---       folded group is ONE), groups = { g ... } }
---   HubGroups.count(rows, env) -> n  the same count without building rows (the chips' and tabs' numbers)
+--       a head row and (opened, or the books' nearest three) its lines. info = { n = quests, groups = { g ... } }
+--   HubGroups.count(rows) -> n  distinct quest IDs in a plain or folded list
 --   HubGroups.isOpen(list, key) / setOpen(list, key, on) / toggle(list, key)   the fold, kept for the session only;
 --       nothing opens by itself
 --   HubGroups.setHere(map, x, y)     where the character stands (the drawing asks env.spot and hands it in; nil:
 --       not known). Only for the books' distance: no distance is shown without it, never a guessed one
 --   HubGroups.markOf(ids, env, zone) -> { key, title, n, mine, ids } | nil   a giver mark's quests in a group the
---       shelf's take list FOLDED on that zone (HubGroups.publish, review M1-M3: one source for the shelf, the mark's
+--       shelf published in Special for that zone (HubGroups.publish, review M1-M3: one source for the shelf, the mark's
 --       badge and its hover); n is the shelf's own number
 --
 -- What a group is (notes/hub-groups.md):
@@ -51,7 +50,7 @@ HubGroups.MIN = 4
 HubGroups.NEAREST = 3
 
 -- THE hand list. Each entry: key, title (the folded row's words), style ("books": design B, progress and the nearest
--- three, on the "You can take" list; every other list and every other group: design A, one row that opens into a
+-- three, on the Special list; every other list and every other group: design A, one row that opens into a
 -- small table), names (Lua patterns on the quest's name) and / or givers (the giver's name, exactly), why (where it
 -- comes from). Owen Thadd and Oran Snakewrithe (Undercity), Garion Wendell and Jennea Cannon (Stormwind City) are the
 -- library's people: the data's `new` (WoW Forever's own, the Season of Discovery books; not repeatable, so rule 2
@@ -83,6 +82,7 @@ HubGroups.LIST = {
 HubGroups.REPEAT_TITLE = "%s (repeatable)"     -- rule 2's title: the giver's name
 HubGroups.BOOK_NEED = "hand in (%d+) books"    -- a milestone's own text (the data's, "You will need to hand in 10 books")
 
+local sorts = {}           -- sort choice per list and group, independent of the pooled heading buttons
 local opened = {}          -- [list .. ":" .. key] = true: opened by the player (this session)
 local here = nil           -- { map, x, y } where the character stands, or nil
 
@@ -95,7 +95,10 @@ function HubGroups.setOpen(list, key, on)
   return true
 end
 function HubGroups.toggle(list, key) return HubGroups.setOpen(list, key, not HubGroups.isOpen(list, key)) end
-function HubGroups.reset() opened = {} here = nil end   -- (tests)
+function HubGroups.sortBy(list, key, field, desc)
+  sorts[list .. ":" .. key] = { key = field, desc = desc }
+end
+function HubGroups.reset() opened = {} sorts = {} here = nil end   -- (tests)
 
 function HubGroups.setHere(map, x, y)
   map, x, y = tonumber(map), tonumber(x), tonumber(y)
@@ -188,7 +191,7 @@ function HubGroups.classify(id, env)
   if hit ~= nil then return hit or nil end
   kept[k] = false
   local q = questOf(id, side)
-  if not q then return nil end
+  if not q then kept[k] = nil return nil end      -- (M1-226) a failed read is asked again later, never kept
   local name = type(q.name) == "string" and q.name or ""
   local who = giverName(q)
   local starts = giverIds(q)
@@ -234,6 +237,7 @@ local function bookPlace(id, side)
   if hit ~= nil then return hit or nil end
   places[id] = false
   local q = questOf(id, side)
+  if not q then places[id] = nil return nil end   -- (M1-226) the same: a failed read is not kept
   local it = q and collectItem(q)
   if not it then return nil end
   local best, spots = nil, 0
@@ -321,12 +325,86 @@ local function groupsOf(rows, env)
   return by, order
 end
 
-function HubGroups.count(rows, env)
-  rows = isTable(rows) and rows or EMPTY
-  local n = #rows
+-- M1-122. Membership uses the same threshold as folding, before any marker or text filter.
+function HubGroups.splitOffers(rows, env)
   local by = groupsOf(rows, env)
-  for _, g in pairs(by) do
-    if #g.rows >= HubGroups.MIN then n = n - #g.rows + 1 end
+  local take, special = {}, {}
+  for _, r in ipairs(rows) do
+    local c = groupable(r) and HubGroups.classify(r.id, env)
+    local list = c and #by[c.key].rows >= HubGroups.MIN and special or take
+    list[#list + 1] = r
+  end
+  return take, special
+end
+
+-- The nine hand-in records are quest IDs, never a recipe for dividing up the fillable crates.
+local function supplyName(side)
+  local F = NS.WikiFactionData
+  return F and F.name(side == "A" and 2586 or 2587)
+    or (side == "A" and "Azeroth Commerce Authority" or "Durotar Supply and Logistics")
+end
+local function crateTiers()
+  local F = NS.WikiFactionData
+  return F and isFn(F.crateTiers) and F.crateTiers() or EMPTY
+end
+local function crateHit(tier, crate, needle, holds)
+  if holds(needle, tier.name .. " " .. crate.name) or holds(needle, crate.class) then return true end
+  for _, option in ipairs(crate.options) do
+    if holds(needle, option.name) then return true end
+  end
+  return false
+end
+
+-- Search once per catalogue, separately from quest availability. Finishing a hand-in removes
+-- that quest from the count but the material can still be used to fill its crate.
+function HubGroups.supplySearch(rows, env, needle, holds)
+  for _, r in ipairs(rows) do
+    local group = HubGroups.classify(r.id, env)
+    if group and group.key == "crates" then
+      local result = { group = group, from = r.from, items = {}, quests = {} }
+      for _, tier in ipairs(crateTiers()) do
+        for _, c in ipairs(tier.crates) do
+          if crateHit(tier, c, needle, holds) then
+            result.items[c.item] = true
+            if c.source.quest then result.quests[c.source.quest] = true end
+          end
+        end
+      end
+      if next(result.items) then return result end
+      return
+    end
+  end
+end
+
+function HubGroups.matches(r, env, needle, holds, supply)
+  local c = HubGroups.classify(r.id, env)
+  if not c then return false end
+  if holds(needle, c.title) or holds(needle, r.where) then return true end
+  if c.key == "crates" then
+    if holds(needle, supplyName(env.side)) or holds(needle, "Supply crates") then return true end
+    if supply and supply.quests[r.id] then return true end
+  end
+  if c.role == "book" then
+    local p = bookPlace(r.id, env.side)
+    return p and (holds(needle, p.zoneName) or holds(needle, p.itemName))
+  end
+  for _, it in ipairs(itemsOf(questOf(r.id, env.side) or EMPTY)) do
+    if holds(needle, it.name) then return true end
+  end
+  return false
+end
+
+function HubGroups.count(rows)
+  local seen, n = {}, 0
+  local function add(id)
+    if type(id) == "number" and not seen[id] then seen[id], n = true, n + 1 end
+  end
+  for _, r in ipairs(isTable(rows) and rows or EMPTY) do
+    if r.wide == "head" then
+      for _, member in ipairs(r.group.rows) do add(member.id) end
+    else
+      add(r.id)
+    end
   end
   return n
 end
@@ -370,6 +448,7 @@ local function lineOf(r, g, list)
   l.kind, l.wide, l.group, l.row, l.list = "groupLine", "line", g, r, list
   l.id, l.quest, l.key = "gl:" .. tostring(r.id), r.id, "gl:" .. list .. ":" .. tostring(r.id)
   l.name, l.base, l.tag, l.colour, l.level = r.name, r.base, r.tag, r.colour, r.level
+  l.levelColour = r.levelColour
   l.lvText, l.minText, l.from, l.where, l.xpText, l.at = r.lvText, r.minText, r.from, r.where, r.xpText, r.at
   l.rep = r.rep
   return l
@@ -398,7 +477,8 @@ HubGroups.MILESTONE_WORDS = "hand in %d books"
 -- the books of one folded group, ordered: the character's own continent (or the shown zone's) first, nearest first;
 -- each line given its place, its yards (only from where the character stands) and its continent
 local function orderBooks(g, env, opts)
-  local side = isTable(env) and env.side or nil
+  env = isTable(env) and env or EMPTY
+  local side = env.side
   local ref, refFromMe = nil, false
   if here then
     local i, n, w = world(here.map, here.x, here.y)
@@ -423,6 +503,7 @@ local function orderBooks(g, env, opts)
     local c = HubGroups.classify(l.quest, env)
     if c and c.role == "book" then
       local p = bookPlace(l.quest, side)
+      l.handed = (env.done and env.done[l.quest]) and "Yes" or (env.done and env.doneSrc == "game" and "No" or "Unknown")
       l.place, l.dist, l.distText, l.cont = p, nil, nil, nil
       if p then
         l.cont = continentOf(p.zone)
@@ -454,32 +535,156 @@ local function orderBooks(g, env, opts)
   g.books, g.rest = books, rest
 end
 
+-- The same values feed the cells, their hovers and the sort. Keep missing counts distinct from empty bags.
+local function rewardText(l, q)
+  local parts = {}
+  if l.rep and l.rep.text then parts[#parts + 1] = l.rep.text end
+  if l.row.xp and l.row.xp > 0 then parts[#parts + 1] = l.xpText end
+  if l.row.money and l.row.money > 0 and NS.WikiList then parts[#parts + 1] = NS.WikiList.money(l.row.money) end
+  local reward = isTable(q.reward) and q.reward or EMPTY
+  for _, key in ipairs({ "items", "choices" }) do
+    local names = {}
+    for _, pair in ipairs(reward[key] or EMPTY) do
+      local item = db("item", pair[1])
+      if item and item.name then
+        names[#names + 1] = ((pair[2] or 1) > 1 and pair[2] .. " × " or "") .. item.name
+      end
+    end
+    if #names > 0 then parts[#parts + 1] = table.concat(names, key == "choices" and " or " or ", ") end
+  end
+  return table.concat(parts, " · ")
+end
+
+local function handIn(l, env, g)
+  local q = questOf(l.quest, env and env.side) or EMPTY
+  local asks = {}
+  l.items = l.items or itemsOf(q)
+  for i, it in ipairs(l.items) do asks[i] = it.name or ("Item " .. it.id) end
+  g.hasItems = g.hasItems or #asks > 0
+  l.asks = #asks > 0 and table.concat(asks, ", ") or nil
+  local gives = rewardText(l, q)
+  l.gives = gives ~= "" and gives or nil
+  l.contact = l.from
+  if g.key == "flowers" then l.contact = l.tag or l.where end
+  g.contact = g.contact or (l.contact and l.contact ~= l.name)
+end
+
+-- Nested supply rows are display-only. Only the head contributes to quest counts and map membership.
+local function supplyRows(out, g, opts)
+  local function add(wide, key, name, fields)
+    local row = fields or {}
+    row.id, row.key = "supply:" .. key, "supply:" .. key
+    row.kind, row.wide, row.name, row.group = "group", wide, name, g
+    out[#out + 1] = row
+    return row
+  end
+  local function branch(wide, key, name, fields, reveal)
+    local row = add(wide, key, name, fields)
+    row.fold, row.reveal = row.key, reveal
+    row.open = reveal or HubGroups.isOpen(g.list, row.fold)
+    return row.open
+  end
+  local function records(reveal)
+    if g.n == 0 or not branch("records", "records", "Sealed crate quest records", { n = g.n }, reveal) then return end
+    for _, line in ipairs(g.lines) do
+      -- The global distinct name can use the opposite contact for a shared quest.
+      if line.tag and line.tag:find("^from ") then line.name = line.base .. " (id " .. line.quest .. ")" end
+      out[#out + 1] = line
+    end
+  end
+  -- Opening a map mark promises the actual quest rows first. A material search still leads with fills.
+  local recordsFirst = opts.giver and not opts.needle
+  if recordsFirst then records(true) end
+  local ids, choices = {}, opts.supply and opts.supply.items
+  local matches = choices ~= nil
+  for _, l in ipairs(g.lines) do ids[l.quest] = true end
+  local tiers = crateTiers()
+  local function registered(page)
+    return NS.Wiki and isFn(NS.Wiki.registered) and NS.Wiki.registered(page)
+  end
+  local info = add("supply", "intro", "No fill options available for these quests.")
+  local total = 0
+  for _, tier in ipairs(tiers) do
+    local crates = {}
+    for _, c in ipairs(tier.crates) do
+      if (matches and choices[c.item]) or (not matches and (not opts.needle or ids[c.source.quest])) then
+        local s = c.source
+        crates[#crates + 1] = { name = c.name, item = c.item, class = c.class, level = s.level, favor = s.favor,
+          silver = s.silver, options = c.options, itemPage = c.itemPage, tier = tier.name }
+      end
+    end
+    total = total + #crates
+    if #crates > 0 and branch("tier", "tier:" .. tier.tier, tier.name, { n = #crates }, matches) then
+      add("caption", "columns:" .. tier.tier, "", { text = "" })
+      if g.sort then crates = NS.WikiList.sorted(crates, { key = g.sort.key }, g.sort.desc) end
+      for _, c in ipairs(crates) do
+        if branch("crate", "crate:" .. c.item, c.name, c, matches) then
+          for i, option in ipairs(c.options) do
+            add("fill", c.item .. ":" .. i, option.name, { item = option.item, required = option.count,
+              orText = i == 1 and "" or "OR", matched = opts.needle and opts.holds(opts.needle, option.name) })
+          end
+          local page = registered("crate") and "crate" or (c.itemPage and registered("item") and "item")
+          if page then
+            add("supply", "page:" .. c.item, "View " .. c.tier .. " " .. c.name .. " crate", { page = page, item = c.item })
+          end
+        end
+      end
+    end
+  end
+  if total > 0 then
+    info.name = total .. (total == 1 and " crate" or " crates") .. " · Seal with one full stack. Earn Favor and coins each time."
+  end
+  add("supply", "writs", "Writs earn reputation once. Shipping Label is a separate one-time quest.",
+    { page = registered("writs") and "writs" or nil })
+  if not recordsFirst then records(opts.giver or total == 0) end
+end
+
 -- -> out, info (see the head of the file)
 function HubGroups.fold(rows, env, opts)
   rows = isTable(rows) and rows or EMPTY
   opts = isTable(opts) and opts or {}
   local list = tostring(opts.list or "take")
   local by, order = groupsOf(rows, env)
-  local folded, info = {}, { n = #rows, groups = {} }
+  -- A matching material can have no matching open quest. Keep its header without a synthetic ID.
+  local catalogueOnly = opts.supply and not by.crates
+  if catalogueOnly then
+    by.crates = { c = opts.supply.group, rows = {} }
+    order[#order + 1] = "crates"
+  end
+  local folded, info = {}, { n = HubGroups.count(rows), groups = {} }
   for _, key in ipairs(order) do
     local g0 = by[key]
-    if #g0.rows >= HubGroups.MIN then
+    if list == "special" or #g0.rows >= HubGroups.MIN then
       local h = headOf(list, key)
       local e = g0.c.entry
       local g = { key = key, list = list, title = g0.c.title, entry = e, rows = g0.rows, n = #g0.rows,
-        style = (list == "take" and isTable(e) and e.style == "books") and "books" or "table",
+        style = ((list == "special" or list == "done" or list == "take") and isTable(e) and e.style == "books") and "books" or "table",
         open = HubGroups.isOpen(list, key), head = h, lines = {} }
+      g.columns = list == "special" or (list == "done" and g.style == "books")
+      g.reveal = list == "special" and opts.reveal
+      if g.columns then g.sort = sorts[list .. ":" .. key] end
       for i, r in ipairs(g0.rows) do g.lines[i] = lineOf(r, g, list) end
+      if list == "special" and key == "crates" then
+        g.style, g.title = "supply", supplyName(env and env.side)
+        local zone = db("zone", opts.zone)
+        local contact = g.lines[1] and g.lines[1].from or (opts.supply and opts.supply.from)
+        g.delivery = contact and (contact .. (zone and zone.name and (" · " .. zone.name) or ""))
+      end
       h.group, h.name, h.n, h.list, h.open = g, g.title, g.n, list, g.open
       if g.style == "books" then
         orderBooks(g, env, opts)
         local pr = progress(key, env, opts.all)
         g.done, g.total, g.next = pr.done, pr.total, pr.next
         g.more = math.max(0, #g.books - HubGroups.NEAREST)
+        for _, l in ipairs(g.books) do
+          l.location = l.place and l.place.zoneName or nil
+          l.yards = g.fromMe and l.dist or nil
+        end
+      elseif g.style ~= "supply" and g.columns and (g.open or g.reveal) then
+        for _, l in ipairs(g.lines) do handIn(l, env, g) end
       end
       folded[key] = g
       info.groups[#info.groups + 1] = g
-      info.n = info.n - g.n + 1
     end
   end
   if not next(folded) then return rows, info end
@@ -492,15 +697,23 @@ function HubGroups.fold(rows, env, opts)
     elseif not placed[g.key] then
       placed[g.key] = true
       out[#out + 1] = g.head
-      if g.style == "books" then
-        if not g.open then
-          if #g.books > 0 then
-            out[#out + 1] = captionOf(list, g, 1, HubGroups.NEAREST_WORDS)
+      if g.style ~= "supply" and g.columns and (g.open or g.reveal or (g.style == "books" and list == "special")) then
+        out[#out + 1] = captionOf(list, g, 0, "")
+      end
+      if g.style == "supply" then
+        if g.open or g.reveal then supplyRows(out, g, opts) end
+      elseif g.style == "books" then
+        if not (g.open or g.reveal) then
+          if list ~= "done" and #g.books > 0 then
+            if not g.columns then out[#out + 1] = captionOf(list, g, 1, HubGroups.NEAREST_WORDS) end
             for i = 1, math.min(HubGroups.NEAREST, #g.books) do
               g.books[i].nth = i
               out[#out + 1] = g.books[i]
             end
           end
+        elseif g.sort or g.reveal then
+          for _, l in ipairs(g.books) do out[#out + 1] = l end
+          for _, l in ipairs(g.rest) do out[#out + 1] = l end
         else
           -- opened: every book left, nearest first, this continent before the other; then the milestones
           local mine = g.refCont
@@ -524,11 +737,15 @@ function HubGroups.fold(rows, env, opts)
           end
           for _, l in ipairs(g.rest) do out[#out + 1] = l end
         end
-      elseif g.open then
-        out[#out + 1] = captionOf(list, g, 1, "")
+      elseif g.open or g.reveal then
+        if not g.columns then out[#out + 1] = captionOf(list, g, 1, "") end
         for _, l in ipairs(g.lines) do l.nth = nil out[#out + 1] = l end
       end
     end
+  end
+  if catalogueOnly then
+    out[#out + 1] = folded.crates.head
+    supplyRows(out, folded.crates, opts)
   end
   return out, info
 end
@@ -543,11 +760,7 @@ function HubGroups.itemsOfLine(l)
   return l.items
 end
 
--- (review M1, M2, M3; 2026-12-15) ONE source for what the shelf folded: the shelf's data publishes, for the zone it
--- shows, the groups its "You can take" list holds (MIN or more rows, the same rule as fold and count), and the map's
--- marks read it (markOf). A zone the shelf has not shown, a group the player opened, a group the take list does not
--- fold: nothing is said, the giver's quests stay listed one by one.
---   HubGroups.publish(zone, rows, env)   the take list's rows of that zone (HubShelfData, every model of the zone)
+-- Special publishes all its available IDs for the map. Search, giver filters and expanded lists leave these intact.
 --   HubGroups.shown(zone) -> { [key] = { key, title, n (the shelf's rows in it), ids = { [id] = true } } } | nil
 --   HubGroups.gen() -> number            goes up when what is published or opened changes (the map's marks follow)
 local published, pubSig, generation = {}, {}, 0
@@ -561,7 +774,7 @@ function HubGroups.publish(zone, rows, env)
     local g = by[key]
     if #g.rows >= HubGroups.MIN then
       local ids = {}
-      for _, r in ipairs(g.rows) do ids[r.id] = true end
+      for _, r in ipairs(g.rows) do ids[r.id] = true parts[#parts + 1] = tostring(r.id) end
       out[key] = { key = key, title = g.c.title, n = #g.rows, ids = ids }
       parts[#parts + 1] = key .. "=" .. #g.rows
     end
@@ -580,8 +793,7 @@ end
 local baseReset = HubGroups.reset
 function HubGroups.reset() baseReset() published, pubSig, generation = {}, {}, generation + 1 end
 
--- a giver mark's quests (ids) on the zone shown: the group the shelf folded holding the most of them, not opened by the
--- player -> { key, title, n = the shelf's rows in the group (its head's number), mine = how many are this giver's,
+-- a giver mark's quests (ids) on the zone shown: the group the shelf folded holding the most of them -> { key, title, n = the shelf's rows in the group (its head's number), mine = how many are this giver's,
 -- ids = { [id] = true } (this giver's in it) } | nil
 function HubGroups.markOf(ids, env, zone)
   if not isTable(ids) or #ids == 0 then return nil end
@@ -589,12 +801,10 @@ function HubGroups.markOf(ids, env, zone)
   if not pub then return nil end
   local best = nil
   for key, g in pairs(pub) do
-    if not HubGroups.isOpen("take", key) then
-      local mine, set = 0, {}
-      for _, id in ipairs(ids) do if g.ids[id] then mine = mine + 1 set[id] = true end end
-      if mine > 0 and (not best or mine > best.mine or (mine == best.mine and key < best.key)) then
-        best = { key = key, title = g.title, n = g.n, mine = mine, ids = set }
-      end
+    local mine, set = 0, {}
+    for _, id in ipairs(ids) do if g.ids[id] then mine = mine + 1 set[id] = true end end
+    if mine > 0 and (not best or mine > best.mine or (mine == best.mine and key < best.key)) then
+      best = { key = key, title = g.title, n = g.n, mine = mine, ids = set }
     end
   end
   return best

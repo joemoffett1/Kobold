@@ -7,7 +7,7 @@ KoboldDB = KoboldDB or {}
 KoboldDB.raw = KoboldDB.raw or {}
 KoboldDB.raw.maps = KoboldDB.raw.maps or {}
 local R = KoboldDB.raw.maps
-R.cavesMeta = { caves = 248, pictures = 1584, painted = 39, zones = 44, flagged = "215101", source = "openmap", build = "1.60.1.71346" }
+R.cavesMeta = { caves = 248, pictures = 1584, painted = 39, zones = 44, flagged = "215101", source = "openmap", build = "1.60.1.71427" }
 -- [n] = "continent;north0;west0;north1;west1;picture;picture;..." with
 -- picture = file,north,west,side,turn,u1,v0 (world yards; turn in radians; see KoboldDB_Maps/Maps.lua)
 R.caves = {

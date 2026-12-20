@@ -45,8 +45,9 @@ local function cached(env, kind, key, fn)
 end
 
 -- ---------------------------------------------------------------- formatting
-function Model.money(c)
+function Model.money(c, plain)
   if type(c) ~= "number" then return nil end
+  if not plain and c > 0 and NS.Skin and NS.Skin.coins then return NS.Skin.coins(c) end
   local g, s, k = floor(c / 10000), floor(c / 100) % 100, c % 100
   local t = {}
   if g > 0 then t[#t + 1] = g .. "g" end
@@ -147,6 +148,27 @@ function Model.notInGameHidden(id, env)
   if not Model.notInGame(id) then return false end
   return not gameHas(id, env)
 end
+-- Only the workshop's closed quests with a presence mark can be restored. A junk
+-- record (even a marked one) and unrelated exclusions are never candidates.
+function Model.questExcluded(id, hidden, reason)
+  return hidden and not (reason == "closed" and Model.notInGame(id)) or false
+end
+
+-- The game can update a completion table in place. Check only marked ids and
+-- avoid probing every quest through the lazy game completion reader.
+function Model.questVisibilityKey(env)
+  env = env or (type(NS.env) == "function" and NS.env()) or {}
+  local d = NS.DB
+  local ids = d and type(d.notInGameIds) == "function" and d.notInGameIds() or {}
+  local key = { tostring(env.showNotInGame == true), tostring(env.side), tostring(env.done) }
+  local done = type(env.done) == "table" and env.done
+  local log = type(env.log) == "table" and env.log
+  for _, id in ipairs(ids) do
+    if (log and log[id] ~= nil) or (done and rawget(done, id) == true) then key[#key + 1] = id end
+  end
+  return table.concat(key, "/"), env.showNotInGame == true or #key > 3 or env.doneSrc == "flag"
+end
+
 function Model.notInGameNote(id, env)
   id = tonumber(id)
   if not id or not Model.notInGame(id) or gameHas(id, env) then return nil end
@@ -195,11 +217,11 @@ local function starterOf(q, onMap)
 end
 Model.starterOf = starterOf   -- (q [, uiMapID]) -> kind, id, record, map, x, y
 
-function Model.rewardText(q)
+function Model.rewardText(q, plain)
   local parts = {}
   local r = q.reward
   if type(r) == "table" then
-    if type(r.money) == "number" and r.money > 0 then parts[#parts + 1] = Model.money(r.money) end
+    if type(r.money) == "number" and r.money > 0 then parts[#parts + 1] = Model.money(r.money, plain) end
     for _, it in ipairs(list(r.items)) do
       parts[#parts + 1] = itemName(it[1]) .. ((it[2] or 1) > 1 and (" x" .. it[2]) or "")
     end
@@ -211,9 +233,11 @@ function Model.rewardText(q)
     end
   end
   for _, rr in ipairs(list(q.repReward)) do
-    if type(rr) == "table" and rr[1] then
-      local v = rr[2] or 0
-      parts[#parts + 1] = (v >= 0 and "+" or "") .. v .. " " .. NS.Rules.factionName(rr[1])
+    if type(rr) == "table" and rr[1] and tonumber(rr[2]) then
+      local v = tonumber(rr[2])
+      local text = (v >= 0 and "+" or "") .. v .. " " .. NS.Rules.factionName(rr[1])
+      parts[#parts + 1] = not plain and NS.Skin and NS.Skin.rewardText
+        and NS.Skin.rewardText(v < 0 and "loss" or "rep", text) or text
     end
   end
   if #parts == 0 then return "not known yet", true end
@@ -614,6 +638,9 @@ local function dungeonFacts(id, side)
   local tagged = tag == "dungeon" or tag == "raid"
   local home = type(q.home) == "string" and q.home or nil
   local hz = home and idx.zones[home] or nil
+  -- An ordinary outdoor quest cannot be classified as an instance quest.
+  -- Avoid decoding every source of its objective items during zone searches.
+  if not (hz or tagged) then return false end
   local tg = targetsOf(q, idx)
   if hz then
     if not openInstance(home, hz) then return false, "closed" end
@@ -683,12 +710,11 @@ function Model.dungeonWords(d)
   if type(d) ~= "table" then return nil end
   return tostring(d.name) .. " (" .. (Model.DUNGEON_WORD[d.kind] or "dungeon") .. ")"
 end
--- An entrance not seen in Forever (the data's, not Model.SEEN_ENTRANCES) is marked "~" (the hard rule: a value not
--- seen in Forever is marked ~): "Entrance: Alterac Mountains ~8.5, 59.2"
+-- The entrance record retains the origin of its coordinates.
 function Model.entranceWords(d)
   local e = type(d) == "table" and d.entrance or nil
   if type(e) ~= "table" then return nil end
-  return "Entrance: " .. tostring(e.name) .. " " .. (e.seen and "" or "~") .. coord(e.x) .. ", " .. coord(e.y)
+  return "Entrance: " .. tostring(e.name) .. " " .. coord(e.x) .. ", " .. coord(e.y)
 end
 
 local function percentile(sorted, p)
@@ -832,7 +858,7 @@ function Model.questRow(q, env, zoneKey, section)
   local xp, xpEst, xpNote = NS.Xp.at(q, env.level)
   local labels = NS.Labels.of(q, env.side, env)
   if hard then
-    table.insert(labels, 1, { key = "hard", text = "Hard", tip = "Five or more levels above you.", estimate = false })
+    table.insert(labels, 1, { key = "hard", text = "Hard", tip = "You can take it, but its level is red.", estimate = false })
   end
   local kind, gid, rec, gmap, gx, gy = starterOf(q, zoneKey and Z(zoneKey) and Z(zoneKey).map)
   local hub
@@ -841,11 +867,7 @@ function Model.questRow(q, env, zoneKey, section)
     hub = zoneKey and hubOfGiver(zoneKey, env.side)[hk] or nil
   end
   local rewards, rewardsUnknown = Model.rewardText(q)
-  local src = q.src or {}
   local marks = {}
-  local classic = src.level == "classic" or src.minLevel == "classic" or src.name == "classic"
-    or q.xpSrc == "classic" or xpEst
-  if classic then marks[#marks + 1] = "~" end
   local mark = type(env.mark) == "table" and env.mark[q.id] or nil
   if mark then marks[#marks + 1] = "*" end
   if st == "unknown" or (xp == nil and xpNote ~= "max") then marks[#marks + 1] = "?" end
@@ -860,6 +882,7 @@ function Model.questRow(q, env, zoneKey, section)
     id = q.id, name = q.name or ("quest " .. q.id), level = q.level, minLevel = q.minLevel,
     xp = xp, xpEst = xpEst, xpFull = NS.Xp.full(q), xpNote = xpNote,
     rewards = rewards, rewardsUnknown = rewardsUnknown,
+    rewardSort = rewards:find("|[ATc]") and Model.rewardText(q, true) or nil,
     labels = labels, labelText = NS.Labels.text(labels),
     starts = starts, startKind = kind, startId = gid, starterKeys = starterKeys, home = q.home,
     hub = hub and hub.name or nil, hubKey = hub and hub.key or nil,
@@ -899,7 +922,7 @@ local SORTS = {
   level = function(r) return r.level or -99 end,
   minLevel = function(r) return r.minLevel or -99 end,
   xp = function(r) return r.xp or -1 end,
-  rewards = function(r) return r.rewardsUnknown and "\255" or r.rewards:lower() end,
+  rewards = function(r) return r.rewardsUnknown and "\255" or (r.rewardSort or r.rewards):lower() end,
   labels = function(r) return r.labelText:lower() end,
   starts = function(r) return (r.starts or "\255"):lower() end,
   state = function(r) return STATE_ORDER[r.state] or 99 end,
@@ -1015,10 +1038,11 @@ local function levelText(s)
 end
 Model.levelText = levelText
 
--- A drop chance as text: "35%", "4.5%", "0.25%". The figures are the original game's, so callers write "~" before it.
+-- Use the same precision as the item and creature pages, including very small positive rates.
 local function chanceText(v)
   v = tonumber(v)
   if not v or v < 0 then return nil end
+  if NS.Wiki and NS.Wiki.pct then return NS.Wiki.pct(v) end
   local t
   if v >= 9.95 then t = string.format("%d", math.floor(v + 0.5))
   elseif v >= 0.95 then t = string.format("%.1f", v)
@@ -1033,7 +1057,7 @@ Model.CHANCE_FROM = {
   fix = "a figure corrected by hand in QuestieDB",
 }
 
--- The first `max` droppers of an item as names, the likeliest first: "Riverpaw Gnoll ~35%"
+-- The first `max` droppers of an item as names, the likeliest first: "Riverpaw Gnoll 35%"
 local function dropNames(rec, max)
   local d = DB()
   local out = {}
@@ -1043,7 +1067,7 @@ local function dropNames(rec, max)
   for _, x in ipairs(drops) do
     local nr = d and d.npc and d.npc(x.id)
     local c = chanceText(x.chance)
-    out[#out + 1] = (nr and nr.name or ("npc " .. x.id)) .. (c and (" ~" .. c) or "")
+    out[#out + 1] = (nr and nr.name or ("npc " .. x.id)) .. (c and (" " .. c) or "")
     if #out >= max then break end
   end
   return out, #drops
@@ -1097,8 +1121,9 @@ local function targetRows(out, q, t, env, opts, mark, here)
       local indent = "  "
       if not self or s.how == "credit" then
         local chance = s.how == "drop" and chanceText(s.chance) or nil
-        out[#out + 1] = { kind = "tsource", text = "  " .. HOW_TEXT[s.how] .. " " .. s.name .. levelText(s)
-            .. (chance and (", ~" .. chance) or ""), how = s.how, chance = chance and s.chance or nil,
+        local who = "  " .. HOW_TEXT[s.how] .. " " .. s.name .. levelText(s)
+        out[#out + 1] = { kind = "tsource", who = who, text = who .. (chance and (", " .. chance) or ""),
+          how = s.how, chance = chance and s.chance or nil,
           source = s, target = t, objective = t.objective, role = t.role, mark = mark, npc = s.kind == "npc" and s.id or nil,
           object = s.kind == "object" and s.id or nil, fold = key }
         indent = "    "
@@ -1174,24 +1199,25 @@ function Model.questDetail(id, env, opts)
   local out = {}
   local function add(r) out[#out + 1] = r; return r end
   local st, reasons = R.state(q, env)
-  local colour, hard = R.colour(q, env, st)
+  local colour, hard, level, levelColour = R.colour(q, env, st)
+  if not levelColour then levelColour, level = R.difficulty(q, env) end
 
   add({ kind = "title", text = q.name or ("quest " .. id), quest = id, colour = colour, state = st })
   local labels = NS.Labels.of(q, side, env)
-  if hard then table.insert(labels, 1, { key = "hard", text = "Hard", tip = "Five or more levels above you." }) end
+  if hard then table.insert(labels, 1, { key = "hard", text = "Hard", tip = "You can take it, but its level is red." }) end
   if #labels > 0 then add({ kind = "labels", text = NS.Labels.text(labels), labels = labels }) end
   local stText = R.stateLine(q, env, st, reasons)
   if reasons.ignored then stText = stText .. " (ignored)" end
   add({ kind = "state", text = stText, state = st, colour = colour })
 
   local lvText
-  if type(q.level) == "number" and q.level < 0 then lvText = "Level: scales with you"
-  else lvText = "Level " .. tostring(q.level or "?") end
+  if type(level) == "number" and level < 0 then lvText = "Level: scales with you"
+  else lvText = "Level " .. tostring(level or "?") end
   lvText = lvText .. ", needs level " .. (q.minLevel and tostring(q.minLevel) or "? (not recorded)")
   if q.maxLevel then lvText = lvText .. ", up to level " .. q.maxLevel end
   local src = q.src or {}
   local lvMark = (src.level == "classic" or src.minLevel == "classic") and "~" or nil
-  add({ kind = "level", text = lvText, mark = lvMark })
+  add({ kind = "level", text = lvText, mark = lvMark, colour = levelColour })
 
   local xpNow = X.text(q, env.level)
   add({ kind = "xp", text = "XP: " .. xpNow .. (type(env.level) == "number" and (" at your level (" .. env.level .. ")") or ""),
@@ -1320,6 +1346,7 @@ function Model.questDetail(id, env, opts)
   add({ kind = "data", text = "~ = from the original game or a guess, not yet seen in Forever" })
 
   return out, { state = st, colour = colour, hard = hard or false, reasons = reasons,
+                level = level, levelColour = levelColour,
                 actions = { "done", "ignore", "goal" } }
 end
 

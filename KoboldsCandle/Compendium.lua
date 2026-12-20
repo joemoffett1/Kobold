@@ -668,7 +668,7 @@ end
 
 -- the glyphs › « » · measured once in the faces they are drawn in (WikiPage.chooseGlyphs): a plain form for any the
 -- client's font does not draw. Done at the first paint of a shown window (a font string is measured then).
-local GLYPH_ROLE = { sep = "wkCrumb", shut = "wkTree", open = "wkTree", dot = "pgFact" }
+local GLYPH_ROLE = { sep = "wkCrumb", shut = "wkTree", open = "wkTree", dot = "pgFact", times = "pgBoxValue" }
 local function chooseGlyphs()
   local WP = NS.WikiPage
   if WP.glyphsChosen or not o.glyphFs then return end
@@ -912,3 +912,14 @@ function Comp.itemArrived()
   end
 end
 if isTable(NS.Skin) and isFn(NS.Skin.onItem) then NS.Skin.onItem(function() Comp.itemArrived() end) end
+
+-- (M1-236) the small face taken late: this frame is a window of its own, which the main window's full paint never
+-- draws. Shown, it paints itself in full again after every part has laid itself out (last = true): the bar, the
+-- crumbs, the tree, and the page in place (its scroll and its lists' state kept, as when its data fills in).
+-- With the hub on the page lives in Candle's window, whose own paint draws it (WikiView.lua).
+if isTable(NS.Skin) and isFn(NS.Skin.onSmallFace) then
+  NS.Skin.onSmallFace(function()
+    if hubOn() or not (o and Comp.shown()) then return end
+    paint("refresh")
+  end, true)
+end

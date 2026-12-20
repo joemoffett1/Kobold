@@ -336,6 +336,7 @@ local function moneyOf(c)
   c = tonumber(c)
   if not c or c <= 0 then return nil end
   c = floor(c)
+  if NS.Skin and NS.Skin.coins then return NS.Skin.coins(c) end
   local gold, silver, copper = floor(c / 10000), floor(c / 100) % 100, c % 100
   local out = {}
   if gold > 0 then out[#out + 1] = gold .. "g" end
@@ -376,7 +377,7 @@ local function fillRecipe(e)
   local first = sellers[1] or droppers[1]
   local others = (#sellers > 0 and #sellers or #droppers) - 1
   if first then
-    e.who = (first.mark == "~" and "~ " or "") .. first.name .. (others > 0 and (" +" .. others) or "")
+    e.who = first.name .. (others > 0 and (" +" .. others) or "")
   else
     -- the job's item row was not found: the line's own words ("Algernon", "3 vendors here")
     local l = e.sold or e.dropped
@@ -388,7 +389,7 @@ local function fillRecipe(e)
   else
     local best = droppers[1]
     local ch = best and tonumber(best.chance) or nil
-    e.price = ch and ((best.mark == "~" and "~ " or "") .. pctOf(ch)) or "drops"
+    e.price = ch and pctOf(ch) or "drops"
   end
   e.filled = true
 end
@@ -430,6 +431,31 @@ local function nodeIcon(object)
   return it and it.icon or nil
 end
 
+local function nodePoints(profId, map)
+  local PD = PDx()
+  if not (PD and isFn(PD.nodePoints)) then return end
+  local ok, nodes = pcall(PD.nodePoints, profId, map)
+  if not (ok and isTable(nodes)) then return end
+  local byObject = {}
+  for _, x in ipairs(nodes) do if isTable(x) and x.object ~= nil then byObject[x.object] = x end end
+  return byObject
+end
+
+local function groupedPoints(zone, ids, points)
+  local pts = {}
+  for _, id in ipairs(ids) do
+    local hit = points and points[id] or nil
+    for _, q in ipairs(hit and isTable(hit.points) and hit.points or {}) do pts[#pts + 1] = q end
+  end
+  if #pts > 0 then return { zone = zone, points = pts } end
+end
+
+-- Restore one picked group from the profession slice for the bookmarked zone.
+function D.nodeAt(profId, zone, ids)
+  local map = zoneMap(zone)
+  if profId and map and ids then return groupedPoints(zone, ids, nodePoints(profId, map)) end
+end
+
 -- e: one herb or ore by name (groupStep): its first line r, the objects ids, the places added
 local function fillNode(g, e, points, p)
   local r = e.r
@@ -437,12 +463,7 @@ local function fillNode(g, e, points, p)
     levelText = r.levelText, count = e.count > 0 and e.count or tonumber(r.count), type = p and D.NODE_TYPE[p.node] or nil,
     link = r.link, objects = e.ids, icon = nodeIcon(r.id) }
   n.spots = n.count and plural(n.count, "spot", "spots") or ""
-  local pts = {}
-  for _, id in ipairs(e.ids) do
-    local hit = points and points[id] or nil
-    for _, q in ipairs(hit and isTable(hit.points) and hit.points or {}) do pts[#pts + 1] = q end
-  end
-  if #pts > 0 then n.at = { zone = g.zone, points = pts } end
+  n.at = groupedPoints(g.zone, e.ids, points)
   return n
 end
 
@@ -477,14 +498,7 @@ local function detailStep(g, b)
   if n < room and d.t >= #tl and #nl > 0 and not d.pointsRead then
     if n > 0 then return n end                 -- the read is a slice of its own
     d.pointsRead = true
-    local PD = PDx()
-    if PD and isFn(PD.nodePoints) then
-      local ok, nodes = pcall(PD.nodePoints, b.id, g.map)
-      if ok and isTable(nodes) then
-        d.points = {}
-        for _, x in ipairs(nodes) do if isTable(x) and x.object ~= nil then d.points[x.object] = x end end
-      end
-    end
+    d.points = nodePoints(b.id, g.map)
     return max(1, #nl)
   end
   local p = D.prof(b.id)
@@ -677,7 +691,7 @@ function D.tip(row, rank)
     local sellers, droppers = row.sellers or {}, row.droppers or {}
     if #sellers > 0 then
       line("Sold here by" .. (row.buy and (" (" .. (moneyOf(row.buy) or "") .. ")") or "") .. ":")
-      for i = 1, min(#sellers, 8) do line("  " .. (sellers[i].mark == "~" and "~ " or "") .. sellers[i].name, GREY) end
+      for i = 1, min(#sellers, 8) do line("  " .. sellers[i].name, GREY) end
       if #sellers > 8 then line("  and " .. (#sellers - 8) .. " more", GREY) end
     end
     if #droppers > 0 then
@@ -685,7 +699,7 @@ function D.tip(row, rank)
       for i = 1, min(#droppers, 8) do
         local f = droppers[i]
         local ch = tonumber(f.chance)
-        line("  " .. (f.mark == "~" and "~ " or "") .. f.name .. (ch and (", " .. pctOf(ch)) or ""), GREY)
+        line("  " .. f.name .. (ch and (", " .. pctOf(ch)) or ""), GREY)
       end
       if #droppers > 8 then line("  and " .. (#droppers - 8) .. " more", GREY) end
     end
@@ -699,7 +713,7 @@ end
 --   the icon band (SIZE.band: the count, the icon, the name), then the two columns, each a head and whole rows.
 ---------------------------------------------------------------------------------------------------------------
 
-D.SIZE = { band = 58, count = 12, icon = 26, label = 12, head = 18, row = 22, leftShare = 0.32, leftMin = 180,
+D.SIZE = { band = 58, count = 12, icon = 26, label = 12, head = 18, titles = 17, row = 19, leftShare = 0.32, leftMin = 180,
   leftMax = 300, gap = 1, rowIcon = 16, wheel = 3 }
 
 -- the two columns' widths: both with rows share (the left a third, 180 to 300); an empty one gives all its width
@@ -720,7 +734,7 @@ end
 -- whole rows under a column's head in a body h high
 function D.rowsFit(h)
   local Z = D.SIZE
-  return max(0, floor(((tonumber(h) or 0) - Z.band - Z.head) / Z.row))
+  return max(0, floor(((tonumber(h) or 0) - Z.band - 1 - Z.head - Z.titles) / Z.row))
 end
 
 -- a column's first row after a wheel turn: whole rows, never past the last full page

@@ -12,7 +12,9 @@
 --     Reputation, area and spell objectives have no target and are not listed. Sources come home zone first (the
 --     quest's own map), then those with a known spot, then the highest drop chance first (sources with no chance
 --     after those with one), then by the number of known spots, then by id; places by home, spots, map.
---     A drop chance is the ORIGINAL game's (DB.item's `chance`): an estimate, the pane shows it with ~.
+--     DB.questChances resolves a rate before any ranking. A source with no usable rate keeps its places.
+--   Where.vendorItem(itemId, env) -> the item id if sold, nil otherwise (for objective rows).
+--   Where.vendor(itemId, env) -> { id, name, side, zone, at, price, count, sale } or nil (on demand).
 --   Where.drops(item) -> { { id, chance, from }, ... }   an item record's droppers, the highest chance first, those
 --     without a chance last in the data's order
 --   Where.spots(kind, id [, map]) -> { { map, x, y } }   every known spot of an NPC or object (x, y 0 to 100; a
@@ -87,6 +89,97 @@ local function goodSpot(p)
 end
 Where.goodSpot = goodSpot
 
+-- A vendor is evidence of a sale. A buy value by itself or an item category is not.
+-- The quest list and Crafts each have sellers the other lacks. The visitor may stop
+-- after the first match when painting. Only a hover or a press needs all the spots.
+local function read(t, key, ...)
+  if type(t) ~= "table" or type(t[key]) ~= "function" then return nil end
+  local ok, a, b, c = pcall(t[key], ...)
+  if ok then return a, b, c end
+  return nil
+end
+local function sellers(item, side, visit)
+  if type(item) ~= "number" or item <= 0 or read(NS.Wiki, "hidden", "item", item) then return end
+  local k = rawget(_G, "KoboldDB")
+  local cp = read(k, "part", "Compendium")
+  local seen = {}
+  local function one(id, sale)
+    if type(id) ~= "number" or id <= 0 or seen[id] then return end
+    seen[id] = true
+    if read(NS.Wiki, "hidden", "creature", id) then return end
+    return visit(id, sale, cp)
+  end
+  for _, sale in ipairs(list(read(k, "sellers", item))) do
+    if type(sale) == "table" and one(sale.npc, sale) then return true end
+  end
+  local q = rec("item", item, side)
+  for _, id in ipairs(list(q and q.vendors)) do if one(id) then return true end end
+end
+
+function Where.vendorItem(item, env)
+  if sellers(item, env and env.side, function() return true end) then return item end
+  return nil
+end
+
+-- Compare positions in yards, including a closer vendor over a zone boundary. When
+-- positions cannot be compared, prefer this map, then another known map, then a name.
+-- A seller for the other faction is only shown if there is no other choice.
+function Where.vendor(item, env)
+  env = env or {}
+  local map, x, y = read(env, "spot")
+  local land, north, west
+  if map and x and y then land, north, west = read(DB(), "mapWorld", map, x, y) end
+  local best, rank, dist
+  local function consider(id, npc, sale, team, m, point)
+    local a, b = goodSpot(point)
+    local key = m and ("m" .. m)
+    local z = key and rec("zone", key)
+    if m and (not a or not z or read(NS.Model, "placeHidden", key, z)) then return end
+    local r, d = 3, 0
+    if m then
+      local continent, n, w = read(DB(), "mapWorld", m, a, b)
+      if land and continent == land and n and w and north and west then
+        r, d = 0, (n - north)^2 + (w - west)^2
+      elseif m == (map or env.map) then
+        r = 1
+        if x and y then d = (a - x)^2 + (b - y)^2 end
+      else r = 2 end
+    end
+    if (team == "H" or team == "A") and env.side and env.side ~= team then r = r + 4 end
+    if best and (r > rank or (r == rank and (d > dist or (d == dist and id >= best.id)))) then return end
+    rank, dist = r, d
+    local name = npc.name or ("Vendor " .. id)
+    best = { id = id, name = name, sale = sale, side = team, zone = z and z.name,
+      at = m and { map = m, zone = key, x = a, y = b, label = name } }
+  end
+  sellers(item, env.side, function(id, sale, cp)
+    local npc = rec("npc", id, env.side) or read(cp, "creature", id) or {}
+    local kind = read(cp, "kind", id)
+    local team = (kind and kind.side) or npc.side
+    consider(id, npc, sale, team)
+    if npc.map then consider(id, npc, sale, team, npc.map, npc) end
+    for _, p in ipairs(Where.spots("npc", id)) do consider(id, npc, sale, team, p.map, p) end
+  end)
+  if not best then return nil end
+  -- A (-1, -1) spawn inside a dungeon identifies the floor but cannot support a marker.
+  if not best.at then
+    local npc = rec("npc", best.id, env.side)
+    local floors = read(NS.Model, "dungeonMaps") or {}
+    for m in pairs(npc and npc.spawns or {}) do
+      local key = floors[m] or ("m" .. m)
+      local z = rec("zone", key)
+      if z and not read(NS.Model, "placeHidden", key, z) and (not best.zone or z.name < best.zone) then
+        best.zone, best.area = z.name, { zone = key, label = best.name }
+      end
+    end
+  end
+  local it = read(rawget(_G, "KoboldDB"), "item", item)
+  if it and type(it.buy) == "number" and it.buy > 0 then
+    best.price, best.count = it.buy, tonumber(it.buy_count) or 1
+  end
+  return best
+end
+
 -- The places of one NPC or object: { { map, zoneKey, zone, spots } }, total, unmapped. `spots` counts the good spots
 -- only: a map whose spawns are all (-1, -1) is a place with spots = 0 (the map is known, the place on it is not).
 local function placesOf(r, home)
@@ -139,11 +232,16 @@ local function sortSources(srcs)
   return srcs
 end
 
+local function dropChances(it)
+  local d = DB()
+  if d and type(d.questChances) == "function" then return d.questChances(it) end
+  return it and type(it.chance) == "table" and it.chance or {}, it and type(it.chanceSrc) == "table" and it.chanceSrc or {}
+end
+
 local function itemSources(id, side, home)
   local it = rec("item", id, side)
   local srcs, seen = {}, {}
-  local chance = it and type(it.chance) == "table" and it.chance or {}
-  local from = it and type(it.chanceSrc) == "table" and it.chanceSrc or {}
+  local chance, from = dropChances(it)
   local function add(how, kind, sid)
     sid = tonumber(sid)
     local k = how .. kind .. tostring(sid)
@@ -165,8 +263,7 @@ end
 function Where.drops(it)
   local out = {}
   if type(it) ~= "table" then return out end
-  local chance = type(it.chance) == "table" and it.chance or {}
-  local from = type(it.chanceSrc) == "table" and it.chanceSrc or {}
+  local chance, from = dropChances(it)
   for i, n in ipairs(list(it.drops)) do
     n = tonumber(n)
     if n then

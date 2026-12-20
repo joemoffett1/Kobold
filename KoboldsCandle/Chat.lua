@@ -42,11 +42,15 @@ local function ready()
   return env
 end
 
+local function reward(kind, text)
+  return NS.Skin and NS.Skin.rewardText and NS.Skin.rewardText(kind, text) or text
+end
+
 local function rowLine(r)
   local lv = (r.level and r.level >= 0) and tostring(r.level) or "?"
   local parts = { paint(r.colour, "[" .. lv .. "] " .. r.name) .. (r.marks ~= "" and (" " .. r.marks) or "") }
   parts[#parts + 1] = r.stateText
-  if r.xp then parts[#parts + 1] = (r.xpEst and "~" or "") .. NS.Xp.num(r.xp) .. " XP" end
+  if r.xp then parts[#parts + 1] = reward("xp", NS.Xp.num(r.xp) .. " XP") end
   if r.starts then parts[#parts + 1] = r.starts .. (r.hub and (" (" .. r.hub .. ")") or "") end
   if r.labelText and r.labelText ~= "" then parts[#parts + 1] = r.labelText end
   return table.concat(parts, " - ")
@@ -55,9 +59,9 @@ Chat.rowLine = rowLine
 
 local function detailLine(r)
   local t = r.text
-  if r.head then return paint("gold", t .. (r.mark and (" " .. r.mark) or "")) end
+  if r.head then return paint("gold", t) end
   if r.ok == true then t = "+ " .. t elseif r.ok == false then t = paint("red", "x " .. t) elseif r.kind == "req" then t = "? " .. t end
-  if r.mark and not r.head then t = t .. " " .. r.mark end
+  if r.kind == "xp" or r.kind == "xpline" or (r.kind == "reward" and t:find("^XP:")) then t = reward("xp", t) end
   if r.kind == "title" then t = paint(r.colour, t) end
   return t
 end
@@ -97,7 +101,9 @@ function Chat.quest(arg)
   local id = pickQuest(arg, env); if not id then return end
   local rows = NS.Model.questDetail(id, env)
   if not rows then out("Quest " .. id .. " is not in the data."); return end
-  for _, r in ipairs(rows) do out(detailLine(r)) end
+  for _, r in ipairs(rows) do
+    if r.kind ~= "data" and not (r.head and r.text == "Data") then out(detailLine(r)) end
+  end
 end
 
 local function zoneOf(arg, env)
@@ -184,7 +190,7 @@ function Chat.chain(arg)
   local R = NS.Rules
   local c = NS.Chains.pos(id, env)        -- the quest page's numbers (its line, M1-056)
   local q = NS.DB.quest(id, env.side)
-  if c then out(paint("gold", c.name .. (c.estimate and " ~" or "") .. ": this is step " .. c.index .. " of " .. c.count))
+  if c then out(paint("gold", c.name .. ": this is step " .. c.index .. " of " .. c.count))
   else out(paint("gold", (q and q.name or tostring(id)) .. ": not part of a chain")) end
   local g = NS.Chains.goal(id, env)
   local function stateText(s) return R.STATE_TEXT[s] or tostring(s) end

@@ -135,15 +135,7 @@ end
 local paraHeight = Sheet.paraHeight
 
 function Sheet.coinText(copper, plain)
-  for _, c in ipairs({ { "C_CurrencyInfo", "GetCoinTextureString" }, { nil, "GetCoinTextureString" } }) do
-    local t = c[1] and _G[c[1]] or _G
-    local f = isTable(t) and t[c[2]] or nil
-    if isFn(f) then
-      local ok, s = pcall(f, copper)
-      if ok and type(s) == "string" and s ~= "" then return s end
-    end
-  end
-  return plain
+  return copper and Skin().coins(copper) or plain
 end
 
 local function tip(owner, lines) pcall(Skin().tipShow, owner, lines) end
@@ -152,14 +144,83 @@ local function say(text)
   if type(text) == "string" and text ~= "" and isFn(NS.print) then pcall(NS.print, text) end
 end
 
+-- One pooled coin on either kind of objective row. Only a hover asks for auction prices.
+-- A press uses the seller just shown, even if the player moved while reading the tooltip.
+Sheet.COIN, Sheet.COIN_GAP = 14, 4
+local function vendorTip(v, item)
+  local rows = { { text = "Sold by " .. v.name, colour = Skin().C.hubGold } }
+  local function line(s) rows[#rows + 1] = { text = s } end
+  if v.side == "A" then line("Alliance vendor") elseif v.side == "H" then line("Horde vendor") end
+  if v.at then
+    line(string.format("%s  %.1f, %.1f", v.zone or v.at.zone, v.at.x, v.at.y))
+  elseif v.zone then line(v.zone .. " (exact location unknown)")
+  else line("Location unknown") end
+  if v.price then
+    line("Vendor  " .. NS.Model.money(v.price) .. (v.count > 1 and (" for " .. v.count) or " each"))
+  end
+  if v.sale and (v.sale.limited or (tonumber(v.sale.stock) or 0) > 0) then line("Limited stock") end
+  if isTable(NS.Game) and isFn(NS.Game.auctionPrice) then
+    local ok, p = pcall(NS.Game.auctionPrice, item)
+    if ok and p then line("Auction  " .. NS.Model.money(p) .. " each") end
+  end
+  if v.at then line("Click to show this vendor on the map.")
+  elseif v.area then line("Click to open the zone map.") end
+  return rows
+end
+
+function Sheet.buyButton(parent, b, item, env, x, y)
+  if not b then
+    if not isFn(CreateFrame) then return nil end
+    local ok, button = pcall(CreateFrame, "Button", nil, parent)
+    if not (ok and button) then return nil end
+    b = button
+    local s = {}
+    Skin().state[b] = s
+    call(b, "SetSize", Sheet.COIN, Sheet.COIN)
+    local _, icon = call(b, "CreateTexture", nil, "ARTWORK")
+    call(icon, "SetAllPoints", b)
+    call(icon, "SetTexture", "Interface\\MoneyFrame\\UI-GoldIcon")
+    call(b, "SetScript", "OnEnter", function(me)
+      s.vendor = NS.Where.vendor(s.item, s.env)
+      if s.vendor then tip(me, vendorTip(s.vendor, s.item)) end
+    end)
+    local function leave()
+      if s.vendor then untip() s.vendor = nil end
+    end
+    call(b, "SetScript", "OnLeave", leave)
+    call(b, "SetScript", "OnHide", leave)
+    call(b, "SetScript", "OnClick", function()
+      local v = s.vendor or NS.Where.vendor(s.item, s.env)
+      local target = v and (v.at or v.area)
+      if target and isTable(NS.WikiMap) and isFn(NS.WikiMap.show) then
+        leave()
+        local ok, err = pcall(NS.WikiMap.show, target)
+        if not ok and isFn(NS.caught) then NS.caught("Show vendor", err) end
+      end
+    end)
+  end
+  local s = Skin().state[b]
+  if s.vendor and s.item ~= item then untip() s.vendor = nil end
+  s.item, s.env = item, env
+  call(b, "ClearAllPoints")
+  call(b, "SetPoint", "TOPLEFT", parent, "TOPLEFT", x, -y)
+  call(b, "Show")
+  return b
+end
+
 -- The game's own tooltip of an item, with Candle's lines under it (where it is got). -> true when the game drew it;
 -- false: the caller shows Candle's own lines instead. Not confirmed on Forever that lines may be added after
--- SetItemByID (the reward buttons use SetItemByID alone).
-function Sheet.itemTip(owner, itemId, rows)
+-- SetItemByID.
+function Sheet.itemTip(owner, itemId, rows, variant)
   local T = rawget(_G, "GameTooltip")
-  if not (type(itemId) == "number" and isTable(T) and isFn(T.SetOwner) and isFn(T.SetItemByID)) then return false end
+  if not (type(itemId) == "number" and isTable(T) and isFn(T.SetOwner)) then return false end
+  local show = T.SetItemByID
+  if variant then show = T.SetHyperlink end
+  if not isFn(show) then return false end
   if not pcall(T.SetOwner, T, owner, "ANCHOR_RIGHT") then return false end
-  if not pcall(T.SetItemByID, T, itemId) then return false end
+  local ok, drew = pcall(show, T, variant or itemId)
+  if not ok or drew == false then call(T, "Hide") return false end
+  Skin().parts.tooltip = "GameTooltip"
   if isFn(T.AddLine) then
     local any = false
     for i, r in ipairs(rows or {}) do
@@ -173,6 +234,46 @@ function Sheet.itemTip(owner, itemId, rows)
   call(T, "Show")
   Sheet.tipItem = itemId
   return true
+end
+
+-- A button dedicated to one item (a reward or a mouse area over existing text/art).
+-- Keep the current ID on our own record, including when a stationary pointer sees a repaint.
+function Sheet.itemTarget(parent, p, region, id, name, questReward, variant)
+  if not p and not id then return end
+  p = p or {}
+  if not p.b then
+    if not isFn(CreateFrame) then return end
+    local ok, b = pcall(CreateFrame, "Button", nil, parent)
+    if not (ok and isTable(b)) then return end
+    p.b = b
+  end
+  if not p.enter then
+    p.enter = function()
+      if not p.id then return end
+      p.over = true
+      if not Sheet.itemTip(p.b, p.id, nil, p.variant) then tip(p.b, { p.label or ("Item " .. p.id) }) end
+    end
+    local function leave()
+      if p.over then untip() end
+      p.over = nil
+    end
+    call(p.b, "SetScript", "OnEnter", p.enter)
+    call(p.b, "SetScript", "OnLeave", leave)
+    call(p.b, "SetScript", "OnHide", leave)
+    call(p.b, "SetScript", "OnClick", function(_, button) Skin().itemPress(button, p.id, p.questReward, p.variant) end)
+  end
+  local changed = p.id ~= id or p.variant ~= variant
+  p.id, p.label, p.questReward, p.variant = id, name, questReward, variant
+  if region then
+    call(p.b, "ClearAllPoints")
+    call(p.b, "SetAllPoints", region)
+  end
+  if changed and p.over then
+    untip()
+    if id then p.enter() else p.over = nil end
+  end
+  call(p.b, id and "Show" or "Hide")
+  return p
 end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -320,7 +421,7 @@ P.__index = P
 
 function Sheet.create(content, host)
   local o = setmetatable({ content = content, host = isTable(host) and host or {},
-    fs = {}, tex = {}, hit = {}, mark = {}, item = {}, link = {}, tick = {}, qi = {}, chip = {}, ext = {}, n = {},
+    fs = {}, tex = {}, hit = {}, mark = {}, item = {}, link = {}, tick = {}, buy = {}, qi = {}, chip = {}, ext = {}, n = {},
     itemTpl = nil, pic = { run = 0, state = "none" } }, P)
   o.C = isTable(o.host.palette) and o.host.palette or nil   -- the colours this page reads (nil: Skin.C)
   Sheet.sheets[o] = true
@@ -394,6 +495,7 @@ function P:hitOf(x, y, wd, h, onClick, tipLines, tipItem)
     if isFn(b.SetScript) then
       b:SetScript("OnClick", function(me, button)
         local s = Skin().state[me]
+        if s and Skin().itemPress(button, s.item) then return end
         if button == "RightButton" then
           local WM = NS.WikiMenu
           if s and s.item and isTable(WM) and isFn(WM.open) and isFn(WM.subject) then
@@ -409,16 +511,26 @@ function P:hitOf(x, y, wd, h, onClick, tipLines, tipItem)
       b:SetScript("OnEnter", function(me)
         local s = Skin().state[me]
         if not s then return end
+        s.over = true
         if s.item and Sheet.itemTip(me, s.item, s.tip) then return end
         if s.tip then tip(me, s.tip) end
       end)
+      b:SetScript("OnHide", function()
+        local s = Skin().state[b]
+        if s.over then s.over = nil untip() end
+      end)
       b:SetScript("OnLeave", function()
+        Skin().state[b].over = nil
         untip()
         if Sheet.tipItem then Sheet.tipItem = false call(rawget(_G, "GameTooltip"), "Hide") end
       end)
     end
   end
   local s = Skin().state[b]
+  if s.over and s.item ~= tipItem then
+    untip()
+    if not (tipItem and Sheet.itemTip(b, tipItem, tipLines)) and tipLines then tip(b, tipLines) end
+  end
   s.fn, s.tip, s.item = onClick, tipLines, tipItem
   call(b, "ClearAllPoints")
   call(b, "SetPoint", "TOPLEFT", self.content, "TOPLEFT", x, -y)
@@ -554,15 +666,6 @@ function P:itemOf(i)
     call(p.name, "SetPoint", "RIGHT", b, "RIGHT", -6, 0)
     call(p.name, "SetWordWrap", true)
     call(p.name, "SetMaxLines", 2)
-  end
-  if isFn(p.b.HookScript) then
-    pcall(p.b.HookScript, p.b, "OnEnter", function(me)
-      local T = _G.GameTooltip
-      if p.id and isTable(T) and isFn(T.SetOwner) and isFn(T.SetItemByID) then
-        pcall(T.SetOwner, T, me, "ANCHOR_RIGHT"); pcall(T.SetItemByID, T, p.id); call(T, "Show")
-      end
-    end)
-    pcall(p.b.HookScript, p.b, "OnLeave", function() call(_G.GameTooltip, "Hide") end)
   end
   self.item[i] = p
   return p
@@ -852,7 +955,60 @@ function P:scrolled(off)
   end
 end
 
+-- The sheet content and each pooled card own their scripts. Never repaint the page or log for a tick.
+-- Their parent clips children. IsVisible alone still includes a line scrolled entirely out of sight.
+local function timerVisible(fs, clip)
+  local _, visible = call(fs, "IsVisible")
+  if visible == false then return false end
+  local _, onScreen = call(clip, "IsVisible")
+  if onScreen == false then return false end
+  local _, top = call(fs, "GetTop")
+  local _, bottom = call(fs, "GetBottom")
+  local _, high = call(clip, "GetTop")
+  local _, low = call(clip, "GetBottom")
+  if type(top) == "number" and type(bottom) == "number" and type(high) == "number" and type(low) == "number" then
+    return top > low and bottom < high
+  end
+  return true
+end
+
+function Sheet.stopTimer(owner)
+  call(owner, "SetScript", "OnUpdate", nil)
+  call(owner, "SetScript", "OnShow", nil)
+end
+
+function Sheet.watchTimer(owner, fs, id, env, compact)
+  local _, clip = call(owner, "GetParent")
+  local age, last = 0, nil
+  local function sync()
+    age = 0
+    local secs = NS.Box.timerSeconds(id, env)
+    if secs ~= last or not secs then call(fs, "SetText", NS.Box.timerText(secs, compact)) end
+    last = secs
+    if not secs then Sheet.stopTimer(owner) end
+  end
+  call(owner, "SetScript", "OnShow", sync)
+  call(owner, "SetScript", "OnUpdate", function(_, dt)
+    age = age + dt
+    if age >= 1 then
+      age = 0
+      if timerVisible(fs, clip) then sync() end
+    end
+  end)
+  sync() -- a pooled card or reused page block may have spent minutes offscreen
+end
+
 -- One block at y in a column W wide; -> its height. (Kinds: Box.boxBlocks' contract.)
+-- A plain click follows the identified target. The existing hit area still
+-- owns the native tooltip, item modifiers and the right-click item menu.
+function P:detailLink(fs, item, npc)
+  if not self.host.links or not (item or npc) then return end
+  local kind, id = item and "item" or "creature", item or npc
+  if NS.Wiki.hidden(kind, id) then return end
+  Skin().ink(fs, Skin().MIDNIGHT.pgLink)
+  return function() NS.Hub.go(kind, id) end
+end
+
 function P:block(b, y, W, env)
   local K, C = Skin(), (self.C or Skin().C)
   local content = self.content
@@ -874,7 +1030,7 @@ function P:block(b, y, W, env)
   elseif k == "sub" then
     local fs = self:fsOf("sheetSmall", C.inkDim)
     call(fs, "SetPoint", "TOPLEFT", content, "TOPLEFT", 0, -y)
-    call(fs, "SetText", b.text)
+    call(fs, "SetText", K.questLevelLine(b.text, b.levelColour, not self.C))
     self:reach(0, fs)
     local q = Sheet.quest(self:sel(), env)
     -- the game wins over an overruled done mark (review L4, Model.gameWins), as the state line itself does
@@ -905,11 +1061,22 @@ function P:block(b, y, W, env)
     call(fs, "SetText", b.text)
     self:reach(0, fs)
     return top + 22
+  elseif b.rep and b.change then
+    local label = self:fsOf("line", C.ink)
+    call(label, "SetText", b.factionName)
+    local width = math.min(W, max(80, ceil(Skin().textWidth(label, "line") * 1.15) + 10))
+    Skin().factionPair(content, self:fsOf("body"), label, (b.change > 0 and "+" or "") .. b.change,
+      b.factionName, 0, y, width, not self.C)
+    return Skin().rewardHeight + 2
   elseif k == "para" or k == "line" or k == "note" then
     local role = k == "note" and "sheetSmall" or "sheetBody"
     local fs = self:fsOf(role, k == "note" and C.inkDim or ink)
     call(fs, "SetPoint", "TOPLEFT", content, "TOPLEFT", ind, -y)
     local h = paraHeight(fs, role, W - ind, b.text)
+    if b.timerId then
+      Sheet.watchTimer(content, fs, b.timerId, env)
+      self.timed = true
+    end
     self:reach(ind, fs)
     if type(b.quest) == "number" and b.quest ~= self:sel() then
       local id = b.quest
@@ -924,6 +1091,8 @@ function P:block(b, y, W, env)
     call(pl, "SetPoint", "TOPLEFT", content, "TOPLEFT", 0, -(y + h + 1))
     local h2 = paraHeight(pl, "sheetSmall", W, b.place)
     h = h + h2 + 3
+    local follow = self:detailLink(fs, b.item, b.npc)
+    if b.item or follow then self:hitOf(0, y, W, h, follow, { { text = b.name }, { text = b.place } }, b.item) end
     if b.pin and isTable(NS.Pins) then
       local pin = b.pin
       local Pn = NS.Pins
@@ -1062,7 +1231,7 @@ function P:block(b, y, W, env)
       local info = K.item(it.id)
       local r, g, bl = 1, 1, 1
       if info.quality then r, g, bl = K.qualityColour(info.quality) end
-      p.id = it.id
+      Sheet.itemTarget(content, p, nil, it.id, info.name or it.name, it.variant == nil)
       call(p.b, "ClearAllPoints")
       call(p.b, "SetPoint", "TOPLEFT", content, "TOPLEFT", col * (bw + 6), -(y + row * (bh + 4)))
       call(p.b, "SetSize", bw, bh)
@@ -1078,7 +1247,7 @@ function P:block(b, y, W, env)
     call(t, "SetTexture", "Interface\\Icons\\XP_Icon")
     call(t, "SetSize", 18, 18)
     call(t, "SetPoint", "TOPLEFT", content, "TOPLEFT", 0, -y)
-    local fs = self:fsOf("sheetBody", C.ink)
+    local fs = self:fsOf("sheetBody", K.rewardColour("xp", not self.C))
     call(fs, "SetPoint", "LEFT", t, "RIGHT", 5, 0)
     call(fs, "SetText", tostring(b.xp or ""))
     if b.copper then
@@ -1114,7 +1283,7 @@ function P:block(b, y, W, env)
     call(mf, "SetText", Sheet.coinText(b.copper, b.money or ""))
     return 20
   elseif k == "pair" then
-    local r = self:fsOf("sheetBody", b.you and C.inkTitle or C.ink)
+    local r = self:fsOf("sheetBody", b.xp and K.rewardColour("xp", not self.C) or b.you and C.inkTitle or C.ink)
     call(r, "SetPoint", "TOPRIGHT", content, "TOPLEFT", W, -y)
     call(r, "SetJustifyH", "RIGHT")
     call(r, "SetText", b.right or "")
@@ -1140,7 +1309,24 @@ function P:objectiveLines(y, W, env)
   local content = self.content
   local view = self:view()
   local q = Sheet.quest(self:sel(), env)
-  local objs = q and Sheet.objectives(q, env) or {}
+  local objs = {}
+  if q and self.host.links then
+    local counts = NS.WikiQuest.counts(q.id)
+    objs = NS.WikiQuest.guideProgress(q, env, counts)
+    for _, o in ipairs(objs) do
+      -- A creature id can also be a conversation, rescue or other event.
+      -- Leave the verb to the quest sentence instead of assuming a kill.
+      local person = o.kind == "kill" and o.id and NS.DB.npc(o.id, env.side)
+      if person and not o.game then o.name = person.name or o.name end
+      local key = o.item and "item" or person and "npc" or o.kind == "useobject" and "object"
+      local row = counts and key and counts.kind[key .. ":" .. tostring(o.id)]
+      if row and not o.text and tonumber(row.amount) and tonumber(row.amount) > 1 then
+        o.text = row.amount .. " x"
+      end
+    end
+  elseif q then
+    objs = Sheet.objectives(q, env)
+  end
   local wheres = {}
   if q and isTable(NS.Box) and isFn(NS.Box.objectiveWhere) then
     local okW, list = pcall(NS.Box.objectiveWhere, q.id, env)
@@ -1171,9 +1357,16 @@ function P:objectiveLines(y, W, env)
   end
   if not anyCount then cw = 0 elseif not measured or cw <= 0 then cw = Sheet.OBJ_COUNT_W end
   local tickX = anyCount and (cw + Sheet.OBJ_GAP) or 0
-  local nameX = tickX + (anyDone and (Sheet.OBJ_TICK + 5) or 0)
+  local left = tickX + (anyDone and (Sheet.OBJ_TICK + 5) or 0)
   for i, o in ipairs(objs) do
     local ink = o.done and C.inkDim or C.ink
+    local nameX = left
+    if o.item and NS.Where and isFn(NS.Where.vendorItem) and NS.Where.vendorItem(o.item, env) then
+      local j = self.n.buy + 1
+      self.n.buy = j
+      self.buy[j] = Sheet.buyButton(content, self.buy[j], o.item, env, left, h0 + 1)
+      nameX = left + Sheet.COIN + Sheet.COIN_GAP
+    end
     local tick
     if o.done then
       tick = self:tickOf()
@@ -1187,15 +1380,19 @@ function P:objectiveLines(y, W, env)
     local nfs = self:fsOf("sheetBody", ink)
     call(nfs, "SetPoint", "TOPLEFT", content, "TOPLEFT", nameX, -h0)
     local h = max(18, paraHeight(nfs, "sheetBody", W - nameX, o.name))
+    local follow = self:detailLink(nfs, o.item, o.kind == "kill" and o.id)
+    local button
     local w = (not o.done) and whereOf(o) or nil
     if w then
       local wfs = self:fsOf("sheetSmall", C.inkDim)
       call(wfs, "SetPoint", "TOPLEFT", content, "TOPLEFT", nameX, -(h0 + h))
       local wh = paraHeight(wfs, "sheetSmall", W - nameX, w.text)
-      self:hitOf(nameX, h0, W - nameX, h + wh, nil, w.tip, w.kind == "item" and w.id or nil)
+      button = self:hitOf(nameX, h0, W - nameX, h + wh, follow, w.tip, o.item or (w.kind == "item" and w.id or nil))
       h = h + wh + 2
+    elseif o.item or follow then
+      button = self:hitOf(nameX, h0, W - nameX, h, follow, { { text = o.name } }, o.item)
     end
-    drawn[#drawn + 1] = { name = o.name, text = o.text, done = o.done == true, source = o.source,
+    drawn[#drawn + 1] = { button = follow and button, name = o.name, text = o.text, done = o.done == true, source = o.source,
       tick = tick and tick.how or nil, countX = cfs and 0 or nil, nameX = nameX,
       where = w and w.text or nil, tipItem = w and w.kind == "item" and w.id or nil, tip = w and w.tip or nil }
     h0 = h0 + h + 2
@@ -1284,18 +1481,24 @@ end
 -- files (QuestSheet.block) between them by order, on a quest's page only (it starts with a title); what is left of
 -- the pools is hidden. -> the column's height
 function P:paint(blocks, W, env)
+  if self.timed then Sheet.stopTimer(self.content) self.timed = nil end
   if not relay.relaying and relay.inPaint == 0 then relay.loop, relay.refused = 0, 0 end   -- not caused by the relay (L7)
-  self.n = { fs = 0, tex = 0, hit = 0, mark = 0, item = 0, link = 0, tick = 0, qi = 0, chip = 0 }
+  self.n = { fs = 0, tex = 0, hit = 0, mark = 0, item = 0, link = 0, tick = 0, buy = 0, qi = 0, chip = 0 }
   self.last = { blocks = blocks, W = W, env = env }
   local view = self:view()
   view.steps = {}
+  view.questLinks, view.rewards = nil, nil
+  if self.questLinks then NS.GraphBox.hideLinks(self) end
   view.objectives = nil
   view.qitems, view.qfolds, view.lit = {}, {}, false
   view.controls, view.pins, view.gaps, view.chainFold = nil, nil, nil, nil
   if isTable(view.lists) and view.lists.quest ~= self:sel() then view.lists = nil end   -- another quest: folded again
   local exts = {}
   if isTable(blocks) and isTable(blocks[1]) and blocks[1].kind == "title" and type(self:sel()) == "number" then
-    exts = Sheet.blockList()
+    for _, spec in ipairs(Sheet.blockList()) do
+      -- The hub uses the two compact sections after rewards instead of the legacy diagram.
+      if spec.name ~= "graph" or not self.host.links then exts[#exts + 1] = spec end
+    end
   end
   local extDrawn, used, layout = {}, {}, {}
   view.layout = layout                       -- the page's heads and the other files' blocks, top to bottom, with y
@@ -1337,7 +1540,23 @@ function P:paint(blocks, W, env)
     local besideIt = isBeside(y)
     beside.hit = false
     self.reachT = besideIt and beside or nil
-    local hB = self:block(b, y, W, env)
+    local hB = 0
+    if b.kind == "fieldGuide" then
+      hB = NS.WikiPage.sheetRewards(self, b.facts, y, W)
+      view.rewards = self.guide.view
+    elseif b.kind == "questLinks" then
+      for _, section in ipairs(b.sections) do
+        local link = NS.GraphBox.compact(self, section, 0, y + hB, W, self.host.links)
+        local entry = { kind = "block", name = section.questFold.key, title = section.title,
+          folded = link.folded, y = link.y, h = link.h }
+        extDrawn[#extDrawn + 1] = entry
+        layout[#layout + 1] = entry
+        hB = hB + link.h
+      end
+      view.questLinks = self.questLinks
+    else
+      hB = self:block(b, y, W, env)
+    end
     self.reachT = nil
     if besideIt and hB > 0 and not beside.hit then beside.unknown = true end   -- a kind that does not say its reach
     y = y + hB
@@ -1351,6 +1570,7 @@ function P:paint(blocks, W, env)
     end
     afterObjective = b.kind == "head" and b.text == "Objective"
   end
+  if self.guide and not view.rewards then NS.WikiPage.sheetRewards(self) end
   self.extY = y
   extsBefore(nil)
   y = self.extY
@@ -1364,14 +1584,19 @@ function P:paint(blocks, W, env)
   for name, fr in pairs(self.ext) do
     if not used[name] then call(fr, "Hide") end
   end
-  for _, kind in ipairs({ "fs", "tex", "hit" }) do
+  for _, kind in ipairs({ "fs", "tex", "hit", "buy" }) do
     local pool = self[kind]
     for i = self.n[kind] + 1, #pool do call(pool[i], "Hide") end
   end
   for i = self.n.chip + 1, #self.chip do local p = self.chip[i] call(p.b, "Hide"); call(p.fs, "Hide"); p.fn, p.tip = nil, nil end
   for i = self.n.mark + 1, #self.mark do call(self.mark[i].frame, "Hide") end
   for i = self.n.tick + 1, #self.tick do call(self.tick[i].frame, "Hide") end
-  for i = self.n.item + 1, #self.item do call(self.item[i].b, "Hide") end
+  for i = self.n.item + 1, #self.item do Sheet.itemTarget(self.content, self.item[i]) end
+  for i = self.n.hit + 1, #self.hit do
+    local s = Skin().state[self.hit[i]]
+    if s.over then untip() end
+    s.item, s.over, s.tip, s.fn = nil, nil, nil, nil
+  end
   for i = self.n.qi + 1, #self.qi do local p = self.qi[i] call(p.b, "Hide"); call(p.hl, "Hide"); p.click, p.block = false, nil end
   for i = self.n.link + 1, #self.link do local p = self.link[i] call(p.b, "Hide"); call(p.fs, "Hide"); call(p.u, "Hide") end
   return y
@@ -1409,6 +1634,9 @@ function Sheet.actions(parent, host)
       if button == nil or button == "LeftButton" then bar:click(key) end
     end)
     bar.btn[key] = b
+    if bar.host.menu then
+      call(K.rect(b, K.C.hubGold, "HIGHLIGHT", nil, 0.12), "SetAllPoints", b)
+    end
     -- greyed: the kit's paint, with our own state first (kept in our table, never on the frame)
     local s = K.state[b]
     if isTable(s) and isFn(s.paint) then
@@ -1429,6 +1657,8 @@ function Sheet.actions(parent, host)
       pcall(b.HookScript, b, "OnLeave", function() untip() end)
     end
   end
+  -- The transient menu shares these buttons but is not a quest page or a repaint listener.
+  if bar.host.menu then return bar end
   -- the page's host repaints the box, the list and the maps when a goal or a mark changes (QuestSheet.refreshAll)
   Sheet.bars[bar] = true
   Sheet.hear()
@@ -1469,6 +1699,7 @@ function A:click(key)
   local s = self.st[key]
   local id = self.quest
   if not (s and s.enabled) or type(id) ~= "number" then return end
+  if self.host.menu and not self.host.dismiss(id) then return end
   local ok, done, why
   if not gameOk() then return end
   if key == "abandon" then
@@ -1589,18 +1820,34 @@ function A:paint(questId, env, width)
     if isTable(s) and isFn(s.paint) then s.paint() end
     call(b, "Show")
   end
-  K.place(self.btn.abandon, "TOPLEFT", f, "TOPLEFT", 0, -pad)
-  K.place(self.btn.share, "TOP", f, "TOP", 0, -pad)
-  K.place(self.btn.track, "TOPRIGHT", f, "TOPRIGHT", 0, -pad)
   -- the height: the label's own height when the game gives it (the kit pads a label by 6 above and below)
   local s = K.state[self.btn.abandon]
   local okH, lh = false, nil
   if isTable(s) then okH, lh = call(s.fs, "GetStringHeight") end
   if not (okH and type(lh) == "number" and lh > 0) then lh = ceil((K.FACES.button[2] or 13) * 1.25) end
   local h = ceil(lh) + 12 + 2 * pad
+  local order = Sheet.ACTION_KEYS
+  if self.host.menu then
+    order = { "track", "share", "abandon" }
+    local row = ceil(lh) + 12
+    for i, key in ipairs(order) do
+      local b = self.btn[key]
+      local fs = K.state[b].fs
+      call(b, "ClearAllPoints")
+      call(b, "SetPoint", "TOPLEFT", f, "TOPLEFT", 0, -(i - 1) * (row + 3))
+      call(b, "SetSize", self.width, row)
+      call(fs, "ClearAllPoints")
+      call(fs, "SetPoint", "LEFT", b, "LEFT", 10, 0)
+    end
+    h = #order * (row + 3) - 3
+  else
+    K.place(self.btn.abandon, "TOPLEFT", f, "TOPLEFT", 0, -pad)
+    K.place(self.btn.share, "TOP", f, "TOP", 0, -pad)
+    K.place(self.btn.track, "TOPRIGHT", f, "TOPRIGHT", 0, -pad)
+  end
   call(f, "SetHeight", h)
   call(f, "Show")
-  local v = { shown = true, quest = questId, height = h, order = { "abandon", "share", "track" }, buttons = {},
+  local v = { shown = true, quest = questId, height = h, order = order, buttons = {},
     last = self.view and self.view.last or nil }
   for _, key in ipairs(Sheet.ACTION_KEYS) do
     v.buttons[key] = { label = st[key].label, enabled = st[key].enabled == true, why = st[key].why }
@@ -1608,4 +1855,37 @@ function A:paint(questId, env, width)
   v.trackSrc = env.trackSrc
   self.view = v
   return h
+end
+
+-- (M1-236) the small face taken late. A page stacks its blocks by the heights of its wrapped texts and a foot bar is
+-- as high as its label: both were read in the fall back's letters. So each lays itself out again with what it was
+-- last given, when it is on the screen:
+--   a page whose host hears nothing (no host.changed) paints again; one in a panel is the panel's to paint (it
+--     needs the new height for its scroll bar: Panel.lua's own listener, or the window's full paint);
+--   a foot bar that shows a quest paints again (it reads the game's answers, as every paint of it does). The
+--     transient menu's bar (host.menu) is painted by its host each time the menu opens.
+-- A page or bar never painted, or hidden, does nothing: its next paint measures everything anew.
+do
+  local K = Skin()
+  local function onScreen(frame)
+    local ok, vis = call(frame, "IsVisible")
+    return not (ok and vis == false)
+  end
+  if isTable(K) and isFn(K.onSmallFace) then
+    K.onSmallFace(function()
+      for sh in pairs(Sheet.sheets) do
+        local l = sh.last
+        if l and not isFn(sh.host.changed) and onScreen(sh.content) then
+          local ok, err = pcall(sh.paint, sh, l.blocks, l.W, l.env)
+          if not ok and isFn(NS.caught) then NS.caught("the quest page (the small face taken late)", err) end
+        end
+      end
+      for bar in pairs(Sheet.bars) do
+        if type(bar.quest) == "number" and onScreen(bar.frame) then
+          local ok, err = pcall(bar.paint, bar, bar.quest, nil, bar.width)
+          if not ok and isFn(NS.caught) then NS.caught("the quest page's foot (the small face taken late)", err) end
+        end
+      end
+    end)
+  end
 end

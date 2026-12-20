@@ -1,3 +1,4 @@
+if KoboldsShinyDataError then return end
 -- Kobold's Shiny: what your own auctions did, and a price history of the addon's own scans.
 -- Written from Blizzard's API documentation (warcraft.wiki.gg) only. It WATCHES: it never posts, buys, cancels or
 -- takes mail. The one message it sends is the "list my auctions" query the Auctions tab sends itself

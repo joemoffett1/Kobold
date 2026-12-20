@@ -20,7 +20,7 @@
 --                                     was opened: the search is kept so Back returns to the results), "follow" (the
 --                                     window followed the character: the search is kept, nothing is "picked")
 --   s:start(key)                    the first zone, set without a signal (the caller paints everything anyway)
---   s:openQuest(id [, zone]), s:back(), s:setFind(text), s:setAll(bool), s:filterMarker(marker | nil),
+--   s:openQuest(id [, zone, onBack]), s:back(), s:setFind(text), s:setAll(bool), s:filterMarker(marker | nil),
 --   s:toggleFold(key), s:toggleGroup(groupKey) (an "elsewhere" zone group: fold key State.groupFold(groupKey)),
 --   s:groupFolded(groupKey), s:toggleChain(), s:toggleMore(), s:isMore(), s:scrollList(delta, step), s:scrollBox(delta, step),
 --   s:togglePicker(), s:closePicker(), s:scrollPicker(delta, step)
@@ -28,7 +28,7 @@
 --   s:zoneEvent()                   the character entered a new zone: the next follow may move the view
 --   s:follow(here, hasQuests [, force])  moves to `here` unless the player picked a zone since the last zone event
 --                                     or a quest box is open (force: all the same)
---   s:setHover(id | false)          the quest under the mouse, on a list row or on a map spot (notes/own-window-plan.md
+--   s:setHover(id | false, matches) the quest under the mouse, on a list row or on a map spot (notes/own-window-plan.md
 --                                     4.2b); signals only "hover", and only when it changed
 --   s:filterIds(env)                the marker filter's quest ids: the mark's own when it carried them, else worked out
 --                                     again from its giver keys (nil: none)
@@ -103,6 +103,7 @@ function State.all() return set(unpack(State.ALL)) end
 
 function P:listen(fn) if isFn(fn) then local f = rawget(self, "_fns") f[#f + 1] = fn end end
 function P:emit(scopes)
+  if not self.open then self.onQuestBack = nil end
   for _, fn in ipairs(rawget(self, "_fns")) do pcall(fn, scopes, self) end
   return scopes
 end
@@ -126,6 +127,8 @@ end
 
 -- The zone change itself, without a signal: -> the scopes it changed
 local function zoneTo(s, key, how)
+  local before = rawget(s, "_opts").beforeZone
+  if before and s.zone ~= key and how ~= "follow" then before() end
   zoneFields(s, key)
   s.zoneHow = how                                  -- (S11) how the zone last changed: the hub's history steps on a pick
   if how ~= "follow" then s.instance = false end   -- a zone chosen: the dungeon's map is left (MAPWIN)
@@ -146,6 +149,27 @@ local function zoneTo(s, key, how)
   return sc
 end
 
+-- Restore the map fields in one signal. A history move is a pick, never a
+-- new follow or a replay of an old quest callback.
+function P:resumeMap(b, onBack)
+  local opt = rawget(self, "_opts")
+  if not (b.zone and (not opt.zoneOk or opt.zoneOk(b.zone))) then return false end
+  local same = self.zone == b.zone and self.sel == b.sel and self.open == b.open
+  local sc = zoneTo(self, b.zone, "pick")
+  self.sel, self.open, self.boxOff, self.chainAll = b.sel, b.open, b.boxOff, b.chainAll
+  self.filter, self.filterName = b.filter, b.filterName
+  if b.open and isFn(onBack) then self.onQuestBack = onBack
+  elseif not same or onBack == false then self.onQuestBack = nil end
+  if b.art then
+    self._artFloors = self._artFloors or {}
+    self._artFloors[b.art] = b.floor
+  end
+  if b.instance then self.instance = b.instance end
+  sc.resumeMap = true
+  self:emit(sc)
+  return true
+end
+
 function P:setZone(key, how)
   if type(key) ~= "string" then return nil end
   how = how or "pick"
@@ -153,7 +177,7 @@ function P:setZone(key, how)
   return self:emit(zoneTo(self, key, how))
 end
 
-function P:openQuest(id, zone)
+function P:openQuest(id, zone, onBack)
   if type(id) ~= "number" then return nil end
   ask(self, "quest", id, zone)
   local o = rawget(self, "_opts")
@@ -163,6 +187,7 @@ function P:openQuest(id, zone)
   end
   if id ~= self.sel then self.chainAll = false end
   self.sel, self.open, self.boxOff = id, true, 0
+  self.onQuestBack = isFn(onBack) and onBack or nil
   -- an explicit open is a pick: the window's next follow (Window.toggle(true)) must not move the view off the quest
   -- (review WN2: "/candle look quest 784" with the window closed opened the zone list); a zone event ends it
   self.picked = true
@@ -324,7 +349,10 @@ function P:instanceMap()
 end
 
 function P:back()
+  local returnTo = self.open and self.onQuestBack
+  self.onQuestBack = nil
   self.open = false
+  if returnTo then returnTo() end
   return self:emit(set("box", "listPlace", "marks"))
 end
 
@@ -359,9 +387,15 @@ end
 -- giver keys, and the mark's own quest ids when it carries them (review MT8: a mark that shows only some of a
 -- person's quests, the layers or the tracked rule having hidden the rest, lists exactly those). A mark without ids
 -- has its quests worked out again from the keys at every list build (filterIds).
-function P:filterMarker(mk)
+function P:filterMarker(mk, back)
   local sc = set("list", "box", "marks")
   if not isTable(mk) then
+    local old = back and self.filter and self.filter.before
+    if old then
+      if old.zone and old.zone ~= self.zone then sc = zoneTo(self, old.zone, "map") end
+      self.sel, self.open, self.boxOff, self.chainAll = old.sel, old.open, old.boxOff, old.chainAll
+      self.onQuestBack, sc.giverBack = old.onQuestBack, true
+    end
     self.filter, self.filterName = false, false
   else
     ask(self, "marker", mk)
@@ -373,7 +407,18 @@ function P:filterMarker(mk)
     local name = (mk.name or "one place") .. (n > 1 and (" and " .. (n - 1) .. (n == 2 and " other" or " others")) or "")
     local own = nil
     for _, id in ipairs(isTable(mk.ids) and mk.ids or {}) do own = own or {}; own[id] = true end
-    self.filter = { key = mk.key, keys = keys, name = name, ids = own }
+    -- Consecutive grouped marks are one detour. Keep the original quest selection for Back.
+    local before
+    if #(mk.ids or {}) > 1 then
+      before = self.filter and self.filter.before or { zone = self.zone, sel = self.sel, open = self.open,
+        boxOff = self.boxOff, chainAll = self.chainAll, onQuestBack = self.onQuestBack }
+    end
+    -- Crossing a border and choosing the giver is one command. Until we emit, the shelf
+    -- still has the original tab, its scroll and the map pick to remember for Back.
+    if mk.near and type(mk.near.zone) == "string" and mk.near.zone ~= self.zone then
+      sc = zoneTo(self, mk.near.zone, "map")
+    end
+    self.filter = { key = mk.key, keys = keys, name = name, ids = own, mark = mk.mark, before = before }
     self.filterName = name
     self.open = false
     if #(mk.ids or {}) == 1 then self.sel, self.open, self.boxOff, self.chainAll = mk.ids[1], true, 0, false end
@@ -391,7 +436,9 @@ function P:filterIds(env)
   if not isTable(f) then return nil end
   local V = NS.View
   if not (isTable(V) and isFn(V.markers)) or not self.zone then return {} end
-  local ok, list = pcall(V.markers, self.zone, env)
+  -- The clicked layer can include uncertain offers. Verify their giver keys too, but keep
+  -- only the mark's own IDs. Key-only legacy filters retain the default layer.
+  local ok, list = pcall(V.markers, self.zone, env, f.ids and { unsure = true } or nil)
   if not ok or not isTable(list) then return {} end
   local want = {}
   for _, k in ipairs(f.keys or {}) do want[k] = true end
@@ -416,10 +463,12 @@ end
 -- The quest under the mouse (LIST2): a row's OnEnter / OnLeave, or a spot on a map. Its own scope, nothing else:
 -- the list is not built nor placed again, the marks model is not built again. Not one of State.ALL (a full paint
 -- lights from the field anyway). -> the scopes, or nil when nothing changed.
-function P:setHover(id)
+-- A map badge may stand for several quests. Keep the original primary id for the list and map rings.
+function P:setHover(id, matches)
   local v = type(id) == "number" and id or false
-  if v == self.hover then return nil end
-  self.hover = v
+  matches = v and isTable(matches) and matches or nil
+  if v == self.hover and matches == self.hoverMatches then return nil end
+  self.hover, self.hoverMatches = v, matches
   return self:emit(set("hover"))
 end
 

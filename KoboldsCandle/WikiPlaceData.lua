@@ -31,9 +31,11 @@
 --   PD.here(map, town, scan, side) -> { people, monsters, objects, how = "place" | "near" | "none", places = { names } }
 --   PD.standing(row, side) -> "foe" | "theirs" | "friend" | "unknown", guessed;  PD.split(rows, side) -> { foe,
 --                    theirs, friend, folk, unknown }: who a creature is to the player (the rule above PD.standing)
---   PD.questsBy(ids, zoneKey, side) -> quests the creatures start
+--   PD.questsBy(ids, zoneKey, supplement) -> starts, limited to home zone
 --   PD.flightsFrom(f) -> { { to (a flight point), seconds, flights, cost, yards, through } }
 --   PD.free()  everything read let go (the place pages left a while)
+--   PD.REFERENCE  false with an older Kobold DB (no reference call or no continents): the atlas says
+--                 PD.UPDATE_NEEDED (M1-224)
 
 KoboldsCandleNS = KoboldsCandleNS or {}
 local NS = KoboldsCandleNS
@@ -81,12 +83,18 @@ local function hiddenOf(kind, id)
   return false
 end
 
-PD.CONTINENTS = { { map = 1415, name = "Eastern Kingdoms" }, { map = 1414, name = "Kalimdor" } }
-PD.CONT_NAME = { [1415] = "Eastern Kingdoms", [1414] = "Kalimdor" }
-PD.WORLD = { [947] = true, [1415] = true, [1414] = true }   -- map ids whose place page is the atlas
--- the export's cities (prototype tools/export_db.py CITIES): no level range worked out from their creatures
-PD.CITIES = { ["Stormwind City"] = true, ["Orgrimmar"] = true, ["Ironforge"] = true, ["Thunder Bluff"] = true,
-  ["Darnassus"] = true, ["Undercity"] = true }
+local okRef, ref = false, nil
+if KoboldDB and type(KoboldDB.reference) == "function" then okRef, ref = pcall(KoboldDB.reference) end
+ref = (okRef and type(ref) == "table") and ref or {}
+-- M1-224: an older Kobold DB has no reference call, or one with no tables: the continents, towns and people rules
+-- below are then empty, and the atlas says an update is needed (WikiPlace.atlas) instead of drawing blank tabs
+PD.REFERENCE = type(ref.continents) == "table" and #ref.continents > 0
+PD.UPDATE_NEEDED = "The atlas needs a newer Kobold DB. Update the Kobold DB folders and reload."
+PD.CONTINENTS = ref.continents or {}
+PD.CONT_NAME, PD.WORLD = {}, {}
+if ref.world then PD.WORLD[ref.world] = true end
+for _, c in ipairs(PD.CONTINENTS) do PD.CONT_NAME[c.map], PD.WORLD[c.map] = c.name, true end
+PD.CITIES = ref.cities or {}
 PD.SLICE = 600        -- creature records a zone's scan looks at a slice (a plain find each; only the zone's are read)
 PD.INDEX_SLICE = 250  -- creature records the level index reads a slice (each one's spawn maps)
 PD.KEEP = 2           -- zones whose creature lists are kept (the page and the one before)
@@ -502,12 +510,7 @@ function PD.subArea(key, name)
 end
 
 -- Names that are no town, left out of every zone's places and towns (one rule, with its reason):
-PD.NOT_TOWNS = {
-  -- the Scourge invasion points: named places of a world event, shown only while the world state is on (the area
-  -- table's condition); the data ships them as plain named places, so they read as a town in 4 zones (review
-  -- 2026-12-13)
-  ["Under Attack"] = "a Scourge invasion point (a world event's place), not a town",
-}
+PD.NOT_TOWNS = ref.notTowns or {}
 
 local townsKept = {}
 function PD.towns(map)
@@ -680,25 +683,13 @@ PD.personOf = personOf
 -- guess. side nil (not known yet): a creature of either side counts as a friend, nobody is "theirs".
 ---------------------------------------------------------------------------------------------------------------
 
--- the npc flags that mean a service, as the data source's own enum names them (QuestieDB
--- src/corrections/enum/expansions.lua, npcFlags: every flag but GOSSIP 1): quest giver 2, vendor 4, flight master 8,
--- trainer 16, spirit healer 32, spirit guide 64, innkeeper 128, banker 256, petitioner 512, tabard designer 1024,
--- battlemaster 2048, auctioneer 4096, stable master 8192, repairs 16384
-PD.ROLE_FLAGS = { 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384 }
--- kinds that are nobody's people and nobody's monster unless the data says so (left out: "critters and others")
-PD.CRITTER = { ["Critter"] = true, ["Non-combat Pet"] = true, ["Totem"] = true }
--- kinds a guard or a townsperson is (the client's Creature table; no kind known counts too)
-PD.PERSON_KIND = { ["Humanoid"] = true, ["Undead"] = true }
--- the words a name begins with that say a service (the Compendium part's creature record has no title and no flags:
--- review MF2). A role from a name is marked "~" in what it does.
-PD.ROLE_NAMES = { { "^Auctioneer ", "auctioneer" }, { "^Banker ", "banker" }, { "^Innkeeper ", "innkeeper" },
-  { "^Stable Master ", "stable master" }, { "^Stablemaster ", "stable master" }, { "^Battlemaster ", "battlemaster" },
-  { "^Spirit Healer$", "spirit healer" }, { "^Flight Master ", "flight master" }, { "^Gryphon Master ", "flight master" },
-  { "^Wind Rider Master ", "flight master" }, { "^Hippogryph Master ", "flight master" }, { "^Bat Handler ", "flight master" } }
--- the words in a name that say a guard (a person a kill list does not make a monster to its own side: review MF1);
--- not "Bruiser": the goblin towns' guards (Ratchet, Booty Bay, Gadgetzan) serve neither side, whatever the zone
-PD.GUARD_WORDS = { "Guard", "Mountaineer", "Sentinel", "Protector", "Grunt", "Deathguard", "Watcher",
-  "Watchman", "Night Watch", "Brave", "Defender", "Peacekeeper", "Warden", "Rifleman", "Marshal" }
+-- Service flags and name-based classifications belong to the shared data. The logic
+-- below still treats a role inferred from a name as a guess.
+PD.ROLE_FLAGS = ref.serviceFlags or {}
+PD.CRITTER = ref.critters or {}
+PD.PERSON_KIND = ref.people or {}
+PD.ROLE_NAMES = ref.services or {}
+PD.GUARD_WORDS = ref.guardWords or {}
 local function flagged(f, bit) return floor((tonumber(f) or 0) / bit) % 2 == 1 end
 local function flagRole(flags)
   for _, b in ipairs(PD.ROLE_FLAGS) do if flagged(flags, b) then return true end end
@@ -768,7 +759,7 @@ local function doesOf(id, name)
   local sells = isTable(C) and pcallOf(C, "sellsBy", id) or nil
   if isTable(sells) and #sells > 0 then w[#w + 1] = "vendor" end
   local nr = nameRole(name)
-  if nr then w[#w + 1] = nr .. " ~" end
+  if nr then w[#w + 1] = nr end
   return #w > 0 and w or nil
 end
 -- attackable by what the data counts: a kill list (the part's dropsBy "k" lines, read in place: its dropsBy call also
@@ -971,6 +962,24 @@ function PD.onLand(map, x, y)
   return false
 end
 
+-- The same local record for a single search hit or the zone scan. A place in the one-point
+-- table cannot override an actual spawn list, even when that list is for other zones.
+local function namedOn(id, s, map)
+  local h = head(s, 5)
+  if tonumber(h[3]) == map and type(h[1]) == "string" and PD.onLand(map, h[4], h[5]) then
+    return nameOnlyRow(id, h[1], { tonumber(h[4]), tonumber(h[5]) }, map)
+  end
+end
+
+function PD.creatureAt(id, map)
+  if not id or not map or hiddenOf("creature", id) then return nil end
+  local raw = rawOf("quests", "npcs")
+  if not raw then return nil end
+  if type(raw[id]) == "string" then return rowOf(id, raw[id], map) end
+  local names = rawOf("compendium", "creature")
+  if names and type(names[id]) == "string" then return namedOn(id, names[id], map) end
+end
+
 local compIds        -- every creature id of the Compendium part's creature table, sorted (shared by the scans)
 local function creatureIds()
   if compIds then return compIds end
@@ -1025,10 +1034,8 @@ local function newScan(map)
         local id = cids[i]
         local s = craw and craw[id]
         if type(s) == "string" and find(s, needle, 1, true) and not S.byId[id] and not raw[id] then
-          local h = head(s, 5)
-          if tonumber(h[3]) == map and type(h[1]) == "string" and not hiddenOf("creature", id)
-            and PD.onLand(map, h[4], h[5]) then
-            local r = nameOnlyRow(id, h[1], { tonumber(h[4]), tonumber(h[5]) }, map)
+          local r = not hiddenOf("creature", id) and namedOn(id, s, map)
+          if r then
             S.rows[#S.rows + 1] = r
             S.byId[id] = r
           end
@@ -1101,7 +1108,19 @@ local function hostileLevel(side, fix, lv, rank)
 end
 
 local LI = { ready = false, byMap = {}, pos = 1 }
-function PD.levelIndex() fresh() return LI end
+-- Quest counts and quest-derived ranges follow the same visibility rules
+-- as the zone's Quests tab. A Settings change can reuse the creature scan.
+local questLv, counts, visibility = {}, {}, nil
+function PD.levelIndex()
+  fresh()
+  local key = NS.Model.questVisibilityKey()
+  if key ~= visibility then
+    questLv, counts, visibility = {}, {}, key
+    if LI.creatures then LI.queue, LI.ready, LI.step = nil, false, LI.questStep end
+  end
+  return LI
+end
+function PD.questCount(key) return counts[key] end
 function LI.step()
   if LI.ready then return false end
   local raw = rawOf("quests", "npcs")
@@ -1164,7 +1183,9 @@ function LI.questStep()
       local z = kcall("zone", k)
       if isTable(z) and z.kind ~= "category" then
         local map = type(z.map) == "number" and z.map or nil
-        if not map or PD.CITIES[z.name] or #(LI.byMap[map] or EMPTY) < 5 then LI.queue[#LI.queue + 1] = k end
+        if z.kind == "zone" or not map or PD.CITIES[z.name] or #(LI.byMap[map] or EMPTY) < 5 then
+          LI.queue[#LI.queue + 1] = k
+        end
       end
     end
   end
@@ -1179,33 +1200,25 @@ function LI.questStep()
   end
   return true
 end
-function PD.levelIndexNow() while LI.step() do end return LI end
+function PD.levelIndexNow() PD.levelIndex() while LI.step() do end return LI end
 
--- a zone's quest levels, sorted: its quests (the Quests part's zone list) less the ones the Compendium leaves out and
--- the ones the data marks "not in the game yet" (the prototype's DB.list('quest', {zone}): notInGame and junk out),
--- level above 0. Kept per zone (a few numbers each).
-local questLv = {}
+-- Include visible quests without a numeric level in the total only.
 questLevels = function(key)
   local hit = questLv[key]
   if hit then return hit end
   local z = PD.zone(key)
   local raw, rawH = rawOf("quests", "quests"), rawOf("quests", "questsH")
-  local M = NS.Model
-  local l = {}
+  local l, count, env = {}, 0, NS.env()
   for _, id in ipairs(z and isTable(z.quests) and z.quests or EMPTY) do
-    local out = hiddenOf("quest", id)
-    if not out and isTable(M) and isFn(M.notInGame) then
-      local ok, mark = pcall(M.notInGame, id)
-      out = ok and mark ~= nil
-    end
-    if not out then
+    if not NS.Wiki.hidden("quest", id, env) then
+      count = count + 1
       local s = (raw and raw[id]) or (rawH and rawH[id])
       local lv = tonumber(head(s, 2)[2])
       if lv and lv > 0 then l[#l + 1] = lv end
     end
   end
   table.sort(l)
-  questLv[key] = l
+  questLv[key], counts[key] = l, count
   return l
 end
 PD.questLevels = function(key) return questLevels(key) end
@@ -1476,22 +1489,121 @@ function PD.areaPoint(map, area)
   return tonumber(x), tonumber(y)
 end
 
--- the quests some creatures start: the Compendium part's ready-made list, else the zone's own quests' givers.
--- -> { { quest, giver } } (every quest once; hidden and "not in the game yet" ones left out by the page)
-function PD.questsBy(ids, zoneKey)
-  local out, seen = {}, {}
-  local C = part("Compendium")
-  local ready = C and isFn(C.questsOf) and pcallOf(C, "listsCurrent") == true
-  if ready then
-    for _, id in ipairs(ids) do
-      for _, q in ipairs(pcallOf(C, "questsOf", "npc", id) or EMPTY) do
-        if isTable(q) and q.role == "starts" and not seen[q.quest] then
-          seen[q.quest] = true
-          out[#out + 1] = { quest = q.quest, giver = id }
-        end
+-- The cursor's smaller targets (M1-106, research/place-names.md). One unit on a 0..100 map.
+-- Keep the readings separate. A town's average or a flight point could name the wrong ground.
+local function validPoint(x, y)
+  return type(x) == "number" and x >= 0 and x <= 100 and type(y) == "number" and y >= 0 and y <= 100
+end
+local function inRange(x, y, px, py)
+  local dx, dy = x - px, y - py
+  return dx * dx + dy * dy <= 1
+end
+function PD.cursorPoints(map, zoneName)
+  local points = {}
+  local function add(x, y, name)
+    if not validPoint(x, y) or type(name) ~= "string" or not name:find("%S")
+        or name == zoneName or PD.NOT_TOWNS[name] then return end
+    local p = { x = x, y = y, name = name }
+    for _, q in ipairs(points) do
+      if name ~= q.name and inRange(x, y, q.x, q.y) then
+        -- Suppress the entire neighbourhood of BOTH readings, even outside their overlap.
+        p.conflict, q.conflict = true, true
       end
     end
-    return out
+    points[#points + 1] = p
+  end
+  local hubs = kcall("hubs")
+  for _, h in ipairs(isTable(hubs) and isTable(hubs[map]) and hubs[map] or EMPTY) do
+    if isTable(h) then add(h[1], h[2], h[3]) end
+  end
+  if PD.hasAreas() then
+    local key = "m" .. map
+    for _, town in ipairs(PD.towns(map)) do
+      local mark = not town.hub and #town.marks == 1 and town.marks[1]
+      if mark and mark[3] == "place" and validPoint(mark[1], mark[2]) then
+        local x, y = PD.areaPoint(map, PD.subArea(key, town.name))
+        if validPoint(x, y) and inRange(x, y, mark[1], mark[2]) then add(x, y, town.name) end
+      end
+    end
+  end
+  return points
+end
+
+-- Just the displayed zone's short list. No data reads, allocations or tie-breaking on mouse movement.
+function PD.cursorName(points, x, y)
+  if not points or not validPoint(x, y) then return nil end
+  local name
+  for _, p in ipairs(points) do
+    if inRange(x, y, p.x, p.y) then
+      if p.conflict or (name and name ~= p.name) then return nil end
+      name = p.name
+    end
+  end
+  return name
+end
+
+local function startIndex()
+  local C = part("Compendium")
+  return C and isFn(C.questsOf) and pcallOf(C, "listsCurrent") == true and C or nil
+end
+
+-- The reverse index omits marked quests. Read just those once, in slices,
+-- if Settings or the character's history can make any of them visible.
+-- Store relationships only. Visibility is checked on each page build.
+local marked
+function PD.markedStarts(env)
+  local _, supplement = NS.Model.questVisibilityKey(env)
+  if not supplement or not startIndex() then return nil end
+  fresh()
+  local side = env and env.side
+  if marked and not marked.cancelled and marked.side == side then return marked end
+  local ids, pos = NS.DB.notInGameIds(), 1
+  local work = { side = side, byGiver = {} }
+  marked = work
+  function work.step()
+    if work.cancelled or work.ready then return false end
+    local stop = min(#ids, pos + 39)
+    for i = pos, stop do
+      local q = NS.DB.quest(ids[i], side)
+      for _, id in ipairs(q and q.starts and q.starts.npc or EMPTY) do
+        local list = work.byGiver[id] or {}
+        work.byGiver[id] = list
+        list[#list + 1] = ids[i]
+      end
+    end
+    pos = stop + 1
+    work.ready = pos > #ids
+    return not work.ready
+  end
+  function work.done() return work.ready or work.cancelled end
+  function work.cancel() if not work.ready then work.cancelled = true end end
+  return work
+end
+
+-- Keep one row per quest and all of its local givers. The second return
+-- value warns callers when only home quests could be checked.
+function PD.questsBy(ids, zoneKey, supplement)
+  local out, seen = {}, {}
+  local function add(qid, id)
+    if not qid then return end
+    local row = seen[qid]
+    if not row then
+      row = { quest = qid, giver = id, givers = {} }
+      out[#out + 1], seen[qid] = row, row
+    end
+    row.givers[id] = true
+  end
+  local C = startIndex()
+  if C then
+    for _, id in ipairs(ids) do
+      for _, q in ipairs(pcallOf(C, "questsOf", "npc", id) or EMPTY) do
+        if isTable(q) and q.role == "starts" then add(q.quest, id) end
+      end
+      if supplement and supplement.ready then
+        for _, qid in ipairs(supplement.byGiver[id] or EMPTY) do add(qid, id) end
+      end
+    end
+    return out, false
   end
   local want = {}
   for _, id in ipairs(ids) do want[id] = true end
@@ -1501,10 +1613,10 @@ function PD.questsBy(ids, zoneKey)
     local q = isTable(D) and isFn(D.quest) and D.quest(qid) or nil
     local st = isTable(q) and isTable(q.starts) and q.starts.npc or EMPTY
     for _, g in ipairs(st) do
-      if want[g] and not seen[qid] then seen[qid] = true out[#out + 1] = { quest = qid, giver = g } end
+      if want[g] then add(qid, g) end
     end
   end
-  return out
+  return out, true
 end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -1544,6 +1656,7 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 function PD.free()
+  if marked then marked.cancel() marked = nil end
   for _, S in pairs(scans) do if not S.ready then S.cancelled = true end end
   scans, scanOrder = {}, {}
   allIds = nil
@@ -1560,7 +1673,8 @@ function PD.reset()
   PD.free()
   LI.ready, LI.byMap, LI.pos, LI.missing, LI.creatures, LI.queue = false, {}, 1, nil, nil, nil
   LI.step = creatureStep
-  questLv, knownMaps, bareKept, revealKept, floorKey = {}, {}, {}, {}, nil
+  questLv, counts, visibility = {}, {}, nil
+  knownMaps, bareKept, revealKept, floorKey = {}, {}, {}, nil
 end
 function PD.scansKept() local n = 0 for _ in pairs(scans) do n = n + 1 end return n end
 

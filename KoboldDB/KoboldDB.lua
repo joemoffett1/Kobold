@@ -378,6 +378,45 @@ function K.wants(part, n)
   return true
 end
 
+---Shared read-only lookups and the complete list of source and contribution credits.
+function K.reference() return core("reference") or {} end
+function K.credits() return core("credits") or {} end
+
+-- Quest records retain both faction views. The item and zone shapes here include quest
+-- relationships, unlike the general item and zone readers.
+function K.quest(id, side)
+  local q = K.parts.Quests
+  return q and q.quest(id, side) or nil
+end
+function K.questIds()
+  local q = K.parts.Quests
+  return q and q.questIds() or {}
+end
+function K.mineIds()
+  local q = K.parts.Quests
+  return q and q.mineIds and q.mineIds() or nil
+end
+function K.npc(id, side)
+  local q = K.parts.Quests
+  return q and q.npc(id, side) or nil
+end
+function K.object(id, side)
+  local q = K.parts.Quests
+  return q and q.object(id, side) or nil
+end
+function K.questItem(id, side)
+  local q = K.parts.Quests
+  return q and q.item(id, side) or nil
+end
+function K.questZone(key, side)
+  local q = K.parts.Quests
+  return q and q.zone(key, side) or nil
+end
+function K.find(text)
+  local q = K.parts.Quests
+  return q and q.find(text) or { quests = {}, npcs = {}, items = {} }
+end
+
 function K.item(id)
   local p = K.parts.Items
   return p and p.item(id) or nil

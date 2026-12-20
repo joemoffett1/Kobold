@@ -16,12 +16,11 @@
 -- Blocks, in the prototype's order and on its terms (creatures.js page(); review of M1-039): the lead, the fact lines
 -- (Health, mana, melee and XP: a monster or with numbers; Armour, Resistances, Respawn: with it, or alone with a
 -- record), Abilities (a monster, or casts), Drops (ONE block, a sub-head a way: When killed, Skinning, Pickpocket, then
--- Mining, Herb gathering, Gathered with a spell; one line per item and way; 15 lines, then "show all N drops"; "no data
+-- Mining, Herb gathering, Gathered with a spell; one line per item and way; "no data
 -- yet" for a monster with none, hidden for anyone else), Quests (grouped Starts / Ends / Part of the objective; hidden
 -- when none), Sells and Teaches (hidden when none), Where it stands (always), Dialogue (ours, only with text); the info
 -- box (the figure, the map of its first zone, Reaction, About, Where, Does); the footnote of marks. A block WikiData is
 -- still gathering says so quietly.
---   opts.all: the Drops block shows every line (the page's choice "drops" = "all", Wiki.pick)
 
 KoboldsCandleNS = KoboldsCandleNS or {}
 local NS = KoboldsCandleNS
@@ -51,8 +50,6 @@ WC.NONE = "none known"          -- an empty block whose data was read
 WC.LIMIT = 15                 -- rows a list shows before "show all N" (the prototype's 15)
 WC.LIST_SLICE = 400           -- records read a slice by the landing list
 
-WC.MARKS_NOTE = "~ the original game's number, not yet seen in WoW Forever \194\183 C counted in WoW Forever by players"
-  .. " \194\183 F seen in WoW Forever \194\183 G read in WoW Forever from the game's own window"
 WC.RANK_WORD = { [1] = "Elite", [2] = "Rare elite", [3] = "Boss", [4] = "Rare" }
 WC.SCHOOL = { { 1, "Physical" }, { 2, "Holy" }, { 4, "Fire" }, { 8, "Nature" }, { 16, "Frost" }, { 32, "Shadow" },
   { 64, "Arcane" } }
@@ -128,13 +125,6 @@ end
 -- Small words
 ---------------------------------------------------------------------------------------------------------------
 
-local function mark(m, text)
-  if text == nil then return nil end
-  if m == "~" then return "~ " .. text end
-  if m and m ~= "" then return text .. " " .. m end
-  return text
-end
-WC.mark = mark
 
 local function school(m)
   m = tonumber(m)
@@ -230,14 +220,9 @@ function WC.reaction(f, x, s)
 end
 
 ---------------------------------------------------------------------------------------------------------------
--- The measured numbers (the prototype's measured(id)): health, mana, melee, XP, each with its mark and count
+-- The measured numbers (the prototype's measured(id)): health, mana, melee, XP, with their actual ranges
 ---------------------------------------------------------------------------------------------------------------
 
-local function counted(text, n)
-  if text == nil then return nil end
-  if tonumber(n) then return text .. " C " .. W().num(n) end
-  return text .. " C"
-end
 
 function WC.measured(x)
   local o = {}
@@ -248,9 +233,8 @@ function WC.measured(x)
   end
   table.sort(rows, function(a, b) return a.level < b.level end)
   if #rows > 0 then
-    local hn, parts = 0, {}
+    local parts = {}
     for _, r in ipairs(rows) do
-      hn = hn + (tonumber(r.health_seen) or 0)
       local lo, hi = math.huge, 0
       for _, v in ipairs(r.health) do v = tonumber(v) or 0 lo, hi = min(lo, v), max(hi, v) end
       parts[#parts + 1] = { r.level, lo, hi }
@@ -259,21 +243,20 @@ function WC.measured(x)
     local text
     if #parts == 1 then text = one(parts[1])
     else text = one(parts[1]) .. " at " .. parts[1][1] .. " to " .. one(parts[#parts]) .. " at " .. parts[#parts][1] end
-    o.health = counted(text, hn)
+    o.health = text
     local top = parts[#parts]
-    o.healthBox = counted(one(top) .. (#parts > 1 and (" at " .. top[1]) or ""), hn)
+    o.healthBox = one(top) .. (#parts > 1 and (" at " .. top[1]) or "")
     local sn = 0
     for _, r in ipairs(rows) do sn = sn + (tonumber(r.spawns) or 0) end
     o.levelN = sn
   end
-  local lo, hi, mn = math.huge, 0, 0
+  local lo, hi = math.huge, 0
   for _, r in ipairs(listOf(x.combat)) do
     if isTable(r) and tonumber(r.melee_low) and tonumber(r.melee_high) then
       lo, hi = min(lo, r.melee_low), max(hi, r.melee_high)
-      mn = mn + (tonumber(r.melee_hits) or 0)
     end
   end
-  if hi > 0 then o.melee = counted(range(lo, hi) .. " a hit", mn) end
+  if hi > 0 then o.melee = range(lo, hi) .. " a hit" end
   local s0 = listOf(x.seen)[1]
   if isTable(s0) then
     o.seen = s0
@@ -281,7 +264,7 @@ function WC.measured(x)
     if mv and #mv > 0 then
       local a, b = math.huge, 0
       for _, v in ipairs(mv) do v = tonumber(v) or 0 a, b = min(a, v), max(b, v) end
-      o.mana = counted(range(a, b), s0.spawns)
+      o.mana = range(a, b)
     end
   end
   local xp = listOf(x.xp)
@@ -295,8 +278,8 @@ function WC.measured(x)
       end
     end
     if best and tonumber(best.xp) then
-      o.xp = counted(W().num(best.xp) .. " for a level " .. tostring(best.character_level) .. " player"
-        .. (best.creature_level ~= best.character_level and (", it at " .. tostring(best.creature_level)) or ""), best.kills)
+      o.xp = W().num(best.xp) .. " for a level " .. tostring(best.character_level) .. " player"
+        .. (best.creature_level ~= best.character_level and (", it at " .. tostring(best.creature_level)) or "")
     end
   end
   return o
@@ -307,15 +290,15 @@ function WC.original(x)
   local og = isTable(x) and listOf(x.original)[1] or nil
   if not isTable(og) then return nil end
   local o = {}
-  if tonumber(og.armor) then o.armor = "~ " .. W().num(og.armor) end
+  if tonumber(og.armor) then o.armor = W().num(og.armor) end
   local res = {}
   for _, p in ipairs({ { "holy", "res_holy" }, { "fire", "res_fire" }, { "nature", "res_nature" }, { "frost", "res_frost" },
     { "shadow", "res_shadow" }, { "arcane", "res_arcane" } }) do
     if (tonumber(og[p[2]]) or 0) ~= 0 then res[#res + 1] = og[p[2]] .. " " .. p[1] end
   end
-  o.resist = "~ " .. (#res > 0 and concat(res, ", ") or "none")
+  o.resist = (#res > 0 and concat(res, ", ") or "none")
   if tonumber(og.respawn_min) then
-    o.respawn = "~ " .. ((og.respawn_min == og.respawn_max or not og.respawn_max) and secs(og.respawn_min)
+    o.respawn = ((og.respawn_min == og.respawn_max or not og.respawn_max) and secs(og.respawn_min)
       or (secs(og.respawn_min) .. " to " .. secs(og.respawn_max)))
   end
   return o
@@ -344,20 +327,121 @@ function WC.sellOf(item)
   return v or nil
 end
 
+-- M1-128. A kill's expected value in copper, before rounding. Page rows have already
+-- passed DB.dropRate. Lists use the same resolver on the Compendium's kill-only rows.
+-- The current packs have neither mean corpse coin nor mean units per drop. Keep those
+-- optional inputs distinct from n (sample size) and the item's maximum stack size.
+local function amount(n)
+  if not n then return nil end
+  return n > 0 and n < 1 and "<1c" or W().money(n)
+end
+
+local function nonnegative(n)
+  return type(n) == "number" and n >= 0 and n < math.huge
+end
+
+-- Prices are per item. Reuse a quote within one paint or sort only.
+local function unitPrice(it, id, quotes)
+  if it.quality and it.quality > 0 and (it.bonding == 0 or it.bonding == 2 or it.bonding == 3)
+      and NS.Game and NS.Game.auctionPrice then
+    local hit = quotes and quotes[id]
+    if not hit then
+      hit = { NS.Game.auctionPrice(id) }
+      if quotes then quotes[id] = hit end
+    end
+    if hit[1] then return hit[1] * .95, true, hit[2] end
+  end
+  if nonnegative(it.sell) then return it.sell end
+end
+
+local function exampleText(example)
+  return example.name .. " (" .. W().pct(example.chance) .. ")  " .. amount(example.price) .. " each"
+end
+
+function WC.killValue(id, drops, coin, quotes)
+  local pageRows = drops ~= nil
+  drops = drops or WDx().cp("dropsBy", "kill", id)
+  local v = { skipped = 0 }
+  local complete = drops ~= nil and nonnegative(coin)
+  local ordinary, rare = coin, nil
+  local oldest, unknownAge, missingUnits, missingRare, priced
+  for _, r in ipairs(drops or EMPTY) do
+    if (r.how == "kill" or (not pageRows and not r.how)) and not WDx().hidden("item", r.item) then
+      local chance = r.chance
+      -- Recheck supplied rates against the same evidence threshold. A blank on
+      -- the page can represent a conflict. Never fill it from an older estimate.
+      if not pageRows or chance ~= nil then chance = NS.DB.dropRate(r.item, id, "kill", r) end
+      local it = NS.WikiItem.record(r.item)
+      -- Quest-only items are outside the estimate. A verified zero rate or zero
+      -- value contributes nothing regardless of quantity. Missing is never zero.
+      if chance ~= 0 and not (it and (it.class == 12 or it.bonding == 4)) then
+        local valid = nonnegative(chance) and chance <= 100
+        local isRare = valid and chance < 1
+        local price, auction, age
+        if it and valid then price, auction, age = unitPrice(it, r.item, quotes) end
+        if auction then
+          if age then oldest = max(oldest or 0, age) else unknownAge = true end
+        end
+        if price then
+          priced = true
+          local key = isRare and "rareExample" or "example"
+          -- Shared gear has no individual percentage to show in an example.
+          if not (r.world and NS.WikiItem.isGear(it.class)) and (not v[key] or price > v[key].price) then
+            v[key] = { name = it.name or ("Item " .. r.item), price = price, chance = chance }
+          end
+        end
+        if not price or (price > 0 and not (nonnegative(r.units) and r.units > 0)) then
+          if price then missingUnits = true else v.skipped = v.skipped + 1 end
+          if isRare then missingRare = true else complete = false end
+        elseif price > 0 then
+          local share = price * r.units * chance / 100
+          if isRare then rare = (rare or 0) + share
+          elseif complete then ordinary = ordinary + share end
+        end
+      end
+    end
+  end
+  if complete then v.base = ordinary end
+  if not missingRare then v.rare = rare end
+  v.text = amount(v.base) or "Unknown"
+  v.prices = "Vendor value only"
+  if oldest or unknownAge then
+    v.prices = "Auction prices after 5% cut"
+    if oldest then
+      local age = oldest == 0 and "today" or oldest .. (oldest == 1 and " day ago" or " days ago")
+      v.prices = v.prices .. ". Oldest dated price from " .. age
+    end
+    if unknownAge then v.prices = v.prices .. (oldest and ". Other ages unknown" or ". Age unknown") end
+  end
+  local tip = { "Gold per kill estimate  " .. v.text }
+  if not nonnegative(coin) then tip[#tip + 1] = "Coin unknown." end
+  if missingUnits then tip[#tip + 1] = "Some drop quantities are unknown." end
+  if not drops or v.skipped > 0 then tip[#tip + 1] = "Some drop rates or prices are unknown." end
+  if priced then tip[#tip + 1] = v.prices end
+  if v.example then tip[#tip + 1] = exampleText(v.example) end
+  if v.rareExample then
+    tip[#tip + 1] = "Rare drops under 1% are separate."
+    tip[#tip + 1] = exampleText(v.rareExample)
+    if v.rare then tip[#tip + 1] = "Extra from rare drops  +" .. amount(v.rare) .. " per kill" end
+  end
+  v.tip = tip
+  return v
+end
+
+WC.GOLD_COLUMN = { key = "goldPerKill", title = "Gold/kill", kind = "money", width = 98, align = "RIGHT",
+  -- Price only painted rows. The zone's Monsters tab sorts in slices.
+  searchable = false, sortable = false, value = function(r) return WC.killValue(r.id).base end,
+  text = function(r) return WC.killValue(r.id).text end }
+
 local function itemName(r) return r.name or ("item " .. tostring(r.item)) end
 local function chanceText(r) return W().pct(r.chance) or nd() end
-local function countTip(r)
-  if tonumber(r.n) then return { { text = "Counted " .. W().num(r.n) .. " times in WoW Forever.", colour = { 0.7, 0.7, 0.7 } } } end
-  return nil
-end
 
 WC.DROP_COLUMNS = {
   { key = "name", title = "Item", kind = "link", min = 170, flex = 1, text = itemName, value = itemName,
     withIcon = function(r) return { item = r.item } end, quality = true },
   { key = "chance", title = "Chance", kind = "number", width = 60, align = "RIGHT", text = chanceText,
     value = function(r) return r.chance end },
-  { key = "mark", title = "", kind = "source", width = 18, sortable = false },
-  { key = "word", title = "", min = 64, flex = 0.3, drop = 1, value = function(r) return W().rarity(r.chance) end },
+  { key = "word", title = "Rarity", min = 64, flex = 0.3, drop = 1, value = function(r) return W().rarity(r.chance) end },
   { key = "sell", title = "Sells for", kind = "money", width = 70, align = "RIGHT",
     value = function(r) return WC.sellOf(r.item) end,
     text = function(r)
@@ -423,7 +507,6 @@ WC.SELL_COLUMNS = {
       if (tonumber(r.buyCount) or 1) > 1 then m = m .. " for " .. r.buyCount end
       return m
     end },
-  { key = "mark", title = "", kind = "source", width = 18, sortable = false },
   { key = "stock", title = "Stock", width = 72, value = stockText },
 }
 -- with the standing a good needs, only when one of the goods needs one (the prototype has no such column)
@@ -435,17 +518,114 @@ WC.SELL_COLUMNS_REP[#WC.SELL_COLUMNS_REP + 1] = { key = "standing", title = "Nee
     if not r.faction or W().hidden("faction", r.faction) then return nil end
     return (r.factionName or ("faction " .. tostring(r.faction))) .. ", " .. (WC.STANDING[r.standing] or tostring(r.standing or "")) end }
 
+-- Profile rows keep the sale unit separate from inventory stacks and resale.
+-- The compact page continues to use the original "price for N" columns.
+local function goodsType(head, name)
+  local WI = NS.WikiItem
+  if not (WI and head) then return end
+  local class, sub = head.class, head.subclass
+  if class == 9 then return "Recipes" end
+  if class == 7 and sub == 9 then return "Herbs" end
+  if class == 7 and sub == 11 and name:match(" Vial$") then return "Vials" end
+  local kind = (WI.SUBCLASS[class] or EMPTY)[sub] or WI.CLASS[class]
+  return kind == "Reagent" and "Reagents" or kind
+end
+
+local function priceEach(n)
+  if n % 1 == 0 then return W().money(n) end
+  return format("%.2fc", n)
+end
+
+local function limit(r)
+  if (tonumber(r.stock) or 0) > 0 then return r.stock end
+end
+
+local stockColumns = {
+  WC.SELL_COLUMNS[1],
+  { key = "goodsType", title = "Type", min = 94, flex = .42, drop = 2 },
+  { key = "itemLevel", title = "Item level", kind = "number", width = 71, drop = 5 },
+  { key = "reqLevel", title = "Use level", kind = "number", width = 67, drop = 4 },
+  { key = "stack", title = "Stack", kind = "number", width = 49, drop = 6 },
+  { key = "sell", title = "Sell each", kind = "money", width = 90, drop = 3 },
+  { key = "stock", title = "Limit", width = 54, align = "RIGHT", sort = limit,
+    text = function(r) return limit(r) or (r.limited and "Limited" or "") end },
+  { key = "pack", title = "Pack", kind = "number", width = 47 },
+  { key = "price", title = "Pack price", kind = "money", width = 106,
+    text = function(r) return nonnegative(r.price) and W().money(r.price) or "Unknown" end },
+  { key = "unit", title = "Buy each", kind = "money", width = 106, format = priceEach },
+}
+
+local function stockList(s, values)
+  local types, seen, matches = {}, {}, {}
+  local fold = NS.Names and NS.Names.fold or string.lower
+  local q = fold(values.goods or "") or ""
+  local total = #s.rows
+  for _, sale in ipairs(s.rows) do
+    local head = NS.WikiItem and NS.WikiItem.head(sale.item)
+    local name = itemName(sale)
+    local kind = goodsType(head, name)
+    if kind and not seen[kind] then
+      types[#types + 1] = { key = kind, label = kind }
+      seen[kind] = true
+    end
+    local pack = tonumber(sale.buyCount)
+    local availability = values.availability
+    if (not values.goodsType or values.goodsType == "" or values.goodsType == kind)
+        and (not availability or availability == ""
+          or availability == "limited" and (sale.limited or limit(sale))
+          or availability == "packs" and pack and pack > 1)
+        and (q == "" or (fold(name .. " " .. (kind or "")) or ""):find(q, 1, true)) then
+      local row = {}
+      for k, v in pairs(sale) do row[k] = v end
+      row.goodsType = kind
+      if head then
+        row.itemLevel = head.itemLevel
+        if (head.reqLevel or 0) > 0 then row.reqLevel = head.reqLevel end
+      end
+      if pack and pack > 0 then
+        row.pack = pack
+        if nonnegative(row.price) then row.unit = row.price / pack end
+      end
+      matches[#matches + 1] = row
+    end
+  end
+  table.sort(types, function(a, b) return a.label < b.label end)
+  table.insert(types, 1, { key = "", label = "All types" })
+  local cols = {}
+  for i, col in ipairs(stockColumns) do cols[i] = col end
+  if s.columns == WC.SELL_COLUMNS_REP then
+    cols[#cols + 1] = WC.SELL_COLUMNS_REP[#WC.SELL_COLUMNS_REP]
+  end
+  s.rows, s.columns, s.empty = matches, cols, "No matching goods."
+  s.note = "List prices before discounts. Limits show maximum stock. Current stock may vary."
+  s.toolbar = { values = values, status = #matches .. " / " .. total,
+    controls = {
+      { kind = "choice", key = "goodsType", width = 125, options = types },
+      { kind = "choice", key = "availability", width = 105, options = {
+        { key = "", label = "All stock" }, { key = "limited", label = "Limited" }, { key = "packs", label = "Packs" } } },
+      { kind = "edit", key = "goods", hint = "Find item or type", width = 172 },
+      { kind = "button", key = "reset", label = "Reset" },
+    },
+    change = function(key, value)
+      local nextValues = {}
+      if key ~= "reset" then
+        for k, v in pairs(values) do nextValues[k] = v end
+        nextValues[key] = value
+      end
+      W().pick("stock", nextValues)
+    end }
+end
+
 local function spellName(r) return r.name or W().spellName(r.spell) or ("spell " .. tostring(r.spell)) end
 WC.TEACH_COLUMNS = {
-  { key = "name", title = "Spell", min = 160, flex = 1, text = spellName, value = spellName,
-    withIcon = function(r) return { spell = r.spell } end },
+  { key = "name", title = "Lesson", min = 165, flex = 1, text = spellName, value = spellName,
+    withIcon = function(r) return r.product and { item = r.product } or { spell = r.spell } end },
   { key = "level", title = "Level", kind = "number", width = 50, align = "RIGHT",
-    text = function(r) return r.level and tostring(r.level) or "none" end },
-  { key = "skill", title = "Skill", kind = "number", width = 50, align = "RIGHT",
-    text = function(r) return (tonumber(r.skill) or 0) > 0 and tostring(r.skill) or "none" end },   -- the prototype's: 0 is "none"
+    text = function(r) return r.level and tostring(r.level) or "—" end },
+  { key = "skill", title = "Skill", kind = "number", width = 60, align = "RIGHT",
+    text = function(r) return r.skill == 0 and "Starter" or tostring(r.skill or "—") end },
   { key = "fee", title = "Fee", kind = "money", width = 70, align = "RIGHT", value = function(r) return r.fee end,
-    text = function(r) return tonumber(r.fee) and W().money(r.fee) or nd() end },
-  { key = "mark", title = "", kind = "source", width = 18, sortable = false },
+    text = function(r) return tonumber(r.fee) and W().money(r.fee) or "—" end },
 }
 
 WC.CAST_COLUMNS = {
@@ -494,9 +674,8 @@ local function questRows(list)
 end
 WC.questRows = questRows
 
--- The drops in the prototype's shape (M1-039 review, must-fix 1 and 2): one line per item and way (Wiki.mergeLines:
--- a counted WoW Forever line first, then any WoW Forever line, then the highest chance; the winner's rate and mark
--- are shown, its hover says its count), a group a way. -> groups { { how, title, rows } } (empty ones left out), and
+-- The drops in the prototype's shape: one line per item, method and conditions (Wiki.mergeLines),
+-- a group a way. -> groups { { how, title, rows } } (empty ones left out), and
 -- the number of lines in them all.
 WC.DROP_GROUPS = { { how = "kill", title = "When killed" }, { how = "skin", title = "Skinning" },
   { how = "pick", title = "Pickpocket" }, { how = "mine", title = "Mining" }, { how = "herb", title = "Herb gathering" },
@@ -541,6 +720,157 @@ function WC.questGroups(list)
     if l then out[#out + 1] = { title = g.title, sub = #l .. " quest" .. (#l == 1 and "" or "s"), rows = l, limit = #l } end
   end
   return out
+end
+
+-- Join one quest’s roles for the sidebar and the book without changing the cached rows.
+-- Only the selected NPC's hand-ins belong at the top. The log and Rules decide the
+-- state, including unknown and failed. An objective by itself is never an offer.
+local QUEST_ORDER = { "Ready to hand in", "In progress", "Available", "Requirements", "Hand-ins",
+  "Part of the objective", "Hand in elsewhere", "Failed", "Unavailable", "Completed" }
+
+local function previewQuest(r, roles, npc, env)
+  local q = NS.DB and NS.DB.quest(r.quest, env.side)
+  local state, reasons
+  if q and NS.Rules then state, reasons = NS.Rules.state(q, env) end
+  if state == "ready" then
+    for _, id in ipairs(roles.ends and q.ends and q.ends.npc or EMPTY) do
+      if id == npc then return "Ready to hand in" end
+    end
+    return "Hand in elsewhere"
+  elseif state == "active" then
+    if reasons.failed then return "Failed" end
+    -- A generated credit creature is an implementation detail. Its name can
+    -- otherwise leak through the fallback objective in View.todo.
+    for _, o in ipairs(q.objectives or EMPTY) do
+      if o.kind == "credit" or (o.kind == "npc" and W().hidden("creature", o.id)) then return "In progress" end
+    end
+    return "In progress", NS.View and NS.View.todo(q, env)
+  elseif state == "done" then return "Completed"
+  elseif not roles.starts then return roles.ends and "Hand-ins" or "Part of the objective"
+  elseif state == "open" then
+    return "Available", q.minLevel and ("Minimum level " .. q.minLevel)
+  end
+  local excluded
+  for _, fail in ipairs(reasons and reasons.fails or EMPTY) do
+    if fail.quest and W().hidden("quest", fail.quest, env) then excluded = true end
+    for _, id in ipairs(fail.quests or EMPTY) do
+      if W().hidden("quest", id, env) then excluded = true end
+    end
+  end
+  local why = not excluded and state and NS.Rules.stateLine(q, env, state, reasons) or "Requirements not known"
+  return (state == "never" or state == "lost") and "Unavailable" or "Requirements", why
+end
+
+function WC.previewQuests(rows, npc, env)
+  local byId, order, byStatus, details = {}, {}, {}, {}
+  for _, r in ipairs(rows) do
+    local roles = byId[r.quest]
+    if not roles then
+      roles = {}
+      byId[r.quest] = roles
+      order[#order + 1] = r
+    end
+    roles[r.role] = true
+  end
+  for _, r in ipairs(order) do
+    local status, detail = previewQuest(r, byId[r.quest], npc, env or EMPTY)
+    local group = byStatus[status] or { title = status, rows = {} }
+    group.rows[#group.rows + 1] = r
+    byStatus[status], details[r] = group, detail
+  end
+  local groups = {}
+  for _, title in ipairs(QUEST_ORDER) do
+    if byStatus[title] then groups[#groups + 1] = byStatus[title] end
+  end
+  return groups, details, byId
+end
+
+local QUEST_ROLES = {
+  { key = "all", label = "All roles" }, { key = "starts", label = "Starts" },
+  { key = "ends", label = "Turn-ins" }, { key = "both", label = "Both" },
+  { key = "objective", label = "Objectives" }, { key = "item", label = "Quest items" },
+  { key = "available", label = "Available" }, { key = "ready", label = "Ready here" },
+}
+local PROFILE_QUEST_COLUMNS = {
+  { key = "name", title = "Quest", kind = "link", min = 145, flex = 1 },
+  { key = "role", title = "Role", min = 72, flex = .15 },
+  { key = "status", title = "Status", min = 95, flex = .4 },
+  { key = "objective", title = "Objective", min = 128, flex = .85, drop = 1 },
+  { key = "requires", title = "Requires", min = 108, flex = .65, drop = 3 },
+  { key = "xp", title = "XP", width = 55, kind = "number", drop = 4,
+    text = function(r) if r.xp then return W().num(r.xp) .. (r.baseXP and " base" or "") end end },
+  { key = "money", title = "Coin", width = 69, kind = "money", drop = 5,
+    text = function(r) if r.money then return (r.money < 0 and "-" or "") .. W().money(math.abs(r.money)) end end },
+  { key = "minLevel", title = "Min.", width = 44, kind = "number", drop = 2 },
+  { key = "level", title = "Level", width = 48, kind = "number" },
+}
+
+-- Keep the reverse index shared with Drops. Only quest items belong here:
+-- an incidental herb or common cloth is still searchable on the Drops tab.
+function WC.questTab(rows, drops, npc, env, filters)
+  local Q, fold = NS.WikiQuest, NS.Names.fold
+  local input, items, seen = {}, {}, {}
+  for _, r in ipairs(rows or EMPTY) do
+    if not W().hidden("quest", r.quest, env) then input[#input + 1] = r end
+  end
+  for _, d in ipairs(drops or EMPTY) do
+    if d.class == 12 and d.quests and not seen[d.item] and not W().hidden("item", d.item) then
+      seen[d.item] = true
+      for _, id in ipairs(d.quests.ids or EMPTY) do
+        if not W().hidden("quest", id, env) then
+          local l = items[id] or {}
+          l[#l + 1], items[id] = d, l
+          input[#input + 1] = { quest = id, role = "item" }
+        end
+      end
+    end
+  end
+  local groups, details, byId = WC.previewQuests(input, npc, env)
+  -- The global name index may still be warming up, or omit other-side quests.
+  local ids = {}
+  for id in pairs(byId) do ids[#ids + 1] = id end
+  local tags = NS.Model.distinct(ids, env, { hide = false })
+  local s = { key = "Quests", kind = "list", profile = true, columns = PROFILE_QUEST_COLUMNS,
+    link = questLink, rows = {}, total = 0, empty = "No matching quests.", env = env,
+    logRevision = NS.HubDrops and NS.HubDrops.logRevision }
+  filters = filters or EMPTY
+  local role, query = filters.role or "all", fold(filters.query or "") or ""
+  for _, group in ipairs(groups) do
+    for _, source in ipairs(group.rows) do
+      s.total = s.total + 1
+      local id, status = source.quest, group.title
+      local a = byId[id]
+      a.both, a.available, a.ready = a.starts and a.ends, status == "Available", status == "Ready to hand in"
+      if role == "all" or a[role] then
+        local names = {}
+        if a.starts or a.ends then names[1] = a.both and "Both" or (a.starts and "Starts" or "Turn-in") end
+        if a.objective then names[#names + 1] = "Objective" end
+        if a.item then names[#names + 1] = "Quest item" end
+        local r = Q.npcRow(id, env, items[id], tags)
+        r.status, r.detail, r.roles, r.role = status, details[source], a, concat(names, ", ")
+        local text = r.name .. " " .. r.role .. " " .. status .. " " .. (r.objective or "") .. " " .. (r.requires or "")
+        if a.both then text = text .. " starts turn-in" end
+        if query == "" or (fold(text) or ""):find(query, 1, true) then s.rows[#s.rows + 1] = r end
+      end
+    end
+  end
+  s.toolbar = { controls = {
+    { kind = "choice", key = "role", options = QUEST_ROLES, width = 128 },
+    { kind = "edit", key = "query", hint = "Find quests", width = 216 },
+    { kind = "button", key = "reset", label = "Reset" },
+  }, values = { role = role, query = filters.query }, status = #s.rows .. " / " .. s.total,
+    change = function(key, value)
+      local updated = { role = role, query = filters.query }
+      updated[key] = value
+      W().pick("npcQuests", key ~= "reset" and updated or nil)
+    end }
+  s.tip = function(r)
+    local lines = { r.name, r.status }
+    if r.detail then lines[#lines + 1] = r.detail end
+    if r.objective then lines[#lines + 1] = r.objective end
+    return lines
+  end
+  return s
 end
 
 -- one line per good (a vendor's goods from several sources): the game's own window first, then WoW Forever's, then
@@ -605,23 +935,21 @@ function WC.dialogue(d, name)
     end
     return (t:gsub("\r", ""))
   end
-  local from = isTable(d.from) and d.from or {}
   local out = {}
-  local old = function(which) return from[which] == "old" and "~ " or "" end
   for _, p in ipairs(isTable(d.pages) and d.pages or {}) do
     local t = fill(p)
-    if t and t ~= "" then out[#out + 1] = old("pages") .. "\"" .. t .. "\"" end
+    if t and t ~= "" then out[#out + 1] = "\"" .. t .. "\"" end
   end
   for _, o in ipairs(isTable(d.options) and d.options or {}) do
     local t = fill(isTable(o) and o.text or o)
-    if t and t ~= "" then out[#out + 1] = old("options") .. "Option: " .. t end
+    if t and t ~= "" then out[#out + 1] = "Option: " .. t end
   end
   for _, s in ipairs(isTable(d.says) and d.says or {}) do
     if isTable(s) then
       local t = fill(s.text)
       if t and t ~= "" then
-        if s.kind == "emote" then out[#out + 1] = old("says") .. "Emote: " .. t:gsub("%%s", name or "It")
-        else out[#out + 1] = old("says") .. (SAYS[s.kind] or "Says") .. ": \"" .. t .. "\"" end
+        if s.kind == "emote" then out[#out + 1] = "Emote: " .. t:gsub("%%s", name or "It")
+        else out[#out + 1] = (SAYS[s.kind] or "Says") .. ": \"" .. t .. "\"" end
       end
     end
   end
@@ -686,8 +1014,7 @@ function WC.lead(f, x)
     local what
     if rank >= 2 then what = WC.RANK_WORD[rank]:lower()
     elseif type(kind) == "string" and kind ~= "Humanoid" then
-      -- the type with its mark when it is the original game's ("a level 2 beast ~"; the part's fourth round)
-      what = kind:lower() .. ((x.kind.type_mark == "~") and " ~" or "")
+      what = kind:lower()
     else what = monster and "creature" or "person" end
     s = s .. " is a level " .. lv .. (rank == 1 and " elite" or "") .. " " .. what
       .. (zs and ((monster and " found in " or " who stands in ") .. zs) or "") .. "."
@@ -711,14 +1038,30 @@ local function doesCount(f, block, list, one, none)
   return plural(#list, one)
 end
 
+-- Filter at presentation time so changing Settings affects the shared page
+-- and its preview without changing the cached quest roles.
+local function visibleQuests(f)
+  local M = NS.Model
+  if not (isTable(f.quests) and M and isFn(M.notInGameHidden)) then return f end
+  local env = isFn(NS.env) and NS.env() or nil
+  local visible = {}
+  for _, r in ipairs(f.quests) do
+    if not M.notInGameHidden(r.quest, env) then visible[#visible + 1] = r end
+  end
+  if #visible == #f.quests then return f end
+  local copy = {}
+  for k, v in pairs(f) do copy[k] = v end
+  copy.quests = visible
+  return copy
+end
+
 function WC.model(f, x, opts)
-  f = isTable(f) and f or { why = {}, wait = {} }
+  f = isTable(f) and visibleQuests(f) or { why = {}, wait = {} }
   x = isTable(x) and x or {}
-  opts = isTable(opts) and opts or {}
   local id = f.id
   local wait, why = isTable(f.wait) and f.wait or EMPTY, isTable(f.why) and f.why or EMPTY
   local name = f.name or ("Creature " .. tostring(id))
-  local m = { title = name, tag = f.name and WC.tag(f) or nil, sections = {}, notes = { WC.MARKS_NOTE } }
+  local m = { title = name, tag = f.name and WC.tag(f) or nil, sections = {} }
   local lv = W().levels(f.minLevel, f.maxLevel)
   local zones = {}
   for _, p in ipairs(isTable(f.places) and f.places or EMPTY) do if p.zone then zones[#zones + 1] = p.zone end end
@@ -750,6 +1093,11 @@ function WC.model(f, x, opts)
   local monsterish = (f.name and not WC.sideOf(f) and not WC.sideUnknown(f) and not vendor and not trainer) or rank >= 2
     or nd > 0
   m.monsterish = monsterish and true or false
+  if monsterish and not wait.drops then
+    local v = WC.killValue(id, f.drops, f.meanCoin)
+    local line = { { label = "Gold per kill estimate", value = v.text, tip = v.tip } }
+    m.facts[#m.facts + 1] = line
+  end
   -- the fact lines (the prototype: the measured line only for a monster or with numbers; the original game's with it,
   -- or alone when there is a record)
   if not (monsterish or me.health or me.melee or me.mana or me.xp) then
@@ -760,39 +1108,22 @@ function WC.model(f, x, opts)
   local casts = listOf(x.casts)
   if #casts > 0 then
     S[#S + 1] = listBlock("Abilities", casts, false, WC.CAST_COLUMNS, nil,
-      { note = "Which spells it was seen casting in WoW Forever. No damage, timing or how often yet." })
+      { note = "Damage, timing and frequency are unavailable." })
   elseif monsterish then
     S[#S + 1] = listBlock("Abilities", nil, false, WC.CAST_COLUMNS)
   end
 
-  -- Drops: ONE block (the prototype's), one line per item and way, a sub-head a way (When killed, Skinning,
-  -- Pickpocket; then Mining, Herb gathering, Gathered with a spell, which the prototype had no line of), the first 15
-  -- lines of them all, then "show all N drops" (N counts them all; a choice of the page: Wiki.pick("drops", "all"))
-  if wait.drops and nd == 0 then
+  -- The compact reader keeps method groups. A book visit merges those groups into one list.
+  local itemCount = nd
+  if opts and opts.full and (monsterish or wait.drops) and NS.HubDrops then
+    local s = NS.WikiItem.acquisitions(f, false, NS.env(), opts.picks and opts.picks.compactDrops)
+    itemCount = s.acquisition.count
+    table.insert(S, 1, s)
+  elseif wait.drops and nd == 0 then
     S[#S + 1] = listBlock("Drops", nil, true, WC.DROP_COLUMNS)
   elseif nd > 0 then
-    local all = opts.all == true
-    local G, shown = {}, 0
-    for _, g in ipairs(groups) do
-      local rows = g.rows
-      local cut = rows
-      if not all then
-        local room = max(0, WC.LIMIT - shown)
-        if room < #rows then
-          cut = {}
-          for i = 1, room do cut[i] = rows[i] end
-        end
-      end
-      shown = shown + #cut
-      if #cut > 0 then
-        G[#G + 1] = { title = g.title, sub = #cut < #rows and (#cut .. " of " .. W().num(#rows)) or nil, rows = cut }
-      end
-    end
-    local more
-    if not all and nd > shown then more = { text = "show all " .. W().num(nd) .. " drops", name = "drops", key = "all" }
-    elseif all and nd > WC.LIMIT then more = { text = "show fewer", name = "drops", key = "few" } end
-    S[#S + 1] = { title = "Drops", kind = "list", columns = WC.DROP_COLUMNS, groups = G, more = more, link = itemLink,
-      itemOf = itemOf, tip = countTip, loading = wait.drops or nil, total = nd }
+    S[#S + 1] = { title = "Drops", kind = "list", columns = WC.DROP_COLUMNS, groups = groups, link = itemLink,
+      itemOf = itemOf, loading = wait.drops or nil, total = nd }
   elseif monsterish then
     S[#S + 1] = listBlock("Drops", nil, false, WC.DROP_COLUMNS)    -- "no data yet" (the prototype's)
   end
@@ -836,33 +1167,24 @@ function WC.model(f, x, opts)
   if talk then S[#S + 1] = { title = "Dialogue", kind = "text", text = talk } end
 
   -- the info box
-  local s0 = WC.measured(x).seen
-  local seen = s0 and ("yes" .. (tonumber(s0.spawns) and (" C " .. W().num(s0.spawns)) or " C")) or nil
   local qs, qe = countRoles(f)
   local near = isTable(x.near) and x.near.name or nil
   local kindType = isTable(x.kind) and x.kind.type or nil
   local function react(s)
-    local r, _, guess = WC.reaction(f, x, s)
-    return r and guess and (r .. " ~") or r
+    return (WC.reaction(f, x, s))
   end
   local about = {}
   if f.title then about[#about + 1] = { "Title", f.title } end
-  about[#about + 1] = { "Level", lv and (lv .. ((tonumber(f.rank) == 1 or tonumber(f.rank) == 2) and " elite" or "")
-    .. (f.serviceMark and (" " .. f.serviceMark) or "")) or nil }       -- serviceInfo's (the Compendium part): mark F
-  -- with its mark: "~" the original game's, F seen in Forever, G the game's tables (WikiData.kindMark)
-  if kindType then
-    local km = x.kind.type_mark
-    about[#about + 1] = { "Kind", kindType .. (km and (" " .. km) or "") }
-  end           -- the prototype leaves both out when not known
+  about[#about + 1] = { "Level", lv and (lv .. ((tonumber(f.rank) == 1 or tonumber(f.rank) == 2) and " elite" or "")) or nil }
+  if kindType then about[#about + 1] = { "Kind", kindType } end
   about[#about + 1] = { "Rank", f.rankName }
   if me.healthBox then about[#about + 1] = { "Health", me.healthBox } end
-  about[#about + 1] = { "Seen in Forever", seen }
   m.infobox = {
     model = (f.name and id) and { creature = id } or nil,
     -- the map seam (WikiPage.mapSlot, M1-036's thumbnail): the first zone, the spawn nearest the middle of them all
     picture = p0 and { zone = p0.zone or ("m" .. tostring(p0.map)), map = p0.map, x = mid and mid[1], y = mid and mid[2],
       label = (p0.zone or ("map " .. tostring(p0.map))) .. " \194\183 " .. ((p0.count == 1 and mid)
-        and format("%.1f, %.1f", mid[1], mid[2]) or (W().num(p0.count) .. (p0.count == 1 and " place" or " places"))) } or nil,
+        and format("%.1f, %.1f", mid[1], mid[2]) or ((W().num(p0.count) or "Unknown") .. (p0.count == 1 and " place" or " places"))) } or nil,
     groups = {
       { title = "Reaction", rows = { { label = "Horde", value = react("H"), icon = WC.BANNER.H },
         { label = "Alliance", value = react("A"), icon = WC.BANNER.A } } },
@@ -876,13 +1198,353 @@ function WC.model(f, x, opts)
         { "Quests", wait.quests and "..." or (isTable(f.quests) and ((qs > 0 or qe > 0) and ("starts " .. qs .. ", ends " .. qe) or "none") or nil) },
         { "Sells", doesCount(f, "sells", f.sells, "item", "nothing") },
         { "Teaches", doesCount(f, "teaches", f.teaches, "spell", "nothing") },
-        { "Drops", (wait.drops and nd == 0) and "..." or (isTable(f.drops) and (nd > 0 and plural(nd, "item") or "nothing known") or nil) } } },
+        { "Drops", wait.drops and "..." or (isTable(f.drops) and (nd > 0 and plural(itemCount, "item") or "nothing known") or nil) } } },
     },
   }
   return m
 end
 
 ---------------------------------------------------------------------------------------------------------------
+-- The full page projects one role at a time from the same sections used by
+-- the compact reader. Keep the rows and links of the original model intact.
+local POINT_COLUMNS = {
+  { key = "zone", title = "Zone", min = 130, flex = 1 },
+  { key = "at", title = "Coordinates", width = 132 },
+  { key = "count", title = "Locations", kind = "number", width = 84, align = "RIGHT" },
+}
+local function locations(places)
+  local rows = {}
+  local WM = NS.WikiMap
+  for _, place in ipairs(places or EMPTY) do
+    local map = tonumber(place.map)
+    if map and map > 0 then
+      local zone = place.zone or ("Map " .. map)
+      local marks = {}
+      local function add(x, y)
+        local id = map .. ":" .. tostring(x) .. ":" .. tostring(y)
+        if x then marks[#marks + 1] = { x = x / 100, y = y / 100, id = id } end
+        rows[#rows + 1] = { id = id, map = map, zone = zone, x = x, y = y, marks = marks,
+          at = x and format("%.2f, %.2f", x, y) or "Unknown" }
+      end
+      local start = #rows + 1
+      for _, pt in ipairs(place.points or EMPTY) do
+        if WM and WM.validPoint and WM.validPoint(pt[1], pt[2], 100) then add(pt[1], pt[2]) end
+      end
+      if #marks == 0 then add() end
+      for i = start, #rows do rows[i].count = #marks end
+    end
+  end
+  return rows
+end
+
+local function roleRows(s)
+  local r = {}
+  for k, v in pairs(s) do r[k] = v end
+  r.key, r.title, r.groups, r.profile = s.key or s.title, nil, nil, true
+  if s.title == "Drops" and not s.acquisition then
+    r.rowKey = dropKey
+    r.columns = { s.columns[1], { key = "how", title = "Method", min = 82, flex = .4, value = function(row)
+      for _, g in ipairs(WC.DROP_GROUPS) do if g.how == row.how then return g.title end end
+      return "Gathering"
+    end } }
+    for i = 2, #s.columns do r.columns[#r.columns + 1] = s.columns[i] end
+  elseif s.title == "Teaches" or s.title == "Abilities" then
+    r.spellOf = function(row) return row.spell end
+    r.rowKey = r.spellOf
+    r.link = function(row)
+      local CD = NS.WikiClassData
+      if row.spell and CD and CD.ability and CD.ability(row.spell) then
+        return { kind = "spell", id = row.spell }
+      end
+    end
+  end
+  return r
+end
+
+-- Resolve only this teacher's lessons. A rank belongs to its taught spell,
+-- while the spell page is addressed by the base ability and a variant.
+local function lessonMembers(f)
+  local cd = NS.WikiClassData
+  if cd and cd.classes and cd.lessonMembers and f.trainer and f.trainer.kind == "class" and f.title then
+    for _, class in ipairs(cd.classes()) do
+      if f.title:sub(1, #class.name) == class.name then return cd.lessonMembers(class.id) end
+    end
+  end
+  return EMPTY
+end
+
+local function lessonRow(r, crafts, member)
+  local wi = NS.WikiItem
+  local facts = W().spellFacts(r.spell) or EMPTY
+  local function rankOf(s) return type(s) == "string" and s:match("^Rank %d+$") end
+  local rank = rankOf(facts.subtext) or (member and rankOf(member.rank))
+  local name = facts.name or r.name or (member and member.name) or spellName(r)
+  if rank then name = name .. " · " .. rank end
+  local row = { spell = r.spell, name = name, fee = r.fee, level = r.level, skill = r.skill,
+    description = facts.text, base = member and member.base }
+  if crafts and isFn(crafts.recipe) then
+    local ok, recipe = pcall(crafts.recipe, r.spell)
+    if ok and isTable(recipe) then
+      row.yellow, row.grey = recipe.yellow, recipe.grey
+      if recipe.item and not W().hidden("item", recipe.item) then
+        local h = wi.head(recipe.item) or EMPTY
+        row.product, row.productName, row.quality = recipe.item, h.name, h.quality
+        row.itemLevel, row.useLevel = h.itemLevel, h.reqLevel and h.reqLevel > 0 and h.reqLevel or nil
+      end
+      row.materials = wi.materials(r.spell)
+      local words = {}
+      for i, mat in ipairs(row.materials or EMPTY) do
+        words[i] = (mat.count and mat.count .. " × " or "") .. mat.name
+      end
+      row.ingredients = concat(words, ", ")
+    end
+  end
+  return row
+end
+
+local function lessonList(s, f, filters)
+  local pd, fold = NS.WikiProfData, NS.Names.fold
+  local lo, hi, issue = pd.skillBounds(filters, 300)
+  local q, rows, crafts = fold(filters.q), {}, part("Crafts")
+  local members = lessonMembers(f)
+  local recipe, level = false, false
+  for _, lesson in ipairs(s.rows) do
+    if lesson.skillLine then recipe = true end
+    if lesson.level then level = true end
+    local skill = lesson.skill
+    if not issue and (not lo or skill and skill >= lo) and (not hi or skill and skill <= hi) then
+      local row = lessonRow(lesson, crafts, members[lesson.spell])
+      local text = q and fold(row.name .. " " .. (row.ingredients or "") .. " " .. (row.productName or ""))
+      if not q or (text and text:find(q, 1, true)) then
+        rows[#rows + 1] = row
+      end
+    end
+  end
+  local cols = WC.TEACH_COLUMNS
+  s.columns = { cols[1] }
+  if recipe then
+    s.columns[2] = { key = "ingredients", title = "Materials", min = 115, flex = 1.45, drop = 1 }
+    s.columns[3] = { key = "yellow", title = "Yellow", width = 56, kind = "number", drop = 3 }
+    s.columns[4] = { key = "grey", title = "Grey", width = 46, kind = "number", drop = 3 }
+    s.columns[5] = { key = "useLevel", title = "Use level", width = 72, kind = "number", drop = 2 }
+  end
+  if level then s.columns[#s.columns + 1] = cols[2] end
+  s.columns[#s.columns + 1] = cols[3]
+  s.columns[#s.columns + 1] = cols[4]
+  s.note = recipe and "Both skill limits are inclusive. Skill 0 is Starter. Yellow and grey mark difficulty changes. Use level applies to the product."
+    or "Both skill limits are inclusive. Level is the character level needed to learn a lesson."
+  s.empty = issue or "No matching lessons."
+  s.toolbar = { controls = {
+      { kind = "edit", key = "min", hint = "Min skill", width = 72 },
+      { kind = "edit", key = "max", hint = "Max skill", width = 72 },
+      { kind = "edit", key = "q", hint = "Find lessons or materials", width = 200 },
+      { kind = "button", key = "reset", label = "Reset", width = 56 },
+    }, values = filters, status = plural(#rows, "lesson"),
+    change = function(field, value)
+      local nextValues = {}
+      if field ~= "reset" then
+        for k, v in pairs(filters) do nextValues[k] = v end
+        nextValues[field] = value
+      end
+      W().pick("lessons", nextValues)
+    end }
+  s.rows = rows
+  s.link = function(row)
+    if row.base then return { kind = "spell", id = row.base, variant = tostring(row.spell) } end
+    if row.product then return { kind = "item", id = row.product, quality = row.quality } end
+  end
+end
+
+-- Called after normalisation so a grouped section already has all its rows.
+function WC.profile(m, data, ctx)
+  local f, x, state = data.facts, data.extra, ctx.bookmark
+  local p = { id = f.id, state = state, stats = {}, roles = {}, tabs = {}, points = locations(f.places) }
+  m.profile = p
+  local preferred = tonumber(tostring(data.incoming):match("^m?(%d+)$"))
+  for i, row in ipairs(p.points) do
+    if row.id == state.point then p.point = i break end
+    if not p.point and row.map == preferred then p.point = i end
+  end
+  p.point = p.point or 1
+  local detail = { { kind = "facts", facts = m.facts } }
+  for _, s in ipairs(m.sections) do
+    local pinned = s.acquisition and #(s.acquisition.pins or EMPTY) > 0
+    if s.kind == "list" and (#s.rows > 0 or pinned) and s.title ~= "Where it stands" then
+      p.roles[s.title] = roleRows(s)
+    elseif s.kind == "text" then detail[#detail + 1] = s end
+  end
+  local quests = WC.questTab(p.roles.Quests and p.roles.Quests.rows,
+    p.roles.Drops and p.roles.Drops.rows, f.id, NS.WikiQuest.env(), ctx.picks.npcQuests)
+  p.roles.Quests = quests.total > 0 and quests or nil
+  if #p.points > 0 then
+    p.roles.Locations = { kind = "list", key = "Locations", columns = POINT_COLUMNS, rows = p.points,
+      profile = true, link = placeLink }
+  end
+  local starts, ends = countRoles(f)
+  local function tab(key, count)
+    if p.roles[key] or key == "Details" then
+      p.tabs[#p.tabs + 1] = { key = key, label = key, count = count }
+    end
+  end
+  local order = starts + ends > 0 and { "Teaches", "Sells", "Quests", "Drops", "Abilities", "Locations" }
+    or { "Teaches", "Sells", "Drops", "Quests", "Abilities", "Locations" }
+  for _, key in ipairs(order) do
+    local s = p.roles[key]
+    if s then
+      local count = s.acquisition and s.acquisition.count or (key == "Quests" and s.total) or #s.rows
+      if key == "Locations" then
+        count = 0
+        for _, row in ipairs(s.rows) do if row.x then count = count + 1 end end
+      end
+      tab(key, count)
+    end
+  end
+  local reaction = m.infobox.groups[1].rows
+  detail[#detail + 1] = { title = "Reaction", kind = "facts", facts = { reaction } }
+  if f.nearest and f.nearest.name then
+    detail[#detail + 1] = { kind = "text", text = "Near " .. f.nearest.name }
+  end
+  tab("Details")
+  local wanted = ctx.tab or state.role or (ctx.picks.compactDrops and "Drops")
+  if not f.ready and ((wanted and not p.roles[wanted] and wanted ~= "Details")
+      or (not wanted and not next(p.roles))) then
+    p.loading = true
+  end
+  p.key = (p.roles[wanted] or wanted == "Details") and wanted or p.tabs[1].key
+  for _, t in ipairs(p.tabs) do t.cur = t.key == p.key end
+  p.sections = p.loading and { { kind = "loading" } } or (p.roles[p.key] and { p.roles[p.key] } or detail)
+  m.tab = p.key
+
+  local side, kind = WC.sideOf(f), x.kind or EMPTY
+  p.person = side ~= nil or p.roles.Teaches ~= nil or p.roles.Sells ~= nil or starts + ends > 0
+  local level = W().levels(f.minLevel, f.maxLevel)
+  p.role = f.title or (kind.type and kind.family and (kind.type .. " · " .. kind.family)) or m.tag
+  local info = {}
+  if level then info[#info + 1] = "Level " .. level end
+  if side then info[#info + 1] = sideWord(side) end
+  if f.rankName and f.rankName ~= p.role then info[#info + 1] = f.rankName end
+  if kind.type and not p.role:find(kind.type, 1, true) then info[#info + 1] = kind.type end
+  p.line = concat(info, " · ")
+  local function stat(label, value, tip)
+    if value then p.stats[#p.stats + 1] = { label = label, value = value, tip = tip } end
+  end
+  local og, me = WC.original(x) or EMPTY, WC.measured(x)
+  if p.roles.Teaches or p.roles.Sells or starts + ends > 0 then
+    if p.roles.Teaches then
+      local lessons = p.roles.Teaches
+      local profession
+      for _, row in ipairs(lessons.rows) do
+        if row.skillLine then
+          if profession and profession ~= row.skillLine then profession = nil break end
+          profession = row.skillLine
+        end
+      end
+      if profession then stat("Profession", NS.WikiProfData.name(profession)) end
+      stat("Lessons", #lessons.rows)
+      if p.key == "Teaches" then lessonList(lessons, f, ctx.picks.lessons or EMPTY) end
+    end
+    if p.roles.Sells then
+      local limited, packs = 0, 0
+      for _, r in ipairs(p.roles.Sells.rows) do
+        if r.limited or (tonumber(r.stock) or 0) > 0 then limited = limited + 1 end
+        if (tonumber(r.buyCount) or 1) > 1 then packs = packs + 1 end
+      end
+      stat("Goods", #p.roles.Sells.rows)
+      if limited > 0 then stat("Limited stock", limited) end
+      if packs > 0 then stat("Sold in packs", packs) end
+    end
+    if starts > 0 then stat("Starts", plural(starts, "quest")) end
+    if ends > 0 then stat("Turn-ins", plural(ends, "quest")) end
+    if starts + ends > 0 then
+      local lo, hi
+      for _, row in ipairs(f.quests or EMPTY) do
+        if row.level and row.level > 0 then lo, hi = min(lo or row.level, row.level), max(hi or row.level, row.level) end
+      end
+      if lo then stat("Quest levels", W().levels(lo, hi)) end
+    end
+    stat("Armor", og.armor)
+  else
+    local best, melee
+    for _, row in ipairs(x.combat or EMPTY) do
+      if row.level and row.health and #row.health > 0 and (not best or (row.spawns or 0) > (best.spawns or 0)) then best = row end
+      if row.level and row.melee_low and row.melee_high and (not melee or (row.melee_hits or 0) > (melee.melee_hits or 0)) then
+        melee = row
+      end
+    end
+    if best then
+      stat("Health at " .. best.level, WC.measured({ combat = { best } }).health)
+      if best.melee_low and best.melee_high then melee = best end
+    else stat("Health", me.healthBox) end
+    if melee then stat("Melee at " .. melee.level, range(melee.melee_low, melee.melee_high))
+    else stat("Melee", me.melee) end
+    stat("Armor", og.armor)
+    if p.roles.Abilities then
+      local cast = p.roles.Abilities.rows[1]
+      local name = cast.name or W().spellName(cast.spell)
+      if name then stat("Ability", name) else stat("Abilities", #p.roles.Abilities.rows) end
+    end
+    stat("Respawn", og.respawn)
+    for _, line in ipairs(m.facts) do
+      for _, cell in ipairs(line) do
+        if cell.label == "Gold per kill estimate" then stat("Gold per kill", cell.value, cell.tip) end
+      end
+    end
+  end
+  -- Tab and header counts always describe the complete stock.
+  if p.key == "Sells" and not p.loading then stockList(p.roles.Sells, ctx.picks.stock or EMPTY) end
+end
+
+-- The zone picker only runs while requested. The map scan belongs to
+-- WikiPlaceData and can resume on a later visit. Never keep rows in history.
+function WC.localIndex(map, person)
+  local PD = NS.WikiPlaceData
+  local scan = PD and PD.scan and PD.whoSplit and PD.scan(map)
+  if not scan then return end
+  local C = part("Compendium")
+  local fold = NS.Names and NS.Names.fold or string.lower
+  local rows, i = nil, 1
+  local index = { rows = {} }
+  function index.step()
+    if scan.cancelled then return false end
+    if not scan.ready and scan.step() then return true end
+    if not rows then
+      local people, monsters = PD.whoSplit(scan.rows, WC.side())
+      rows = person and people or monsters
+    end
+    for _ = 1, 48 do
+      local r = rows[i]
+      if not r then index.ready = true return false end
+      local kind
+      if C and isFn(C.kind) then
+        local ok, k = pcall(C.kind, r.id)
+        if ok and isTable(k) then kind = k end
+      end
+      if not W().hidden("creature", r.id) then
+        local rank = WC.RANK_WORD[r.rank] or (r.rank == 0 and "Normal" or "")
+        local family = kind and kind.family or ""
+        local words = concat({r.name, r.title or "", family, rank}, " ")
+        index.rows[#index.rows + 1] = { id = r.id, name = r.name, words = fold(words),
+          family = family, rank = rank, level = W().levels(r.minLevel, r.maxLevel),
+          low = r.minLevel, high = r.maxLevel or r.minLevel }
+      end
+      i = i + 1
+    end
+    return true
+  end
+  function index.matches(query)
+    local result = {}
+    local q = fold(query or "") or ""
+    local level = tonumber(q:match("^%d+$"))
+    for _, r in ipairs(index.rows) do
+      if (level and r.low and level >= r.low and level <= r.high) or (not level and r.words:find(q, 1, true)) then
+        result[#result + 1] = r
+      end
+    end
+    return result
+  end
+  return index
+end
+
 -- The page kinds
 ---------------------------------------------------------------------------------------------------------------
 
@@ -903,17 +1565,10 @@ local function workOf(f)
 end
 WC.workOf = workOf
 
--- the name before the page is built (the crumb, the tree line): the record's first field, no decode
+-- The breadcrumb can name a seller or trainer even without a quest record.
 function WC.name(id)
-  local k = KDB()
-  local raw = k and isTable(k.raw) and isTable(k.raw.quests) and k.raw.quests or nil
-  local s = raw and ((isTable(raw.npcs) and raw.npcs[id]) or (isTable(raw.npcsH) and raw.npcsH[id])) or nil
   local WD = WDx()
-  if type(s) == "string" and WD and isFn(WD.head) then
-    local ok, h = pcall(WD.head, s, 1)
-    if ok and isTable(h) and type(h[1]) == "string" then return h[1] end
-  end
-  return nil
+  return WD and WD.creatureName(id)
 end
 
 function WC.build(id, variant, ctx)
@@ -927,16 +1582,24 @@ function WC.build(id, variant, ctx)
   end
   local f = WD.creature(id, { side = WC.side() })
   if not f then return WC.model({ id = id, why = { basic = "no id" }, wait = {} }, nil) end
-  if not f.ready then W().wait(workOf(f)) end
-  local picks = isTable(ctx) and isTable(ctx.picks) and ctx.picks or EMPTY
-  return WC.model(f, WC.extra(f), { all = picks.drops == "all" })
+  if not f.ready then
+    local work = workOf(f)
+    work.sharedAcrossTabs = true -- switching service or filtering the same person keeps the pending facts
+    W().wait(work)
+  end
+  local x = WC.extra(f)
+  local m = WC.model(f, x, ctx)
+  if f.name and ctx and ctx.full and ctx.bookmark and NS.Hub and NS.Hub.on and NS.Hub.on() then
+    m.profile = { facts = visibleQuests(f), extra = x, incoming = variant or ctx.bookmark.fromZone }
+  end
+  return m
 end
 
 ---------------------------------------------------------------------------------------------------------------
 -- The section's own page: every creature by name, with its level and first zone, read in slices
 ---------------------------------------------------------------------------------------------------------------
 
-local L = { rows = {}, ready = false, pos = 1, keys = nil, zones = {} }
+local L = { rows = {}, ready = false, zones = {} }
 WC.listState = L
 
 local function zoneOfMap(map)
@@ -952,53 +1615,49 @@ local function zoneOfMap(map)
   return name
 end
 
+function WC.list() return L end
+function WC.resetList()
+  L.rows, L.zones, L.ready = {}, {}, false
+  L.advance, L.sorting, L.missing, L.of, L.side = nil, nil, nil, nil, nil
+end
+
+local function freshList()
+  local WD = WDx()
+  if L.of and (not WD or WD.stale(L) or L.side ~= WC.side()) then WC.resetList() end
+end
+
 function WC.listStep()
+  freshList()
+  local WD = WDx()
   if L.ready then return false end
-  -- the last part: the sort, in slices (Wiki.sliceSort; should-fix 6 of the review: it was one frame)
   if L.sorting then
     if L.sorting() then return true end
     L.sorting, L.ready = nil, true
     return false
   end
-  local k = KDB()
-  local raw = k and isTable(k.raw) and isTable(k.raw.quests) and k.raw.quests or nil
-  if not raw or not isTable(raw.npcs) then L.ready, L.missing = true, true return false end
-  if not L.keys then
-    -- the ids in the table's own order (the rows are sorted by name at the end: no sort of the ids)
-    local keys, seen = {}, {}
-    for id in pairs(raw.npcs) do keys[#keys + 1] = id seen[id] = true end
-    for id in pairs(isTable(raw.npcsH) and raw.npcsH or EMPTY) do if not seen[id] then keys[#keys + 1] = id end end
-    L.keys = keys
-    return true
+  if not WD then L.ready, L.missing = true, true return false end
+  if not L.advance then
+    L.side, L.of = WC.side(), WD.dataOf()
+    L.advance = WD.creatureDirectory(L.side)
+    if not L.advance then L.ready, L.missing = true, true return false end
   end
-  local WD = WDx()
-  local head = WD and WD.head
-  local keys = L.keys
-  local stop = min(#keys, L.pos + WC.LIST_SLICE - 1)
-  for i = L.pos, stop do
-    local id = keys[i]
-    local s = raw.npcs[id] or (isTable(raw.npcsH) and raw.npcsH[id])
-    if type(s) == "string" and isFn(head) and not W().hidden("creature", id) then
-      local h = head(s, 5)
-      if type(h[1]) == "string" then
-        local map = tonumber(s:match(",{(%d+):"))
-        L.rows[#L.rows + 1] = { id = id, name = h[1], title = h[2], minLevel = h[3], maxLevel = h[4], rank = h[5],
-          map = map, zone = map and zoneOfMap(map) or nil }
-      end
+  for i = 1, WC.LIST_SLICE do
+    local row = L.advance()
+    if row == nil then
+      L.advance = nil
+      L.sorting = W().sliceSort(L.rows, function(a, b)
+        if a.name ~= b.name then return a.name < b.name end
+        return a.id < b.id
+      end)
+      break
     end
-  end
-  L.pos = stop + 1
-  if L.pos > #keys then
-    L.keys = nil
-    L.sorting = W().sliceSort(L.rows, function(a, b)
-      if a.name ~= b.name then return a.name < b.name end
-      return a.id < b.id
-    end)
+    if row then
+      row.zone = row.map and zoneOfMap(row.map) or nil
+      L.rows[#L.rows + 1] = row
+    end
   end
   return true
 end
-function WC.list() return L end
-function WC.resetList() L.rows, L.ready, L.pos, L.keys, L.zones, L.missing, L.sorting = {}, false, 1, nil, {}, nil, nil end
 
 -- The list is let go a while after the player leaves it (should-fix 6: it kept about 4 MB for the session): a page
 -- other than the list shown WC.LIST_KEEP seconds after leaving it frees the rows; coming back reads them again.
@@ -1018,7 +1677,7 @@ local function onWiki(why)
   local Wk = W()
   local c = isTable(Wk) and isFn(Wk.current) and Wk.current() or nil
   local here = c and c.kind == "creatures" or false
-  if listShown and not here and (#L.rows > 0 or L.keys) then WC.listLeft() end
+  if listShown and not here and (#L.rows > 0 or L.advance) then WC.listLeft() end
   listShown = here
 end
 
@@ -1030,6 +1689,7 @@ WC.LIST_COLUMNS = {
     text = function(r) local l = W().levels(r.minLevel, r.maxLevel) return l or nd() end },
   { key = "zone", title = "Where", min = 110, flex = 0.7, text = function(r) return r.zone or nd() end,
     value = function(r) return r.zone end },
+  WC.GOLD_COLUMN,
 }
 
 function WC.listModel()
@@ -1038,11 +1698,11 @@ function WC.listModel()
   return {
     title = "NPCs and monsters",
     sub = "Every zone \194\183 " .. W().num(n) .. " monsters and people" .. (ready and "" or " so far"),
-    sections = { { kind = "list", rows = L.rows, columns = WC.LIST_COLUMNS, limit = 50,
-      loading = (not ready and n == 0) or nil,
+    sections = { { kind = "list", rows = L.rows, columns = WC.LIST_COLUMNS,
+      tip = function(r) return WC.killValue(r.id).tip end,
+      loading = not ready or nil,
       link = function(r) return { kind = "creature", id = r.id } end,
-      note = L.missing and "Kobold DB's quest data is not loaded." or (ready and "Sorted by name; a click on a title sorts by it. Filters come later." or "Reading the list..."),
-      expandText = function(t) return "show all " .. W().num(t) end } },
+      note = L.missing and "Creature information is unavailable." or (ready and "Use Monsters to sort a zone by gold per kill." or "Reading the list...") } },
   }
 end
 
@@ -1053,6 +1713,7 @@ local function register()
     build = function(id, variant, ctx) return WC.build(id, variant, ctx) end })
   if not WC.listening and isFn(Wk.listen) then WC.listening = true Wk.listen(onWiki) end
   Wk.register("creatures", { build = function()
+    freshList()
     if not L.ready then Wk.wait({ step = WC.listStep, done = function() return L.ready end }) end
     return WC.listModel()
   end })

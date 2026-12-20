@@ -132,6 +132,9 @@ function Q.quest(id, side)
 end
 
 local idList
+---Client quest ids outside the shipped quest set. Shared, read-only.
+function Q.mineIds() return data("mineIds") end
+
 ---Every quest id in the data, ascending; a new table each call.
 function Q.questIds()
   if not idList then

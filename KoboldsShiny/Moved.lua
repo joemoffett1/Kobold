@@ -87,12 +87,30 @@ local function say(text)
   if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then DEFAULT_CHAT_FRAME:AddMessage(text) else print(text) end
 end
 
+-- The game calls these two by name (Bindings.xml, the .toc's AddonCompartmentFunc) even when Shiny is paused and
+-- LedgerEntry.lua stopped early. Until LedgerEntry.lua replaces them they say why the window cannot open, never
+-- an error. The binding's labels are set here for the same reason (LedgerEntry.lua sets the same text).
+BINDING_HEADER_KOBOLDSSHINY = "Kobold's Shiny"
+BINDING_NAME_KEBOLDSSHINY_TOGGLE = "Open or close Kobold"
+local function cannotOpen()
+  say(KoboldsShinyDataError or "Kobold's Shiny did not finish loading, so its window cannot open. Restart the game.")
+end
+KoboldsShiny_Toggle = cannotOpen
+KoboldsShiny_OnCompartmentClick = cannotOpen
+
 if type(CreateFrame) == "function" then
   local frame = CreateFrame("Frame")
   local warned = false
   frame:RegisterEvent("ADDON_LOADED")
   frame:RegisterEvent("PLAYER_LOGIN")
   frame:SetScript("OnEvent", function(_, event, name)
+    if KoboldsShinyDataError then
+      if event == "PLAYER_LOGIN" and not warned then
+        warned = true
+        say(KoboldsShinyDataError)
+      end
+      return
+    end
     if event == "ADDON_LOADED" and name == "KoboldsShiny" then
       KoboldsShiny_CarryOver(_G, say)
       pcall(KoboldsShiny_DropUnused, _G)

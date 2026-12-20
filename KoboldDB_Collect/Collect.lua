@@ -128,7 +128,7 @@ function handlers.PLAYER_LOGIN() start() end
 local function writeExport()
   if not ready or not writable then return end
   if Export.isOn() then
-    env.KoboldDBExport = (Export.make(Rec.scrubber()))
+    env.KoboldDBExport = (Export.make())
   else
     env.KoboldDBExport = nil
   end
@@ -256,15 +256,15 @@ local function command(msg)
     elseif rest == "on" then
       Export.setOn(true)
       say("The export is ON. When you log out (or /reload), a copy of what this collector recorded is written for the Kobold workshop.")
-      local _, n = Export.make(Rec.scrubber())
+      local _, n = Export.make()
       for _, line in ipairs(Export.lines(n or {})) do say(line) end
-      say("Nothing is sent by the game. To share it, send the file WTF/Account/<your account>/SavedVariables/KoboldDB_Collect.lua yourself. /kdb export off stops it.")
+      say("Nothing is sent by the game. Never send the saved file. Choose KoboldDB_Collect.lua on the private picker and review the numbers first. /kdb export off stops it.")
     elseif rest == "off" then
       Export.setOn(false)
       env.KoboldDBExport = nil
       say("The export is off. No export is written, and one written earlier is removed at the next log out or /reload.")
     else
-      local _, n = Export.make(Rec.scrubber())
+      local _, n = Export.make()
       say(Export.isOn() and "The export is ON: a copy for the Kobold workshop is written when you log out or /reload."
         or "The export is off: nothing is written for anybody else. /kdb export on turns it on. This is what it would hold:")
       for _, line in ipairs(Export.lines(n or {})) do say(line) end

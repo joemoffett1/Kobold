@@ -226,7 +226,34 @@ local function putSpot(f, p, canvas, s)
   call(f, "SetSize", px, px)
   call(f, "SetPoint", "CENTER", canvas, "TOPLEFT", p.px * off, -p.py * off)
   p.how = fi.badge:Set(p.kind, p.colour, px)
+  p.at, p.unit = { p.px * off, -p.py * off }, sz      -- where its frame is, in its own units, for the grouping below
   p.size, p.frameScale = px, off == s and 1 / s or 1
+end
+-- (M1-230, the owner's chosen picture) The spots just placed, grouped as on Candle's own map: the nearby spots of
+-- ONE objective are one badge and small plain dots, a dotted line from each dot to its badge (Marks.grouping). The
+-- lengths are the frames' own units (screen units when the frames carry the canvas's scale). lv: the frame levels
+-- (A.levels): a badge goes one above the small dots and their lines (lv.spot + 1; the givers start at lv.giver + 1),
+-- told to a frame only when it changes (a rescale runs every frame of the game's own zoom).
+local function groupSpots(spots, lv)
+  local points, unit = {}, 1
+  for i, p in ipairs(spots) do
+    unit = p.unit or unit
+    points[i] = { x = p.at and p.at[1] or 0, y = p.at and p.at[2] or 0,
+      key = (p.initial and p.at) and MK().groupKey(p.quest, p.objective, p.kind) or nil,
+      halfW = p.initial and #p.initial > 1 and NS.Skin.flagBox(M.SPOT_PX, #p.initial) / 2 or nil }
+  end
+  if #points == 0 then return end
+  local fw, fh = NS.Skin.flagBox(M.SPOT_PX)
+  local out = MK().grouping(points, { radius = 74, halfW = fw / 2, halfH = fh / 2, scale = unit })
+  local low = isTable(lv) and type(lv.spot) == "number" and lv.spot or nil
+  for i, p in ipairs(spots) do
+    local fi = info[p.frame]
+    if fi and fi.badge then
+      fi.badge:Group(p.initial, out[i] or nil)
+      local want = low and low + (out[i] and 0 or 1)
+      if want and fi.spotLv ~= want then call(p.frame, "SetFrameLevel", want) fi.spotLv = want end
+    end
+  end
 end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -410,6 +437,7 @@ local function place(why)
     -- over the spots, under the flame pins; the most useful (last) on top: the last 39 get their own level, any
     -- before them share the lowest (review GM8)
     call(b, "SetFrameLevel", lv.giver + max(1, 39 - (total - n)))
+    fi.spotLv = nil                                  -- the frame's level as a spot is no longer what it has
     call(b, "Show")
     fi.drawn = d
     drawn.givers[#drawn.givers + 1] = d
@@ -422,17 +450,17 @@ local function place(why)
     if not f then break end
     local sf = asSpot(f)
     k = k + 1
-    local p = { x = p0.x, y = p0.y, name = p0.name, target = p0.target, quest = p0.quest, count = p0.count,
+    local p = { initial = model.initials and model.initials[p0.quest], x = p0.x, y = p0.y, name = p0.name, target = p0.target, quest = p0.quest, count = p0.count,
       colour = p0.colour, objective = p0.objective, kind = p0.kind, px = p0.x / 100 * cw, py = p0.y / 100 * ch,
       frame = f, badge = sf.badge, route = p0.route, recorded = p0.recorded,
       entrance = p0.entrance, seen = p0.seen,        -- a dungeon quest's mark at the door (Marks.spotsOf)
       tid = p0.tid, tkind = p0.tkind }               -- its objective: the hover asks the game's count (Marks.liveCount)
     putSpot(f, p, canvas, s)
-    call(f, "SetFrameLevel", lv.spot)
-    call(f, "Show")
+    call(f, "Show")                                  -- its level comes with its group (groupSpots, below)
     sf.drawn = p
     drawn.spots[#drawn.spots + 1] = p
   end
+  groupSpots(drawn.spots, lv)
   for i = n + k + 1, #pool do call(pool[i], "Hide") if info[pool[i]] then info[pool[i]].drawn = false end end
   stats.spots, stats.zone, stats.why = k, zone, why
   stats.routeDots = drawRoutes(drawn, canvas, cw, ch, s, lv)      -- the escort routes of the quests that show
@@ -470,10 +498,15 @@ local function rescale()
     d.px, d.py = d.x / 100 * cw, d.y / 100 * ch
     if info[d.frame] and info[d.frame].drawn == d then putGiver(d.frame, d, canvas, s) end
   end
+  local placed = {}
   for _, p in ipairs(v.spots or {}) do
     p.px, p.py = p.x / 100 * cw, p.y / 100 * ch
-    if info[p.frame] and info[p.frame].drawn == p then putSpot(p.frame, p, canvas, s) end
+    if info[p.frame] and info[p.frame].drawn == p then
+      putSpot(p.frame, p, canvas, s)
+      placed[#placed + 1] = p
+    end
   end
+  groupSpots(placed, v.levels)
   if isTable(v.model) then stats.routeDots = drawRoutes(v, canvas, cw, ch, s, nil) end   -- the dots for the new scale
   v.scale = s
   return #(v.givers or {}) + #(v.spots or {})

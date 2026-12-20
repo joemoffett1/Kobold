@@ -46,6 +46,7 @@
 --       segs: the walk's runs of points that lie on this map, in walking order (map units); last: where it ends,
 --       when that is on this map (it is then also a spot: kind "go", route = true; recorded = true when the
 --       path is a walk recorded in Forever and not the original game's, ticket P2-047)
+--   Marks.lowCount(model [, job]) -> number of distinct low-level quests hidden on the map, including neighbours
 --   Marks.routeOn(questId, mapID) -> { quest, segs, last, points, total } | nil   one quest's walk on one map
 --   Marks.routeDots(route, cw, ch, gap [, out, max]) -> { { px, py }, ... }, cut   the dots of a route on a canvas
 --                                         cw x ch, one every `gap` along the path (the hosts draw these)
@@ -74,9 +75,6 @@ Marks.ROUTE_STEP = 7              -- pixels on screen from one dot of an escort'
 Marks.ROUTE_DOT = 4              -- a dot's size on screen
 Marks.ROUTE_DOTS = 600           -- dots one map draws in all
 Marks.ROUTE_END = "The walk ends here"
-Marks.ROUTE_NOTE = "The path is the original game's. It may differ here."
--- a path with no original-game source, recorded in Forever (ticket P2-047, notes/trail.md): one player's own walk
-Marks.ROUTE_NOTE_RECORDED = "The path was recorded in Forever: one player's own walk, so it is rough."
 -- eight distinct colours for the held quests' spots, handed out in the log's order to the quests with spots on the map
 -- shown (Marks.colourOf)
 Marks.SPOT_COLOURS = { { 0.95, 0.36, 0.22 }, { 0.30, 0.70, 1.00 }, { 0.42, 0.86, 0.30 }, { 0.72, 0.46, 1.00 },
@@ -91,6 +89,7 @@ Marks.LAYERS = {
   { key = "notyet", label = "Not yet (padlocks)", def = false, win = true },
   { key = "done", label = "Done", def = false },
   { key = "unsure", label = "Might be for you", def = false },
+  { key = "low", label = "Low-level quests", def = false },
 }
 function Marks.defaults(host)
   local out = {}
@@ -152,13 +151,26 @@ end
 Marks.rowIndex = rowIndex
 
 -- Is this quest of a marker kept? Its layer is on, and a held quest still in progress passes the tracked rule (its
--- "?" once ready always shows).
+-- "?" once ready always shows). The second result flags a low-level quest that would otherwise show.
+-- View.mark already holds Rules.difficulty's answer, independent of a lock or blue repeatable icon.
 local function keep(id, m, on, env, open)
   if not on[layerOf(m)] then return false end
   local log = heldOf(env)
   local s = log and log[id]
+  if s == nil and not on.low and isTable(m) and m.levelColour == "grey" then return false, true end
   if s ~= nil and s ~= "ready" and not (isTable(m) and m.mark == "turnin") then return shows(id, env, open) end
   return true
+end
+
+-- A quest may have several givers, or a giver on both sides of a border. Count the quest once.
+function Marks.lowCount(model, job)
+  local here = model and model.hiddenLow or {}
+  local n = 0
+  for _ in pairs(here) do n = n + 1 end
+  if job and job.done then
+    for id in pairs(job.hiddenLow or {}) do if not here[id] then n = n + 1 end end
+  end
+  return n
 end
 
 -- The zone's people one by one (View.markers unmerged): key -> { name, ids = { [id] = true } }. Asked only when a
@@ -180,13 +192,15 @@ end
 -- When quests are left out, the mark names only the people whose quests it still shows (keys, givers, name: a
 -- click lists those people's quests), and `hidden` counts their quests that are not shown, so the count, the hover
 -- and the click agree (review MT8). people(): keyIndex for this zone, asked only when needed.
-local function filtered(mk, idx, on, env, open, people)
+local function filtered(mk, idx, on, env, open, people, hiddenLow)
   local kept, keptSet = {}, {}
   local top, topRank = nil, nil
   for _, id in ipairs(mk.ids or {}) do
     local r = idx[id]
     local m = r and r.mark or nil
-    if keep(id, m, on, env, open) then
+    local show, low = keep(id, m, on, env, open)
+    if low and hiddenLow then hiddenLow[id] = true end
+    if show then
       kept[#kept + 1] = id
       keptSet[id] = true
       local rank = m and tonumber(m.rank) or 0
@@ -266,6 +280,235 @@ local function taggedName(id, env)
     if ok and type(n) == "string" then return n end
   end
   return "quest " .. tostring(id)
+end
+
+-- M1-119. Allocate across the whole log in id order. Panning, changing the open quest,
+-- changing the order of the cards and moving to another zone must not swap two letters.
+function Marks.initials(env, open)
+  local ids, used, out = heldOrder(env), {}, {}
+  if open and not (heldOf(env) or {})[open] then ids[#ids + 1] = open end
+  for i, id in ipairs(ids) do
+    local name = taggedName(id, env):upper():gsub("^THE ", "")
+    local function free(text)
+      for ch in text:gmatch("[A-Z]") do if not used[ch] then return ch end end
+    end
+    -- (M1-230) a log longer than the alphabet: two letters of the quest's own name (the first letters of its first
+    -- two words, else its first letter and another). A name with no letter of A to Z (empty, digits, a client in
+    -- another script) takes the next free pair of the plain run AA, AB, ... Never a number.
+    local function pair()
+      local words = {}
+      for word in name:gsub("'", ""):gmatch("[A-Z]+") do words[#words + 1] = word end
+      local a = words[1] and words[1]:sub(1, 1)
+      if not a then return nil end
+      for k = 2, #words do
+        local two = a .. words[k]:sub(1, 1)
+        if not used[two] then return two end
+      end
+      for other in (name:gsub("^[^A-Z]*[A-Z]", "") .. "ABCDEFGHIJKLMNOPQRSTUVWXYZ"):gmatch("[A-Z]") do
+        if not used[a .. other] then return a .. other end
+      end
+    end
+    local function plain()
+      local A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+      for a = 1, 26 do
+        for b = 1, 26 do
+          local two = A:sub(a, a) .. A:sub(b, b)
+          if not used[two] then return two end
+        end
+      end
+      local n = i                                        -- 702 marks taken (no log is that long): letters still
+      local three = ""
+      for _ = 1, 3 do three = A:sub(n % 26 + 1, n % 26 + 1) .. three n = math.floor(n / 26) end
+      return three
+    end
+    local ch = free(name:gsub("([A-Z])[A-Z]+", "%1")) or free(name)
+      or free("ABCDEFGHIJKLMNOPQRSTUVWXYZ") or pair() or plain()
+    used[ch], out[id] = true, ch
+  end
+  return out
+end
+
+-- A compact window fits fewer full labels. Zooming reveals more of them.
+function Marks.groupRadius(width)
+  return width and width < 650 and 110 or 74
+end
+
+---------------------------------------------------------------------------------------------------------------
+-- Groups (M1-230; the owner's chosen picture, crowded-markers-c.png): the nearby spots of ONE objective are one badge
+-- and small plain dots, a dotted line from each dot to its badge. Worked out in screen units, so a zoom changes the
+-- groups: the hosts ask again once a zoom or a drag is over, never while the map moves. Y is the frame's (up).
+---------------------------------------------------------------------------------------------------------------
+
+-- from: the first bead, this far from the small dot's centre; gap: the last bead, this far outside the badge's box;
+-- step: beads never closer than this; perLine / budget: the most beads on one line and on one map
+Marks.GROUP = { from = 8, gap = 2, step = 7, perLine = 12, budget = 300 }
+
+-- What one group is made of: one quest's one objective, one kind of thing to do there
+function Marks.groupKey(quest, objective, kind)
+  return tostring(quest) .. ":" .. tostring(objective or 0) .. ":" .. tostring(kind)
+end
+
+-- points = { { x, y, key } ... } -> lead: lead[i] is the point that carries i's badge (i itself for a badge). A
+-- point with no key is its own badge. Within one key the badge goes to the point with the most others closer than
+-- `radius` (so the lines are short and spread around it), then to the next such among those left; a small dot hangs
+-- under its nearest badge. The points are put in order first (by x, then y), so the answer is the same whatever
+-- order they arrive in.
+-- COST: every pair of points of one key is compared, so the work grows with the square of the largest key. The caps
+-- keep a key at 25 points (Marks.SPOTS for an objective, Pins.SPOTS for a saved entry). Timed by the review of
+-- 2026-12-16 (LuaJIT, interpreter): 100 pins x 25 spots = 2,500 points in about 9 ms a regroup, 300 quest spots
+-- 1.2 ms, the minimap's 60 marks 0.1 ms; 1,750 points in ONE key would take about 78 ms. Do not raise either cap
+-- without bounding the key here first.
+function Marks.groupSpots(points, radius)
+  local lead, buckets, order = {}, {}, {}
+  for i = 1, #points do
+    lead[i] = i
+    local k = points[i].key
+    if k ~= nil then
+      local b = buckets[k]
+      if not b then b = {} buckets[k] = b order[#order + 1] = b end
+      b[#b + 1] = i
+    end
+  end
+  local r2 = radius * radius
+  for _, b in ipairs(order) do
+    local m = #b
+    if m > 1 then
+      table.sort(b, function(i, j)
+        local p, q = points[i], points[j]
+        if p.x ~= q.x then return p.x < q.x end
+        if p.y ~= q.y then return p.y < q.y end
+        return i < j                       -- two on the same point: either may carry the badge, the picture is the same
+      end)
+      local near = {}
+      for a = 1, m do near[a] = {} end
+      for a = 1, m do
+        local p = points[b[a]]
+        for c = a + 1, m do
+          local q = points[b[c]]
+          local dx, dy = p.x - q.x, p.y - q.y
+          if dx * dx + dy * dy < r2 then
+            near[a][#near[a] + 1] = c
+            near[c][#near[c] + 1] = a
+          end
+        end
+      end
+      local taken, head, left = {}, {}, m
+      while left > 0 do
+        local best, most = nil, -1
+        for a = 1, m do
+          if not taken[a] then
+            local c = 0
+            for _, o in ipairs(near[a]) do if not taken[o] then c = c + 1 end end
+            if c > most then best, most = a, c end
+          end
+        end
+        taken[best], head[best] = true, true
+        left = left - 1
+        for _, o in ipairs(near[best]) do
+          if not taken[o] then taken[o] = true left = left - 1 end
+        end
+      end
+      for a = 1, m do
+        if not head[a] then
+          local p, to, least = points[b[a]], nil, nil
+          for _, o in ipairs(near[a]) do
+            if head[o] then
+              local q = points[b[o]]
+              local dx, dy = p.x - q.x, p.y - q.y
+              local d = dx * dx + dy * dy
+              if not least or d < least or (d == least and o < to) then to, least = o, d end
+            end
+          end
+          if to then lead[b[a]] = b[to] end
+        end
+      end
+    end
+  end
+  return lead
+end
+
+-- The beads of one dotted line, from a small dot at (0, 0) to its badge at (dx, dy): -> { { x, y } ... }. The first is
+-- o.from from the dot, the last o.gap outside the badge's box (o.halfW x o.halfH around its centre), the rest evenly
+-- between, never closer than o.step, at most o.perLine (or n, when given: a crowded map's share).
+function Marks.linkPoints(dx, dy, o, n)
+  local out = {}
+  local len = math.sqrt(dx * dx + dy * dy)
+  if len <= 0 or n == 0 then return out end
+  local ux, uy = dx / len, dy / len
+  local ax, ay = math.abs(ux), math.abs(uy)
+  local box = math.min(ax > 0 and o.halfW / ax or math.huge, ay > 0 and o.halfH / ay or math.huge)
+  local first, last = o.from, len - box - o.gap
+  if last < first then return out end
+  local count = math.floor((last - first) / o.step) + 1
+  if count > o.perLine then count = o.perLine end
+  if n and count > n then count = n end
+  if count == 1 then                       -- one bead alone sits in the middle
+    local t = (first + last) / 2
+    out[1] = { ux * t, uy * t }
+    return out
+  end
+  for k = 1, count do
+    local t = first + (last - first) * (k - 1) / (count - 1)
+    out[k] = { ux * t, uy * t }
+  end
+  return out
+end
+
+-- How many beads each line gets when a map may hold `budget` in all. wants = { beads a line would take ... }. Under
+-- the budget every line keeps its own; over it every line is thinned alike, whatever order the lines come in: a
+-- line left with less than one bead is not drawn (the short ones go first: their dot is beside its badge anyway).
+-- A map that could keep less than half its beads draws none: beads more than twice as far apart do not read as a
+-- line, so a map that crowded shows its badges and small dots alone.
+function Marks.linkBudget(wants, budget)
+  local out, total = {}, 0
+  for i = 1, #wants do total = total + wants[i] end
+  local share = total > budget and budget / total or 1
+  if share < 0.5 then share = 0 end
+  for i = 1, #wants do out[i] = share < 1 and math.floor(wants[i] * share) or wants[i] end
+  return out
+end
+
+-- The whole answer for one map: out[i] = false (point i carries a badge) or { x, y, dots = { { x, y } ... } }: the way
+-- from small dot i to its badge and the beads of its line, counted from i's own centre.
+-- o = { radius, halfW, halfH [, from, gap, step, perLine, budget, scale] }; scale multiplies every length (a host
+-- whose frames are not in screen units). A point may carry its own halfW (a badge wider than the others: two
+-- letters); a line to it ends outside that box.
+function Marks.grouping(points, o)
+  local G, k = Marks.GROUP, o.scale or 1
+  local q = { from = (o.from or G.from) * k, gap = (o.gap or G.gap) * k, step = (o.step or G.step) * k,
+    halfW = o.halfW * k, halfH = o.halfH * k, perLine = o.perLine or G.perLine }
+  local wide = {}
+  local function boxOf(l)                    -- the line's clearances at badge l: its own width when it has one
+    local hw = points[l].halfW
+    if not hw then return q end
+    local t = wide[hw]
+    if not t then
+      t = { from = q.from, gap = q.gap, step = q.step, halfW = hw * k, halfH = q.halfH, perLine = q.perLine }
+      wide[hw] = t
+    end
+    return t
+  end
+  local lead = Marks.groupSpots(points, o.radius * k)
+  local out, small, wants, boxes = {}, {}, {}, {}
+  for i = 1, #points do
+    local l = lead[i]
+    if l == i then
+      out[i] = false
+    else
+      local way = { x = points[l].x - points[i].x, y = points[l].y - points[i].y }
+      local box = boxOf(l)
+      way.dots = Marks.linkPoints(way.x, way.y, box)
+      out[i] = way
+      small[#small + 1] = way
+      wants[#wants + 1] = #way.dots
+      boxes[#boxes + 1] = box
+    end
+  end
+  local counts = Marks.linkBudget(wants, o.budget or G.budget)
+  for j, way in ipairs(small) do
+    if counts[j] ~= wants[j] then way.dots = Marks.linkPoints(way.x, way.y, boxes[j], counts[j]) end
+  end
+  return out
 end
 
 -- One quest's objectives as View.objectives gives them (asked once a quest, review GM13 e)
@@ -416,8 +659,6 @@ end
 Marks.spotsOf = spotsOf
 Marks.ENTRANCE_WORD = "Entrance of "
 Marks.ENTRANCE_NOTE = "Its objectives are inside: the mark stands at the door."
-Marks.ENTRANCE_DATA = "The door's place is from the data, not seen in WoW Forever."
-Marks.ENTRANCE_SEEN = "The door's place was read in game."
 
 local function zoneMap(zone, env)
   local d = NS.DB
@@ -513,7 +754,7 @@ function Marks.build(zone, env, opts)
   local cap = tonumber(opts.cap) or Marks.CAP
   local open = opts.open
   local map = opts.map or zoneMap(zone, env)
-  local model = { zone = zone, map = map, givers = {}, spots = {}, cut = false, tracking = Marks.tracking(env) }
+  local model = { zone = zone, map = map, initials = Marks.initials(env, open), givers = {}, spots = {}, hiddenLow = {}, cut = false, tracking = Marks.tracking(env) }
   if not zone then return model end
   -- inside a dungeon (P2-054): the same layers, tracked rule, cap and colours, on the places the data has for the
   -- dungeon's map shown instead of the zone map's
@@ -538,7 +779,7 @@ function Marks.build(zone, env, opts)
     local inside = not clip or (type(mk0.x) == "number" and type(mk0.y) == "number" and mk0.x >= clip[1]
       and mk0.x <= clip[3] and mk0.y >= clip[2] and mk0.y <= clip[4])
     if not inside then model.clipped = model.clipped + 1 end
-    local mk = inside and filtered(mk0, idx, on, env, open, people) or nil
+    local mk = inside and filtered(mk0, idx, on, env, open, people, model.hiddenLow) or nil
     if mk and type(mk.x) == "number" and type(mk.y) == "number" then
       mk.group = Marks.groupOf(mk.ids, env, zone)  -- (M1-094) a folded group's quests: one line in the hover
       -- (review M2) the badge counts what the shelf shows: the group's quests are ONE row there
@@ -664,8 +905,7 @@ end
 --            that boss. A held quest shows while it is not ready and passes the tracked rule and the spots layer;
 --            another quest shows when its own layer is on
 ---------------------------------------------------------------------------------------------------------------
-Marks.DUNGEON_NOTE = "This place is from the original game's data: not seen in WoW Forever."
-Marks.DUNGEON_FLOOR = "Its floor is not certain: "
+Marks.DUNGEON_FLOOR = "Possible location on "
 Marks.DUNGEON_BOSS = "Wanted for: "
 
 local function floorWords(floors)
@@ -773,11 +1013,12 @@ function dungeonModel(zone, env, opts, model, on, cap, open)
   for _, id in ipairs(ids) do
     local m = idx[id].mark
     local role = log[id] ~= nil and "turnin" or "giver"
-    local kept = keep(id, m, on, env, open)
+    local kept, low = keep(id, m, on, env, open)
     for _, e in ipairs(quests[id]) do
       if e.role == role and isTable(e.spots) then
         for _, s in ipairs(e.spots) do
           if onMap(s.x, s.y) then
+            if low then model.hiddenLow[id] = true end
             local key = "dq:" .. tostring(e.key) .. ":" .. string.format("%.2f,%.2f", s.x, s.y)
             local g = at[key]
             if not g then
@@ -1121,7 +1362,7 @@ function Marks.nearJob(zone, env, opts)
   for _, nb in ipairs(Marks.neighbours(map, env)) do if nb.zone ~= zone then list[#list + 1] = nb end end
   local job = { zone = zone, map = map, list = list, givers = {}, spots = {}, cut = 0, cutRanks = {}, steps = 0,
     checks = 0, most = 0, done = false, added = {}, reads = { people = 0, quests = 0 }, stepLog = {},
-    perZone = {} }
+    perZone = {}, hiddenLow = {} }
   local me = Marks.rect(map)
   -- the session's reads for this shown map
   local mine = rawMemo[map]
@@ -1229,7 +1470,7 @@ function Marks.nearJob(zone, env, opts)
         end
         for _, mk0 in ipairs(pp.list) do
           n = n + 1
-          local mk = filtered(mk0, pp.idx, on, env, open, people)
+          local mk = filtered(mk0, pp.idx, on, env, open, people, job.hiddenLow)
           if mk then
             local x, y = toMap(nb.map, mk.x, mk.y, map)
             if x and onMap(x, y) and not samePerson(mk, x, y) then
@@ -1349,8 +1590,8 @@ end
 -- Hover lines (the same on every map; the host adds its own click hint and turns tones into colours)
 ---------------------------------------------------------------------------------------------------------------
 
--- the quest sheet's words (QuestSheet.MARK_WORD has the same)
-Marks.MARK_WORD = { take = "Can take", turnin = "Ready to turn in", progress = "In your log", lock = "Not yet",
+-- Both sorts of hand-in are in the log. Name the state of each quest, including on a shared mark.
+Marks.MARK_WORD = { take = "Can take", turnin = "Ready to turn in", progress = "In progress", lock = "Not yet",
   done = "Done", never = "Not for you" }
 local function markWord(m)
   if isTable(m) and m.unsure == true then return "Might be for you" end
@@ -1358,13 +1599,8 @@ local function markWord(m)
 end
 Marks.markWord = markWord
 
--- (M1-094, notes/hub-groups.md; review M1-M3) The quests of a giver mark that the shelf's take list FOLDED on this zone
--- (NS.HubGroups.markOf over what the shelf published: the same rows and rule as the shelf, never a count of the mark's
--- own): { key, title, n (the shelf's number), mine, ids } | nil. The hover says the group in one line with the shelf's
--- number ("Books: one row on the shelf, 31 quests") and lists the giver's other quests as before; the badge counts the
--- group as one. A group the player opened, or a zone the shelf has not shown: nil, every quest listed. On the game's own
--- map (no shelf there: WorldMarks sets d.gameMap) the line is neutral ("Books: 31 quests").
-Marks.GROUP_WORDS = "%s: one row on the shelf, %d quests"
+-- The map keeps a single badge for the group's offers while the player browses Special.
+Marks.GROUP_WORDS = "%s: %d quests in Special"
 Marks.GROUP_WORDS_WORLD = "%s: %d quests"
 function Marks.groupOf(ids, env, zone)
   local G = NS.HubGroups
@@ -1406,7 +1642,6 @@ function Marks.giverTip(d, env, hint)
       tone = "dim" }
   end
   if d.dungeon == true then                       -- a place inside a dungeon (P2-054): say what it rests on
-    rows[#rows + 1] = { text = Marks.DUNGEON_NOTE, tone = "dim" }
     if d.floorUnsure then rows[#rows + 1] = { text = Marks.DUNGEON_FLOOR .. floorWords(d.floors) .. ".", tone = "dim" } end
   end
   if type(hint) == "string" then rows[#rows + 1] = { text = hint, tone = "dim" } end
@@ -1434,18 +1669,11 @@ function Marks.spotTip(d, env)
   if d.target and d.target ~= d.name then rows[#rows + 1] = { text = "For: " .. tostring(d.target), tone = "dim" } end
   if d.entrance then                              -- a dungeon quest's mark at the door (Model.dungeonOf)
     rows[#rows + 1] = { text = Marks.ENTRANCE_NOTE, tone = "dim" }
-    -- the door's place, "~" when it is the data's (not seen in Forever; the hard rule), bare when the owner read it
-    local where = (type(d.x) == "number" and type(d.y) == "number")
-      and ((d.seen and "" or "~") .. string.format("%.1f, %.1f", d.x, d.y) .. "  ") or ""
-    rows[#rows + 1] = { text = where .. (d.seen and Marks.ENTRANCE_SEEN or Marks.ENTRANCE_DATA), tone = "dim" }
+    if type(d.x) == "number" and type(d.y) == "number" then
+      rows[#rows + 1] = { text = string.format("%.1f, %.1f", d.x, d.y), tone = "dim" }
+    end
   end
-  -- the end of an escort's path: say plainly where the path is from (the original game's data, a source's value
-  -- and not a reading of this game; or a walk recorded in Forever, ticket P2-047)
-  if d.route == true then
-    rows[#rows + 1] = { text = d.recorded == true and Marks.ROUTE_NOTE_RECORDED or Marks.ROUTE_NOTE, tone = "dim" }
-  end
-  if d.dungeon == true then                       -- a place inside a dungeon (P2-054): say what it rests on
-    rows[#rows + 1] = { text = Marks.DUNGEON_NOTE, tone = "dim" }
+  if d.dungeon == true then
     if d.floorUnsure then rows[#rows + 1] = { text = Marks.DUNGEON_FLOOR .. floorWords(d.floors) .. ".", tone = "dim" } end
   end
   return rows

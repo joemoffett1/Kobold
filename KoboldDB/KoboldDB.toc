@@ -10,4 +10,5 @@ DataVersion.lua
 DataWorld.lua
 DataMaps.lua
 DataFlight.lua
+DataReference.lua
 KoboldDB.lua

@@ -21,7 +21,7 @@
 --   CD.teaches(npc)         one trainer's lessons { spell, level, fee, label, mark }
 --   CD.npc(id)              a creature's { id, name, title, minLevel, maxLevel, side, map, zone } (the Quests part)
 --   CD.racials(race)        the race's racial spells { spell, skill, classes }
---   CD.starts(race)         where it starts: { { name, map, mark = "~" } } (the original game's start positions, CMaNGOS,
+--   CD.starts(race[, cid])  where it starts: { { name, map, mark = "~" } } (the original game's start positions, CMaNGOS,
 --                           placed on the zone whose map holds them); {} for a race new in Forever
 --   CD.byClass()            the class quests and items scan: { ready, quests = { [cid] = { ids } }, items = { ... },
 --                           left = { quests = { [cid] = n }, items = { [cid] = n } } }; CD.byClassStep() one slice
@@ -70,16 +70,66 @@ end
 
 function CD.has() return part("Compendium") ~= nil end
 
--- The client's skill line names of the weapon and armour skills (its SkillLine table, as the prototype's export wrote
--- them: docs/work/kobolds-compendium/prototype/data/classes.js `skills`). The part ships the ids only.
-CD.SKILL = { [43] = "Swords", [44] = "Axes", [45] = "Bows", [46] = "Guns", [54] = "Maces", [55] = "Two-Handed Swords",
-  [95] = "Defense", [118] = "Dual Wield", [136] = "Staves", [160] = "Two-Handed Maces", [162] = "Unarmed",
-  [172] = "Two-Handed Axes", [173] = "Daggers", [176] = "Thrown", [226] = "Crossbows", [228] = "Wands",
-  [229] = "Polearms", [293] = "Plate Mail", [413] = "Mail", [414] = "Leather", [415] = "Cloth", [433] = "Shield",
-  [473] = "Fist Weapons", [3014] = "Feral Combat" }
--- the body armour skill lines (Plate Mail, Mail, Leather, Cloth: the prototype's "Armour taught"); Shield is not one
-CD.ARMOUR = { [293] = true, [413] = true, [414] = true, [415] = true }
-CD.POWER = { [0] = "Mana", [1] = "Rage", [3] = "Energy" }
+-- Optional player abilities. The reader owns version and part compatibility, membership
+-- and ordering. A header scan never asks the client for a name or touches lessons.
+function CD.abilitySource()
+  local c, wiki = part("Compendium"), W()
+  if wiki and isFn(wiki.registered) and wiki.registered("spell") and ask(c, "abilityVersion") == 1
+      and isFn(c.abilities) and isFn(c.ability) then return c end
+end
+
+function CD.abilityHeaders()
+  local iter = ask(CD.abilitySource(), "abilities")
+  if isFn(iter) then
+    return function()
+      while true do
+        local ok, id, class, name = pcall(iter)
+        if not ok or not id then return end
+        if type(id) == "number" and NS.SearchKeys.CLASS[class] and type(name) == "string"
+            and name:find("%S") and not hidden("spell", id) then return id, class, name end
+      end
+    end
+  end
+end
+
+function CD.ability(id, variant)
+  local a = ask(CD.abilitySource(), "ability", tonumber(id))
+  if not (isTable(a) and a.id == tonumber(id) and NS.SearchKeys.CLASS[a.class] and type(a.name) == "string"
+      and a.name:find("%S") and isTable(a.members) and isTable(a.members[1]) and a.members[1].id == a.id
+      and not hidden("spell", a.id)) then return end
+  local selected = variant == nil and a.id or tonumber(variant)
+  for _, m in ipairs(a.members) do
+    if isTable(m) and m.id and m.id == selected and not hidden("spell", selected) then return a, m end
+  end
+end
+
+-- A trainer records the taught spell ID, while spell pages use the base ID.
+-- Match actual members of this class only. Rebuild on a visit so a stale or
+-- missing optional reader never leaves behind yesterday's links.
+function CD.lessonMembers(cid)
+  local members, headers = {}, CD.abilityHeaders()
+  if not headers then return members end
+  for base, class in headers do
+    if class == cid then
+      local a = CD.ability(base)
+      if a and a.class == cid then
+        for _, m in ipairs(a.members) do
+          if isTable(m) and type(m.id) == "number" and m.id > 0 and not hidden("spell", m.id)
+              and (m.subtext == nil or type(m.subtext) == "string") then
+            members[m.id] = { base = base, name = a.name, rank = m.subtext,
+              castMs = tonumber(m.cast_ms), cooldownMs = tonumber(m.cooldown_ms) }
+          end
+        end
+      end
+    end
+  end
+  return members
+end
+
+local ref = KoboldDB and type(KoboldDB.reference) == "function" and KoboldDB.reference() or {}
+CD.SKILL = ref.skills or {}
+CD.ARMOUR = ref.armour or {}
+CD.POWER = ref.power or {}
 CD.LABEL_MARK = { game = "G", open = "F", ["open-old"] = "~" }
 
 local cache = {}
@@ -236,6 +286,16 @@ function CD.skills(cid)
   return out
 end
 
+-- Body armour skill lines, heaviest first. Ignore shields and later training.
+function CD.startArmour(cid)
+  local skills = CD.skills(cid)
+  for _, id in ipairs({293, 413, 414, 415}) do
+    for _, s in ipairs(skills) do
+      if s.start and s.skill == id then return s.name end
+    end
+  end
+end
+
 -- the body armour a class learns later (by skill line id), lowest level first
 function CD.armour(cid)
   local out = {}
@@ -346,6 +406,41 @@ function CD.teaches(npc)
   return out
 end
 
+-- Only read lessons for a page that is actually open. Crafts.teachers builds
+-- a complete reverse index in one call, so use small slices of trainer records.
+function CD.abilityTeachers(id)
+  fresh()
+  local cr = part("Crafts")
+  if not cr or not isFn(cr.teaches) then return {}, false end
+  local scan = cache.teacherScan
+  if not scan or scan.id ~= id or scan.cr ~= cr then
+    scan = { id = id, cr = cr, ids = ask(cr, "trainerIds") or {}, at = 1, rows = {} }
+    cache.teacherScan = scan
+    function scan.step()
+      for i = scan.at, math.min(scan.at + 7, #scan.ids) do
+        local npc = scan.ids[i]
+        local t = ask(cr, "trainer", npc)
+        if t and t.kind == "class" and not hidden("creature", npc) then
+          for _, lesson in ipairs(ask(cr, "teaches", npc) or EMPTY) do
+            if lesson.spell == id then
+              local person = CD.npc(npc)
+              if person and person.name then
+                scan.rows[#scan.rows + 1] = { id = npc, name = person.name, fee = lesson.fee, level = lesson.level }
+              end
+              break
+            end
+          end
+        end
+        scan.at = i + 1
+      end
+      return scan.at <= #scan.ids
+    end
+  end
+  local busy = scan.at <= #scan.ids
+  if busy then W().wait(scan) end
+  return scan.rows, busy
+end
+
 -- every class's trainers and lessons, read once (about 290 trainers)
 local function trainersAll()
   fresh()
@@ -353,7 +448,10 @@ local function trainersAll()
   local t = { trainers = {}, lessons = {} }
   cache.trainers = t
   local Cr = part("Crafts")
-  if not Cr then t.missing = true return t end
+  if not (Cr and isFn(Cr.trainerIds) and isFn(Cr.trainer) and isFn(Cr.teaches)) then
+    t.missing = true
+    return t
+  end
   local classes = CD.classes()
   local byName = {}
   for _, c in ipairs(classes) do t.trainers[c.id] = {} byName[c.id] = {} end
@@ -403,10 +501,13 @@ function CD.trainersMissing() return trainersAll().missing == true end
 -- Races: racial traits, starting zones
 ---------------------------------------------------------------------------------------------------------------
 
-function CD.racials(race)
+function CD.racials(race, cid)
   local out = {}
   for _, r in ipairs(ask(part("Compendium"), "racials", tonumber(race)) or EMPTY) do
-    if isTable(r) and r.spell and not hidden("spell", r.spell) then out[#out + 1] = r end
+    if isTable(r) and r.spell and not hidden("spell", r.spell)
+        and (not cid or not isTable(r.classes) or #r.classes == 0 or has(r.classes, cid)) then
+      out[#out + 1] = r
+    end
   end
   return out
 end
@@ -415,11 +516,12 @@ end
 -- it lies nearest the middle (zone rectangles overlap at their edges)
 local function zoneAt(instance, north, west)
   local k = KDB()
+  if not (tonumber(instance) and tonumber(north) and tonumber(west)) then return nil end
   if not (k and isFn(k.zones) and isFn(k.worldMap) and isFn(k.zone)) then return nil end
   local best, bestD
-  for _, key in ipairs(k.zones()) do
+  for _, key in ipairs(ask(k, "zones") or EMPTY) do
     if type(key) == "string" and key:sub(1, 1) == "m" then
-      local z = k.zone(key)
+      local z = ask(k, "zone", key)
       local okL, _, continent = false, nil, nil
       if isTable(z) and z.map and isFn(k.mapLand) then okL, _, continent = pcall(k.mapLand, z.map) end
       if isTable(z) and z.kind == "zone" and z.map and not (okL and continent == z.map) then
@@ -434,24 +536,40 @@ local function zoneAt(instance, north, west)
   return best
 end
 
-function CD.starts(race)
+-- Keep the class associations even when every recorded point lies on one
+-- map. A playable class with no start record must not inherit a sibling's.
+function CD.starts(race, cid)
   race = tonumber(race)
+  if not race then return EMPTY end
   fresh()
   cache.starts = cache.starts or {}
-  if cache.starts[race] then return cache.starts[race] end
-  local out, seen = {}, {}
-  for _, s in ipairs(ask(part("Compendium"), "raceStart", race) or EMPTY) do
-    if isTable(s) then
-      local z = zoneAt(s.instance, s.north, s.west)
-      local key = z and z.key or ("area " .. tostring(s.area))
-      if not seen[key] then
-        seen[key] = true
-        out[#out + 1] = { name = z and z.name or nil, map = z and z.map or nil, area = s.area, mark = s.mark or "~" }
+  local by = cache.starts[race]
+  if not by then
+    by = { all = {} }
+    local points = {}
+    local function add(rows, start)
+      for _, z in ipairs(rows) do
+        if z.map == start.map and (z.map or z.area == start.area) then return end
+      end
+      rows[#rows + 1] = start
+    end
+    local records = ask(part("Compendium"), "raceStart", race)
+    for _, s in ipairs(isTable(records) and records or EMPTY) do
+      if isTable(s) and tonumber(s.class) then
+        local key = tostring(s.instance) .. ":" .. tostring(s.north) .. ":" .. tostring(s.west)
+        if points[key] == nil then points[key] = zoneAt(s.instance, s.north, s.west) or false end
+        local z = points[key]
+        local start = { name = z and z.name or nil, map = z and z.map or nil, area = s.area, mark = s.mark or "~" }
+        local class = tonumber(s.class)
+        by[class] = by[class] or {}
+        add(by[class], start)
+        add(by.all, start)
       end
     end
+    cache.starts[race] = by
   end
-  cache.starts[race] = out
-  return out
+  if cid == nil then return by.all end
+  return by[tonumber(cid)] or EMPTY
 end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -473,7 +591,12 @@ end
 
 function CD.byClass()
   fresh()
-  if not cache.scan then cache.scan = newScan() end
+  local m = NS.Model
+  local visibility = m and isFn(m.questVisibilityKey) and m.questVisibilityKey() or nil
+  if not cache.scan or cache.scan.visibility ~= visibility then
+    cache.scan = newScan()
+    cache.scan.visibility = visibility
+  end
   return cache.scan
 end
 
@@ -498,6 +621,7 @@ function CD.byClassStep()
     for id in pairs(isTable(q.quests) and q.quests or EMPTY) do keys[#keys + 1] = id seen[id] = true end
     for id in pairs(isTable(q.questsH) and q.questsH or EMPTY) do if not seen[id] then keys[#keys + 1] = id end end
     sort(keys)
+    s.questsMissing = not isTable(q.quests) and not isTable(q.questsH)
     s.keys, s.pos, s.stage = keys, 1, "quests"
     return true
   end
@@ -536,6 +660,7 @@ function CD.byClassStep()
       for i, f in ipairs(isTable(it.fields) and isTable(it.fields.item) and it.fields.item or EMPTY) do
         if f == "classes" then ci = i end
       end
+      s.itemsMissing = not ci or not isTable(it.item) or not part("Items")
       s.keys, s.pos, s.stage, s.ci = keys, 1, "items", ci
     end
     return true

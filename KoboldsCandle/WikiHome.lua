@@ -10,8 +10,8 @@
 -- kept for the session (a few numbers) and counted again when a part registers later.
 --
 --   WH.DOORS                        the nine doors: { title, line, kind, icon, picture | icons, count }
---   WH.model(ctx) -> page model     { title, bare = true, sections = { { kind = "doors", doors = { ... } } } }
---   WH.counts() -> { [door kind] = { n, text } | false (no part) }   WH.counting() -> true while slices remain
+--   WH.model() -> page model        In Full Book: Browse, selected zone and character, available doors.
+--   WH.counts() -> { [door kind] = text | false (no part) }   WH.counting() -> true while slices remain
 --   WH.work() -> the Wiki.wait work of the counts (step, done, cancel)
 
 KoboldsCandleNS = KoboldsCandleNS or {}
@@ -94,23 +94,21 @@ local function num(n) local Wk = W() return (isTable(Wk) and isFn(Wk.num)) and W
 local function words(n, one, many) return num(n) .. " " .. (n == 1 and one or many) end
 
 -- the counters: each is { tables = fn() -> { { t, kind } } | nil (no part), done = fn(n) -> text } (a table walked
--- key by key, each key asked hidden(kind, key)), or { now = fn() -> text | false } (a handful: counted at once)
-local function zonesOf(kinds)
-  local K = kdb()
-  if not (K and isFn(K.zones) and isFn(K.zone)) then return false end
-  local ok, keys = pcall(K.zones)
-  if not (ok and isTable(keys)) then return false end
+-- key by key, each key asked hidden(kind, key)), { advance = fn() } for the shared creature walk,
+-- or { now = fn() -> text | false } (a handful: counted at once).
+-- Count directory identities, not display names or repeated rows in different groups.
+local function distinct(rows, field, visible, seen)
+  seen = seen or {}
   local n = 0
-  for _, key in ipairs(keys) do
-    local okZ, z = pcall(K.zone, key)
-    local pid = type(key) == "string" and tonumber(key:match("^m(%d+)$")) or key
-    if okZ and isTable(z) and kinds[z.kind] and not hidden("place", pid) then
-      -- a zone without a map of its own (a dungeon's floors share one) is still one place
-      n = n + 1
+  for _, row in ipairs(rows) do
+    local id = row[field]
+    if id and not seen[id] and (not visible or visible(row)) then
+      n, seen[id] = n + 1, true
     end
   end
   return n
 end
+
 local COUNTERS = {
   quests = { tables = function()
       if not part("Quests") then return nil end
@@ -118,14 +116,8 @@ local COUNTERS = {
       return t and { { t, "quest" } } or nil
     end, done = function(n) return words(n, "quest", "quests") end },
   creatures = { tables = function()
-      if not part("Quests") then return nil end
-      local out = {}
-      local t = rawOf("quests", "npcs")
-      if t then out[#out + 1] = { t, "creature" } end
-      -- the Compendium part's creatures the Quests part does not hold (each creature counted once)
-      local c = rawOf("compendium", "creature")
-      if c then out[#out + 1] = { c, "creature", t } end
-      return #out > 0 and out or nil
+      local advance = NS.WikiData.creatureDirectory()
+      return advance and { { advance = advance } } or nil
     end, done = function(n) return words(n, "creature", "creatures") end },
   items = { tables = function()
       if not part("Items") then return nil end
@@ -135,20 +127,16 @@ local COUNTERS = {
   -- the zones of the two continents, cities included: the Places landing's own lists (WikiPlaceData.contZones)
   places = { now = function()
       local PL = NS.WikiPlaceData
-      if isTable(PL) and isFn(PL.contZones) then
-        local n = 0
-        for _, cmap in ipairs({ 1414, 1415 }) do
-          local ok, l = pcall(PL.contZones, cmap)
-          if ok and isTable(l) then n = n + #l end
-        end
-        if n > 0 then return words(n, "zone", "zones") end
+      local n, seen = 0, {}
+      local function visible(z) return not PL.hidden(z.key) and not hidden("place", z.id) end
+      for _, cmap in ipairs({ 1414, 1415 }) do
+        n = n + distinct(PL.contZones(cmap), "id", visible, seen)
       end
-      local n = zonesOf({ zone = true })
-      return n and words(n, "zone", "zones") or false
+      return words(n, "zone", "zones")
     end },
   profs = { now = function()
       local PD = NS.WikiProfData
-      local n = isTable(PD) and isTable(PD.PROFS) and #PD.PROFS or 0
+      local n = isTable(PD) and isTable(PD.PROFS) and distinct(PD.PROFS, "id") or 0
       return n > 0 and words(n, "profession", "professions") or false
     end },
   classes = { now = function()
@@ -156,34 +144,19 @@ local COUNTERS = {
       if not (isTable(CD) and isFn(CD.classes) and isFn(CD.races)) then return false end
       local okC, c = pcall(CD.classes)
       local okR, r = pcall(CD.races)
-      local nc, nr = okC and isTable(c) and #c or 0, okR and isTable(r) and #r or 0
+      local nc, nr = okC and isTable(c) and distinct(c, "id") or 0, okR and isTable(r) and distinct(r, "id") or 0
       if nc == 0 and nr == 0 then return false end
       return words(nc, "class", "classes") .. ", " .. words(nr, "race", "races")
     end },
   -- the Dungeons and raids landing's own list (WikiDungeon.instances: unconfirmed and closed ones left out)
   dungeons = { now = function()
-      local DG = NS.WikiDungeon
-      if isTable(DG) and isFn(DG.instances) then
-        local ok, I = pcall(DG.instances)
-        local l = ok and isTable(I) and I.list or nil
-        if isTable(l) and #l > 0 then return words(#l, "dungeon or raid", "dungeons and raids") end
-      end
-      local n = zonesOf({ dungeon = true, raid = true })
-      return n and words(n, "dungeon or raid", "dungeons and raids") or false
+      local n = distinct(NS.WikiDungeon.instances().list, "key")
+      return words(n, "dungeon or raid", "dungeons and raids")
     end },
   rep = { now = function()
-      local C = part("Compendium")
-      if not (C and isFn(C.factionIds) and isFn(C.faction)) then return false end
-      local ok, ids = pcall(C.factionIds)
-      if not (ok and isTable(ids)) then return false end
-      local n = 0
-      for _, id in ipairs(ids) do
-        local okF, f = pcall(C.faction, id)
-        -- the reputation list's own: shown factions with a place on it (rep_index), none hidden
-        if okF and isTable(f) and f.shown ~= 0 and f.shown ~= false and tonumber(f.rep_index) and tonumber(f.rep_index) >= 0
-            and not hidden("faction", id) then n = n + 1 end
-      end
-      return n > 0 and words(n, "faction", "factions") or false
+      local F = NS.WikiFactionData
+      if not F.hasPart() then return false end
+      return words(distinct(F.listed(false), "id"), "faction", "factions")
     end },
   -- the battlegrounds known to be in WoW Forever: the PvP section's own list (WikiPvpData.list, the same rule as its
   -- page), the game's other rows of the table left out
@@ -192,9 +165,8 @@ local COUNTERS = {
       if not (isTable(PV) and isFn(PV.list)) then return false end
       local ok, l = pcall(PV.list)
       if not (ok and isTable(l)) then return false end
-      local n = 0
-      for _, b in ipairs(l) do if isTable(b) and not hidden("battleground", b.id) then n = n + 1 end end
-      return n > 0 and words(n, "battleground", "battlegrounds") or false
+      local n = distinct(l, "id", function(b) return not hidden("battleground", b.id) end)
+      return words(n, "battleground", "battlegrounds")
     end },
 }
 WH.COUNTERS = COUNTERS
@@ -203,14 +175,19 @@ WH.COUNTERS = COUNTERS
 local kept, job = {}, nil
 local function partsSig()
   local K = kdb()
-  local n = 0
-  if K and isTable(K.parts) then for _ in pairs(K.parts) do n = n + 1 end end
-  return n
+  local sig = { tostring(K) }
+  for name, data in pairs(K and K.parts or {}) do
+    sig[#sig + 1] = name .. tostring(data)
+  end
+  table.sort(sig)
+  return table.concat(sig, ":")
 end
 local keptSig = nil
 
 local function fresh()
   local sig = partsSig()
+  local m = NS.Model
+  if m and isFn(m.questVisibilityKey) then sig = sig .. ":" .. m.questVisibilityKey() end
   if keptSig ~= sig then kept, job, keptSig = {}, nil, sig end
 end
 
@@ -247,14 +224,24 @@ local function stepJob(budget)
     if not tb then
       kept[q.name] = q.done(j.n)
       j.at, j.ti, j.n, j.key = j.at + 1, 1, 0, nil
+    elseif tb.advance then
+      -- Resolving an optional name costs more than testing a packed key.
+      -- Use the same smaller steps as the directory for this part.
+      if looked >= NS.WikiCreature.LIST_SLICE then return true end
+      local id = tb.advance()
+      if id == nil then j.ti = j.ti + 1
+      else
+        looked = looked + 1
+        if id then j.n = j.n + 1 end
+      end
     else
-      local t, kind, besides = tb[1], tb[2], tb[3]
+      local t, kind = tb[1], tb[2]
       local k = j.key
       while looked < budget do
         k = next(t, k)
         if k == nil then break end
         looked = looked + 1
-        if not (besides and besides[k] ~= nil) and not hidden(kind, k) then j.n = j.n + 1 end
+        if not hidden(kind, k) then j.n = j.n + 1 end
       end
       j.key = k
       if k == nil then j.ti = j.ti + 1 end
@@ -293,21 +280,114 @@ function WH.reset() kept, job, keptSig = {}, nil, nil end
 -- The page
 ---------------------------------------------------------------------------------------------------------------
 
+-- Only the hub has the new Browse shortcuts. The old window keeps its
+-- original nine picture doors, including the unavailable-data flags.
+local function available(kind)
+  if not W().registered(kind) then return false end
+  if kind == "items" then return part("Items") ~= nil end
+  if kind == "rep" or kind == "classes" then return part("Compendium") ~= nil end
+  return true
+end
+
+local function levelKind()
+  if W().registered("offers") then return "offers" end
+  local win = NS.Window
+  if win and isFn(win.showView) and isFn(win.viewDef) and win.viewDef("level") then return "level" end
+end
+
+-- Use the selected map, even while the player is browsing somewhere else.
+local function selected()
+  local h = NS.Hub.host()
+  local key = h and h.state and h.state.zone
+  local P = NS.WikiPlaceData
+  if not (P and W().registered("place") and type(key) == "string" and key ~= "") then return end
+  local resolved, z = P.keyOf(key)
+  if not resolved or not z or not z.name or P.hidden(key) or hidden("place", key) then return end
+  local id = P.idOf(key)
+  if hidden("place", id) then return end
+  return key, id, z.name, tonumber(z.map)
+end
+
+function WH.browse(rows, home)
+  local out, map = {}, nil
+  local level = levelKind()
+  if rows[1] and rows[1].action == "map" then map = rows[1] end
+  out[#out + 1] = { depth = 0, key = "home", title = "Home", kind = "home", cur = home }
+  if level then
+    local current = W().current()
+    out[#out + 1] = { depth = 0, key = level, title = "At my level", kind = level,
+      id = level == "offers" and selected() or nil, cur = current and current.kind == level }
+  end
+  -- Keep the order stable across visits. A missing subject takes its children with it.
+  local groups = {}
+  for _, row in ipairs(rows) do
+    local group = groups[row.key] or {}
+    groups[row.key] = group
+    group[#group + 1] = row
+  end
+  for _, d in ipairs(WH.DOORS) do
+    if available(d.kind) and groups[d.kind] then
+      for _, row in ipairs(groups[d.kind]) do out[#out + 1] = row end
+    end
+  end
+  out[#out + 1] = map
+  return out
+end
+
+function WH.openLevel(zone)
+  local kind = levelKind()
+  if kind == "offers" then return NS.Hub.go(kind, zone) end
+  if kind == "level" then return NS.Window.showView(kind) end
+  return false
+end
+
+-- Only read an existing offer summary. Counting quests belongs to At my level.
+local function details()
+  local h = NS.Hub.host()
+  local env = h and isFn(h.env) and h.env() or {}
+  local key, id, zone, map = selected()
+  local rows = {}
+  local who = {}
+  if env.level then who[#who + 1] = "Level " .. tostring(env.level) end
+  if env.raceName then who[#who + 1] = env.raceName end
+  if env.className then who[#who + 1] = env.className end
+  if #who > 0 then rows[#rows + 1] = { "Character", table.concat(who, " ") } end
+  local kind = levelKind()
+  if kind then
+    rows[#rows + 1] = { "Quests", "At my level", { kind = kind, id = key } }
+  end
+  if key then
+    rows[#rows + 1] = { "Zone", zone, { kind = "place", id = id } }
+    local offer = NS.ZoneOffer
+    local summary = offer and isFn(offer.cached) and offer.cached(key, env)
+    local n = summary and summary.now and summary.now.n
+    if type(n) == "number" then rows[#rows + 1] = { "Take now", words(n, "quest", "quests") } end
+  end
+  if #rows > 0 then
+    return { title = "Compendium", groups = { { rows = rows } },
+      picture = map and { map = map, zone = zone, label = zone } or nil }
+  end
+end
+
 function WH.model()
   fresh()
   local Wk = W()
   if not job then job = newJob() end
   local busy = job.queue[job.at] ~= nil
   if busy and isTable(Wk) and isFn(Wk.wait) then Wk.wait(WH.work()) end
+  local hub = NS.Hub and NS.Hub.on()
   local doors = {}
-  for i, d in ipairs(WH.DOORS) do
-    local v = kept[d.count]
-    doors[i] = { title = d.title, line = d.line, kind = d.kind, icon = d.icon, picture = d.picture, focus = d.focus,
-      icons = d.icons, iconSize = d.iconSize,
-      count = type(v) == "string" and v or nil,          -- nil and counting: still being counted (a quiet line)
-      counting = v == nil, nodata = v == false }
+  for _, d in ipairs(WH.DOORS) do
+    if not hub or available(d.kind) then
+      local v = kept[d.count]
+      doors[#doors + 1] = { title = d.title, line = d.line, kind = d.kind, icon = d.icon, picture = d.picture, focus = d.focus,
+        icons = d.icons, iconSize = d.iconSize, count = type(v) == "string" and v or nil,
+        counting = v == nil, nodata = not hub and v == false }
+    end
   end
-  return { title = Wk and Wk.TITLE or "Kobold's Compendium", bare = true,
+  return { title = hub and "Browse the Compendium" or Wk.TITLE, bare = not hub,
+    sub = hub and "Choose a subject or search by name. Tab from an empty search to browse." or nil,
+    icon = hub and IC .. "INV_Misc_Spyglass_03" or nil, infobox = hub and details() or nil,
     sections = { { kind = "doors", doors = doors } } }
 end
 

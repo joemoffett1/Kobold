@@ -9,7 +9,7 @@ local R = KoboldDB.raw.maps
 -- Each floor's twelve picture files were checked to be in WoW Forever's own client. Which picture is which
 -- floor follows the table's own numbering and has NOT been seen in game. A floor in dungeonFloorsUnfit has
 -- no box; why = n: the table has no page for this floor, s: the table describes another set of pictures for this dungeon, p: WoW Forever's client does not hold this floor's pictures, f: the box does not have the picture's shape, r: the table's rows for this floor do not give one box.
-R.dungeonFloorsMeta = { maps = 20, floors = 52, unfit = 5, source = "questie-game-tables", build = "1.60.1.71346" }
+R.dungeonFloorsMeta = { maps = 20, floors = 52, unfit = 5, source = "questie-game-tables", build = "1.60.1.71427" }
 -- [instance map id] = "zone key;floor;floor;..." with floor = picture folder,floor number,the table's page,
 -- north,west,width,height[,x]: north and west of the picture's top left corner in the world's own yards (the
 -- game's x and y), width and height in yards. x = a picture set Candle does not draw (see KoboldDB_Maps/Maps.lua)
@@ -32,7 +32,7 @@ R.dungeonFloors = {
 [229]="m253;BlackrockSpire,1,250,304.398,10.587,886.839,591.226;BlackrockSpire,2,251,304.398,10.587,886.839,591.226;BlackrockSpire,3,252,304.398,10.587,886.839,591.226;BlackrockSpire,4,253,304.398,10.587,886.839,591.226;BlackrockSpire,5,254,304.398,10.587,886.839,591.226;BlackrockSpire,6,255,304.398,10.587,886.839,591.226",
 [429]="m234;DireMaul,1,235,1050,887.5,1275,850;DireMaul,2,236,200,650,525,350;DireMaul,3,237,175,718.75,487.5,325;DireMaul,4,238,250,1075,750,500;DireMaul,5,239,251.667,-99.999,800.001,533.334;DireMaul,6,240,450,112.5,975,650",
 [329]="m317;Stratholme,1,317,3809.45,-2911.96,705.72,470.48;Stratholme,2,318,4169.45,-2961.96,1005.72,670.48",
-[289]="m306;ScholomanceOLD,1,306,317.698,251.41,320.049,213.365,x;ScholomanceOLD,2,307,337.699,311.41,440.049,293.366,x;ScholomanceOLD,3,308,307.707,296.439,410.078,273.386,x;ScholomanceOLD,4,309,287.707,356.92,531.042,354.028,x",
+[289]="m306;ScholomanceOLD,1,306,317.698,251.41,320.049,213.365;ScholomanceOLD,2,307,337.699,311.41,440.049,293.366;ScholomanceOLD,3,308,307.707,296.439,410.078,273.386;ScholomanceOLD,4,309,287.707,356.92,531.042,354.028",
 [249]="m248;OnyxiasLair,1,248,98.246,111.383,483.118,322.079",
 }
 -- [instance map id] = "picture folder,floor number,why;..."

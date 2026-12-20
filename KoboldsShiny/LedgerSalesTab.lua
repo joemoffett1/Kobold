@@ -8,6 +8,7 @@
 -- The logic output is row tables: NS.buildSales() and NS.buildScan(). The controls only show what those rows say.
 
 local NS = KoboldsShinyNS
+if not NS then return end
 local UI = KoboldsShinyUI
 local E = NS.E
 local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min

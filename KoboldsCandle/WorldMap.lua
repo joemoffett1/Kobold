@@ -23,8 +23,8 @@
 --   A = WM.adapter:  A.wm(), A.canvas(), A.size(), A.scale(), A.mapId(), A.mapType(id), A.zoneKey([env]),
 --                    A.shown(), A.logOrder(), A.levels() (fresh)  -- every call guarded, every answer checked
 --   WM.debug() -> lines            what the adapter found (read by the tests; the word /candle map debug went 2026-12-13)
---   WM.wikiButton()                the one "Compendium" button on the map window, at the map's top left (M1-035,
---                                  M1-069); WM.pressCompendium() is its click (Candle's window at the map shown with
+--   WM.wikiButton()                "Compendium" and the Marks filter at the map's top left (M1-035, M1-069, M1-080).
+--                                  WM.pressCompendium() handles Compendium (Candle's window at the map shown with
 --                                  the hub on, else the Compendium opened or closed)
 --   WM.newMenu(parent, host) / WM.paintMenuOf(menu)   the Marks menu on a frame of ours (Candle's window's "Marks"):
 --                                  every switch of what Candle's map shows, people and places too (S24,
@@ -171,6 +171,8 @@ function WM.set(key, v)
   key = WM.ALIAS[key] or key
   if key ~= "on" and DEF[key] == nil then return false end
   settings()[key] = v == true
+  -- Quest pins have their own map hooks. Refresh them even if the player hasn't moved the map.
+  if key == "on" and isTable(NS.Pins) and isFn(NS.Pins.worldRefresh) then pcall(NS.Pins.worldRefresh) end
   signal("settings")
   return true
 end
@@ -638,18 +640,17 @@ function WM.openLine()
 end
 
 ---------------------------------------------------------------------------------------------------------------
--- The Marks menu (on Candle's own window) and the one "Compendium" button on the game's map window
+-- The Marks menu on Candle's window, Compendium and the Marks filter on the game's map
 ---------------------------------------------------------------------------------------------------------------
 -- The candle button and its menu on the game's map, and the menu's "game" half (Open Candle, the level-up line,
 -- "soon", the minimap button: each is also a row of the settings panel), came off the game's map with slice S10 of
--- the one-window plan (2026-12-13; the owner: "I still have 2 different maps"). What is left there of ours is one
--- "Compendium" button, and the quest marks (WorldMarks.lua) until the owner rules on them (ticket M1-080-D1).
+-- the one-window plan (2026-12-13). The filter beside Compendium switches marks and pins together (M1-080-D1).
 
 local function K() return NS.Skin end
 local function call(o, m, ...) if isTable(NS.Skin) then return NS.Skin.call(o, m, ...) end return false end
 -- the Compendium button's record (kept here, never on the game's frames): wiki = the button, wikiOf = the map window
 -- it was made on, anchor = what it hangs on, level = its frame level
-local btn = { wiki = false, wikiOf = false, anchor = false, level = false }
+local btn = { wiki = false, wikiOf = false, marks = false, anchor = false, level = false }
 WM.btn = btn
 
 -- where the button hangs: the canvas's parent (the scroll area; taken as not moving when the map is dragged or
@@ -662,22 +663,17 @@ local function buttonAnchor(wm)
 end
 
 local MENU_W, ROW_H = 250, 20
--- S24: the most rows in one column; past it the menu wraps into columns side by side, growing to the left of the
--- button it hangs from. Measured off-game (tests/lua/hubmarksmenu_mock.lua part B): with the window at its smallest
--- (940 x 560) the hub's Marks button leaves 467 below it inside the window, room for 22 rows (12 + 22 x 20 = 452). The
--- menu has 15 rows with every data folder installed (10 before S24), so it is one column. A second column would need
--- 492 across and the map at that size has about 350 to the button's left: past 22 rows, look again.
+-- The hub menu opens above the Marks button. The smallest window leaves 350 UI units
+-- above it, so 22 rows need a 15-unit pitch (12 + 22 * 15 = 342). Keep the 12-unit
+-- checkboxes and use the regular pitch whenever there is room.
 WM.MENU_MAX_ROWS = 22
--- With the hub on, the rows close up (down to MENU_MIN_ROW) so the menu ends inside the map's box when it can: at the
--- smallest window the box leaves 295 under the button, so 15 rows stand at 18 and 16 rows at 17 (S24 fix round).
--- Below 16 a row is too tight for its 12 px box; then the menu runs past the map's foot, still inside the window.
-WM.MENU_MIN_ROW = 16
+WM.MENU_MIN_ROW = 15
 WM.MENU_INDENT = 14          -- a people layer's row under the "People and places" switch
 local menus = setmetatable({}, { __mode = "k" })   -- every menu WM.newMenu made (one today: the window's)
 
--- People and places on Candle's map (People.lua; slice S24, ticket M1-075): its master switch and its four layers,
+-- People and places on Candle's map (People.lua; slice S24, ticket M1-075): its master switch and its layers,
 -- through People's own readers and setters, so the menu and the Settings panel's rows are one saved value shown in
--- two places. Nothing when People.lua is not loaded. Defaults are People's (all on); nothing here changes one.
+-- two places. Nothing when People.lua is not loaded. Defaults are People's; nothing here changes one.
 local function peopleItems(items)
   local P = NS.People
   if not (isTable(P) and isFn(P.on) and isFn(P.setOn) and isFn(P.layer) and isFn(P.setLayer) and isTable(P.LAYERS)) then
@@ -696,13 +692,17 @@ local function peopleItems(items)
 end
 
 -- The Marks menu's entries (Candle's own window, WM.newMenu(frame, "window")): the layers, people and places (S24),
--- the game's map switch (the marks there stay until D1), the detailed map's two switches and the boss marks. A layer's
+-- the game's map switch, the detailed map's two switches and the boss marks. A layer's
 -- tick is what Candle's own map shows; a click saves it for both maps. The same menu with the hub on or off.
 local function menuItems()
   local host = "window"
   local items = {}
+  local view = NS.Window and NS.Window.view
+  local hidden = view and view.hiddenLow or 0
   for _, l in ipairs(WM.LAYERS) do
-    items[#items + 1] = { key = l.key, text = l.label, on = function() return WM.layer(l.key, host) end,
+    local label = l.label
+    if l.key == "low" and hidden > 0 then label = label .. " (" .. hidden .. " hidden)" end
+    items[#items + 1] = { key = l.key, text = label, on = function() return WM.layer(l.key, host) end,
       click = function() WM.set(l.key, not WM.layer(l.key, host)) end }
   end
   peopleItems(items)
@@ -775,14 +775,23 @@ function WM.setShowNotInGame(on)
 end
 
 -- One menu's rows on its frame m (a frame of ours); rows is the menu's own row pool; host picks the entries.
-local function paintRows(m, rows, host, again, room)
+-- legend (M1-238): true for Candle's own window with the hub on: the marks' legend ("take / hard for you /
+-- repeatable / hand in") is the menu's last line, under a thin rule (NS.HubMapTools builds and places it; it takes
+-- no mouse). Its height is counted before the rows' pitch, so the menu still ends inside the map's box.
+local function paintRows(m, rows, host, again, room, legend)
   local items = menuItems(host)
   local Sk = K()
+  local T = NS.HubMapTools
+  local footH = 0
+  if legend and isTable(T) and isFn(T.legendHeight) then
+    local okF, fh = pcall(T.legendHeight, m, MENU_W)
+    footH = okF and num(fh) or 0
+  end
   -- the row pitch: ROW_H, or less (not under WM.MENU_MIN_ROW) when the room under the button inside the hub's map box
   -- is shorter than the menu (the window at its smallest)
   local pitch = ROW_H
   if room and #items > 0 then
-    pitch = math.max(WM.MENU_MIN_ROW, math.min(ROW_H, floor((room - 12) / #items)))
+    pitch = math.max(WM.MENU_MIN_ROW, math.min(ROW_H, floor((room - 12 - footH) / #items)))
   end
   -- one column up to WM.MENU_MAX_ROWS; past it, as many columns as needed, the rows shared out evenly
   local most = math.max(1, tonumber(WM.MENU_MAX_ROWS) or 22)
@@ -870,13 +879,26 @@ local function paintRows(m, rows, host, again, room)
   for i = #items + 1, #rows do call(rows[i].b, "Hide") end
   local cols = math.max(1, math.ceil(#items / perCol))
   local tall = math.min(#items, perCol)
-  call(m, "SetSize", MENU_W + (cols - 1) * (MENU_W - 8), 12 + tall * pitch)
-  return items, cols, pitch
+  local rowsH = 12 + tall * pitch
+  if isTable(T) and isFn(T.legendPlace) then pcall(T.legendPlace, m, footH > 0 and rowsH or nil, MENU_W, lv) end
+  call(m, "SetSize", MENU_W + (cols - 1) * (MENU_W - 8), rowsH + footH)
+  return items, cols, pitch, footH
 end
 
--- The room the menu has inside the hub's map box: from the bottom of the button it hangs from (its first point's
--- frame, offset as set) down to the map box's bottom (NS.Window.hubHolder("mapTools"), the holder over the map's box).
+-- the hub is on (asked safely) -> boolean
+local function hubOn()
+  local Hub = NS.Hub
+  if not (isTable(Hub) and isFn(Hub.on)) then return false end
+  local ok, on = pcall(Hub.on)
+  return ok and on == true
+end
+
+-- The room the menu has with the hub on: from the bottom of the button it hangs from (its first point's frame, offset
+-- as set) down to WM.MENU_FOOT above the window's bottom edge (NS.Window.hubHolder("window")). Until M1-238 the
+-- button was in a strip under the map and the room was the map's box; now the button is on the top bar, often over
+-- the column, and the menu is a popup under it: the window is what it must stay inside.
 -- nil with the hub off (the old window keeps its 20 pitch, as before S24) or when either edge cannot be read.
+WM.MENU_FOOT = 4
 local function menuRoom(m)
   local Hub, W = NS.Hub, NS.Window
   local okH, on = false, false
@@ -884,11 +906,12 @@ local function menuRoom(m)
   if not (okH and on == true and isTable(W) and isFn(W.hubHolder) and has(m, "GetPoint")) then return nil end
   local okP, _, rel, _, _, y = pcall(m.GetPoint, m, 1)
   if not (okP and isTable(rel)) then return nil end
-  local okB, holder = pcall(W.hubHolder, "mapTools")
+  local okB, holder = pcall(W.hubHolder, "window")
   if not (okB and isTable(holder)) then return nil end
   local top, foot = num(get1(rel, "GetBottom")), num(get1(holder, "GetBottom"))
   if not (top and foot) then return nil end
   top = top + (num(y) or 0)
+  foot = foot + (tonumber(WM.MENU_FOOT) or 0)
   if top - foot <= 0 then return nil end
   return top - foot
 end
@@ -914,9 +937,10 @@ function WM.paintMenuOf(menu)
   local function again() WM.paintMenuOf(menu) end
   local okR, room = pcall(menuRoom, menu.frame)
   room = okR and room or nil
-  local ok, items, cols, pitch = pcall(paintRows, menu.frame, menu.rows, menu.host, again, room)
+  local ok, items, cols, pitch, footH = pcall(paintRows, menu.frame, menu.rows, menu.host, again, room,
+    menu.host == "window" and hubOn())
   if not ok then lastErr = "menu: " .. tostring(items) return nil end
-  menu.items, menu.cols, menu.pitch, menu.room = items, cols or 1, pitch or ROW_H, room
+  menu.items, menu.cols, menu.pitch, menu.room, menu.legendH = items, cols or 1, pitch or ROW_H, room, footH or 0
   return menu.items
 end
 WM.MENU_W, WM.MENU_ROW = MENU_W, ROW_H
@@ -983,7 +1007,15 @@ function WM.pressCompendium()
   return nil
 end
 
--- puts the button at its own fixed place, the map's top left (WM.BUTTON), above every pin of the game's and our marks
+-- All four controls (here, the Marks menu, Settings and /candle map) read the same saved choice.
+local function paintFilter()
+  if not btn.marks then return end
+  local on = WM.on()
+  K().setLabel(btn.marks, on and "Marks on" or "Marks off")
+  K().setOn(btn.marks, on)
+end
+
+-- Both controls stay above the pins, anchored to each other so the player's font sets the spacing.
 function WM.placeWiki()
   local b = btn.wiki
   local wm = A.wm()
@@ -992,6 +1024,11 @@ function WM.placeWiki()
   K().place(b, "TOPLEFT", anchor, "TOPLEFT", WM.BUTTON.x, WM.BUTTON.y)
   local lv = WM.levels(wm)
   call(b, "SetFrameLevel", lv.top)
+  if btn.marks then
+    K().place(btn.marks, "TOPLEFT", b, "TOPRIGHT", 4, 0)
+    call(btn.marks, "SetFrameLevel", lv.top)
+    paintFilter()
+  end
   btn.anchor, btn.level = what, lv.top
 end
 
@@ -1005,6 +1042,15 @@ function WM.wikiButton()
   local ok, b = pcall(Sk.chip, wm, "Compendium", function() WM.pressCompendium() end)
   if not ok or not isTable(b) then return nil end
   btn.wiki, btn.wikiOf = b, wm
+  local made, filter = pcall(Sk.chip, wm, "", function() WM.set("on", not WM.on()) end)
+  btn.marks = made and isTable(filter) and filter or false
+  if btn.marks and isFn(filter.HookScript) then
+    pcall(filter.HookScript, filter, "OnEnter", function(me)
+      pcall(Sk.tipShow, me, { { text = "Candle's quest marks and pins" },
+        { text = "Click to show or hide them on the game's map.", colour = Sk.C.dim } })
+    end)
+    pcall(filter.HookScript, filter, "OnLeave", function() pcall(Sk.tipHide) end)
+  end
   if isFn(b.HookScript) then
     pcall(b.HookScript, b, "OnEnter", function(me)
       local Hub = NS.Hub
@@ -1106,7 +1152,7 @@ function WM.command(rest)
       local st = M.stats()
       say("  last drawn: " .. st.givers .. " giver marks, " .. st.spots .. " objective spots" .. (st.zone and (" on " .. st.zone) or "") .. ".")
     end
-    say("  /candle map on|off, /candle map <take|log|spots|notyet|done|unsure> on|off.")
+    say("  /candle map on|off, /candle map <take|log|spots|notyet|done|unsure|low> on|off.")
     return
   end
   if rest == "on" or rest == "off" then
@@ -1121,7 +1167,7 @@ function WM.command(rest)
     say("map marks, " .. word .. ": " .. val .. ".")
     return
   end
-  say("/candle map: on | off | take|log|spots|notyet|done|unsure on|off.")
+  say("/candle map: on | off | take|log|spots|notyet|done|unsure|low on|off.")
 end
 
 if isFn(NS.command) then
@@ -1148,5 +1194,7 @@ WM.listen(function(why)
     WM.placeWiki()
   elseif why == "size" then
     WM.placeWiki()
+  elseif why == "settings" then
+    paintFilter()
   end
 end)

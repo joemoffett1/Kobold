@@ -330,12 +330,13 @@ Dungeon.layer = {
   place = function(holder, ctx)
     local p = parts[holder]
     if not p then return end
-    local okC, cap = pcall(Dungeon.caption, ctx)
+    local okC, cap, short = pcall(Dungeon.caption, ctx)
     cap = okC and cap or nil
     Dungeon.shown = cap
+    Dungeon.shownShort = (cap and type(short) == "string") and short or nil
     -- THE ONE WINDOW (the owner, in game, 2026-12-14: nothing of ours lies on the map): with the hub's layout applied
-    -- the caption is not drawn here. Dungeon.shown still says it, and the strip under the map (HubMapTools.lua)
-    -- says it with the map's other notes: one line, cut by the game when too long, whole in its tooltip.
+    -- the caption is not drawn here. Dungeon.shown still says it, and the map's tools on the top bar
+    -- (HubMapTools.lua, M1-238) say it: the "i" mark's first note, written beside the mark where the bar holds it.
     Dungeon.captionOnMap = not (isFn(Dungeon.hubShown) and Dungeon.hubShown() == true)   -- hubShown: S26's, below
     if cap and not Dungeon.captionOnMap then
       skinCall(p.text, "Hide")
@@ -368,7 +369,7 @@ Dungeon.layer = {
   end,
   hide = function(holder)
     local p = parts[holder]
-    Dungeon.shown = nil
+    Dungeon.shown, Dungeon.shownShort = nil, nil
     if not p then return end
     skinCall(p.text, "Hide")
     if p.bg then skinCall(p.bg, "Hide") end
@@ -449,12 +450,9 @@ Dungeon.ART = {
   { key = "ahnqiraj", name = "Ahn'Qiraj Temple", folder = "AhnQiraj", floors = { 1, 2, 3 }, id = 531, zones = { "m320" } },
   { key = "naxxramas", name = "Naxxramas", folder = "Naxxramas", floors = { 1, 2, 3, 4, 5, 6 }, id = 533, ids = { 2921 }, zones = { "m166" } },
 }
--- WHICH SCHOLOMANCE PICTURE SET CANDLE DRAWS (ticket P2-052). The client holds two folders, "Scholomance" and
--- "ScholomanceOLD", four floors each. The data's measurements (KoboldDB_Maps) are for "ScholomanceOLD"; which of
--- the two is the dungeon players walk in has NOT been seen in game. This is the one place to change it: write
--- "ScholomanceOLD" here and Candle draws that set, and the bosses and quest places go onto its floors by themselves.
--- (The line of Dungeon.ART above stays as it is: the workshop's test reads it.)
-Dungeon.SCHOLOMANCE_FOLDER = "Scholomance"
+-- P3-066. Both folders contain four floors, but only the original layout matches the
+-- measured rooms and boss positions. Keep the entry above intact for the workshop.
+Dungeon.SCHOLOMANCE_FOLDER = "ScholomanceOLD"
 for _, a in ipairs(Dungeon.ART) do
   if a.key == "scholomance" then a.folder = Dungeon.SCHOLOMANCE_FOLDER end
 end
@@ -886,11 +884,15 @@ end
 
 -- The caption on an art map (ctx.art = CandleMap's art table): inside that dungeon, what is still true; inside
 -- another instance, that this map is not where the character is; outside, nothing.
+-- (M1-238) A second answer where the caption asks something of the player: those words alone, for a place too narrow
+-- for the whole caption (the hub's top bar: Dungeon.shownShort).
+Dungeon.PICK_FLOOR = "Pick the floor you are on."
 function Dungeon.artCaption(art)
   local h = Dungeon.artHere()
   if h and isTable(art) and h.key == art.art then
+    local floors = (tonumber(art.floors) or 1) > 1
     return "You are inside " .. h.name .. ".\nThe game gives no position here"
-      .. ((tonumber(art.floors) or 1) > 1 and ": pick the floor you are on." or ".")
+      .. (floors and ": pick the floor you are on." or "."), floors and Dungeon.PICK_FLOOR or nil
   end
   return Dungeon.noMapCaption()
 end
@@ -912,7 +914,6 @@ Dungeon.BOSS_TITLE = "Bosses"
 Dungeon.BOSS_NO_PLACES = "Nobody has recorded where these bosses stand yet."
 -- the original dungeons (P2-052): the words after a name, and the closing line of a floor nothing can be placed on
 Dungeon.BOSS_OFF_MAP = "not on this map"
-Dungeon.BOSS_UNSURE = ", unsure"
 Dungeon.BOSS_NO_BOX = "No boss is marked on this floor: Candle's data cannot place anything on this picture."
 -- the list's measures in pixels: its width, the gap to the map's edge, the room kept for the chips above it and
 -- for the caption and the entrance note at the map's foot, a line, the head, the closing line (up to three lines)
@@ -1102,7 +1103,7 @@ function Dungeon.bossList(id, view)
         if info.offMap then
           row.note, row.dim = Dungeon.BOSS_OFF_MAP, true
         elseif fit.n > 1 then
-          row.note = Dungeon.floorWords(info.floors) .. (info.unsure and Dungeon.BOSS_UNSURE or "")
+          row.note = Dungeon.floorWords(info.floors)
         end
       end
       rows[#rows + 1] = row
@@ -1219,23 +1220,13 @@ Dungeon.BOSS_LAYER = "dungeon-bosses"
 Dungeon.BOSS_MARK = { size = 18, dot = 6, lit = 26, reach = 10, every = 0.2,
   ring = "Interface\\AddOns\\KoboldsCandle\\Art\\pin_ring.tga", disc = "Interface\\AddOns\\KoboldsCandle\\Art\\dot.tga",
   colour = { 0.96, 0.92, 0.82 }, litColour = { 1.00, 0.82, 0.00 }, unsureAlpha = 0.55, same = 9 }
-Dungeon.BOSS_KEY_WORD = "boss, not confirmed"
+Dungeon.BOSS_KEY_WORD = "boss"
 Dungeon.BOSS_NOT_PLACED = "not placed"
 Dungeon.BOSS_TIP = {
-  met = "Other players met this boss here.",
-  unconfirmed = "We have not confirmed it ourselves.",
-  oneFight = "Seen in one fight only.",
-  walks = "This boss walks: this is only the first place it was met.",
-  credit = "Place: Efficient Games (EG Link), CC BY 4.0.",
-  -- the original dungeons (P2-052)
-  original = "This place is from the original game's data (2006).",
-  unseen = "It has not been seen in WoW Forever.",
-  floorUnsure = "Its floor is not certain: ",
-  journal = "Floor from the dungeon journal addon, not seen by us.",
+  walks = "This boss walks.",
+  floorUnsure = "Possible location on ",
   group = "A fight against several: this is the middle of them.",
   summoned = "A summoned boss: this is where the fight starts.",
-  far = "Players and the original game disagree about this place.",
-  creditOriginal = "Place: CMaNGOS classic-db (the original game), GPLv3.",
   wanted = "Wanted for: ",
 }
 
@@ -1313,49 +1304,27 @@ end
 
 local function bossTipOne(m, rows)
   local T = Dungeon.BOSS_TIP
-  local dim = isTable(NS.Skin) and isTable(NS.Skin.C) and NS.Skin.C.dim or { 0.7, 0.7, 0.7 }
   rows[#rows + 1] = { text = m.name, colour = { 1, 0.82, 0 } }
-  if m.unconfirmed then
-    rows[#rows + 1] = { text = T.met }
-    rows[#rows + 1] = { text = T.unconfirmed }
-  end
-  if m.unseen then
-    rows[#rows + 1] = { text = T.original }
-    rows[#rows + 1] = { text = T.unseen }
-  end
   if m.floorUnsure and isTable(m.floors) then
     rows[#rows + 1] = { text = T.floorUnsure .. tostring(Dungeon.floorWords(m.floors)) .. "." }
-  elseif m.fromJournal then
-    rows[#rows + 1] = { text = T.journal }
   end
   if m.group then rows[#rows + 1] = { text = T.group } end
   if m.summoned then rows[#rows + 1] = { text = T.summoned } end
-  if m.far then rows[#rows + 1] = { text = T.far } end
-  if m.oneFight then rows[#rows + 1] = { text = T.oneFight } end
   if m.walks then rows[#rows + 1] = { text = T.walks } end
   -- a new dungeon: the quests shown that ask for this boss (P2-054)
   for _, q in ipairs(isTable(m.quests) and m.quests or {}) do
     rows[#rows + 1] = { text = T.wanted .. tostring(q.name or ("quest " .. tostring(q.id))), colour = { 1, 0.82, 0 } }
   end
-  if not m.oneFight and m.fights and m.fights > 1 then
-    rows[#rows + 1] = { text = ("Seen in %d fights%s."):format(m.fights,
-      (m.players and m.players > 1) and (", by at least " .. m.players .. " players") or ""), colour = dim }
-  end
-  return dim
 end
 function Dungeon.bossTip(m)
   if not isTable(m) then return {} end
   local list = m.name and { m } or m
-  local rows, dim, credit, credit2 = {}, nil, false, false
+  local rows = {}
   for _, one in ipairs(list) do
     if isTable(one) and type(one.name) == "string" then
-      dim = bossTipOne(one, rows)
-      credit = credit or one.source == "eg-link"
-      credit2 = credit2 or one.source == "cmangos"
+      bossTipOne(one, rows)
     end
   end
-  if credit then rows[#rows + 1] = { text = Dungeon.BOSS_TIP.credit, colour = dim } end
-  if credit2 then rows[#rows + 1] = { text = Dungeon.BOSS_TIP.creditOriginal, colour = dim } end
   return rows
 end
 
@@ -1363,6 +1332,7 @@ end
 local bossPools = setmetatable({}, { __mode = "k" })        -- holder -> { frames = { rec } }
 local bossNow = nil                                         -- { holder, pool, n }: what is drawn now
 local bossLit = nil
+local bossHold = nil  -- a click that switches views, until the cursor moves
 function Dungeon.bossPoolOf(holder) return bossPools[holder] end     -- the tests read the marks' frames
 
 local function bossFrame(pool, holder, i)
@@ -1468,7 +1438,7 @@ function Dungeon.bossLitNow() return bossLit end
 
 function Dungeon.bossLight(id)
   if id == bossLit then return end
-  bossLit = id
+  bossLit, bossHold = id, nil
   if Dungeon.bossView then Dungeon.bossView.lit = id end
   if not bossNow then return end
   for i = 1, bossNow.n do
@@ -1516,12 +1486,16 @@ local function numOf(o, m)
   local ok, v = pcall(fn, o)
   return ok and type(v) == "number" and v or nil
 end
+local function cursorPosition()
+  local GC = rawget(_G, "GetCursorPosition")
+  if not isFn(GC) then return nil end
+  local ok, x, y = pcall(GC)
+  if ok then return tonumber(x), tonumber(y) end
+end
 -- the cursor in a frame's own pixels from its top left -> x, y | nil
 local function cursorIn(frame)
-  local GC = rawget(_G, "GetCursorPosition")
-  if not (isFn(GC) and isTable(frame)) then return nil end
-  local okC, cx, cy = pcall(GC)
-  cx, cy = okC and tonumber(cx) or nil, okC and tonumber(cy) or nil
+  if not isTable(frame) then return nil end
+  local cx, cy = cursorPosition()
   local scale, left, top = numOf(frame, "GetEffectiveScale") or 1, numOf(frame, "GetLeft"), numOf(frame, "GetTop")
   if not (cx and cy and left and top and scale > 0) then return nil end
   return cx / scale - left, top - cy / scale
@@ -1561,6 +1535,18 @@ local function bossBothOff()
   end
 end
 
+-- The legacy list can move when a boss opens another floor. The mark that lands under the old row
+-- (Lord Pythas when Skum opens the whole caves) is not a new hover until the cursor moves.
+function Dungeon.bossClick(id, map, to)
+  Dungeon.bossLight(id)
+  bossHold = nil
+  if not to then return end
+  bossUntip()
+  bossBothOff()
+  local x, y = cursorPosition()
+  if x and y then bossHold = { x = x, y = y, map = map, floor = to } end
+end
+
 function Dungeon.bossHover(off)
   local W = NS.Window
   local function rowLight(id)
@@ -1572,6 +1558,14 @@ function Dungeon.bossHover(off)
     Dungeon.bossLight(nil)
     rowLight(nil)
     return nil
+  end
+  if bossHold then
+    local v = isTable(W) and isTable(W.view) and W.view.bosses
+    local x, y = cursorPosition()
+    if v and v.map == bossHold.map and v.floor == bossHold.floor and x == bossHold.x and y == bossHold.y then
+      return "name", bossLit
+    end
+    bossHold = nil
   end
   -- 1. a name of the boss list: its mark lights
   local built = isTable(W) and isFn(W.built) and W.built() or nil
@@ -1729,6 +1723,10 @@ Dungeon.bossLayer = {
   place = function(holder, ctx)
     local pool = bossPools[holder]
     if not pool then return 0 end
+    -- The first floor may be empty (Scholomance). Listen for a pick on another
+    -- floor even if this is the first dungeon opened since login.
+    local hub = isTable(ctx) and isTable(ctx.art) and hubShown()
+    if hub then Dungeon.bossListen() end
     local model = isTable(ctx) and Dungeon.bossMarksOn(ctx.art) or nil
     if not (model and isFn(ctx.toPixel)) then
       bossHideAll(holder)
@@ -1747,10 +1745,7 @@ Dungeon.bossLayer = {
     end
     -- (S26) the hub on: each mark carries its boss's number (the Bosses tab's and the dungeon page's)
     local numbers = nil
-    if hubShown() then
-      numbers = Dungeon.bossNumbers(ctx.art.zoneKey or ctx.art.art) or false
-      Dungeon.bossListen()
-    end
+    if hub then numbers = Dungeon.bossNumbers(ctx.art.zoneKey or ctx.art.art) or false end
     local rings = {}
     for i, m in ipairs(model.marks) do
       local rec = bossFrame(pool, holder, i)

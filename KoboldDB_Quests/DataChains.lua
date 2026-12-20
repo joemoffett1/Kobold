@@ -10,7 +10,7 @@ KoboldDB.raw.quests = KoboldDB.raw.quests or {}
 local R = KoboldDB.raw.quests
 R.chains = {
   v = 1,
-  stamp = { built = "2026-12-14", questiedb = "736bca3f9b8bfc67db6f7c05274d73d005e1ba44", quests = 5612, questsH = 938 },
+  stamp = { built = "2026-12-15", questiedb = "736bca3f9b8bfc67db6f7c05274d73d005e1ba44", quests = 5612, questsH = 938 },
   named = {
     { key = "onyxia", name = "Onyxia's Lair attunement", kind = "attunement", estimate = false, series = false, A = { 6502 }, H = { 6602 } },
     { key = "naxxramas", name = "Naxxramas attunement", kind = "attunement", estimate = false, series = false, A = { 9121, 9122, 9123 }, H = { 9121, 9122, 9123 } },

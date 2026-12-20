@@ -25,7 +25,11 @@
 --   SV.compendiumThere() -> bool          the Compendium part is installed (NS.WikiData.compendium)
 --   SV.placeId(zoneKey) -> map number     a zone as the Compendium names a place ("m1429" -> 1429)
 --   SV.indexCounts(side)                  { quests, creatures, items, zones, prebuilt, ready }
---   SV.start(text, env) -> job            a search stepped a slice at a time: job:step([budget]) -> done, job.res
+--   SV.start(text, env [, opts]) -> job   a search stepped a slice at a time: job:step([budget]) -> done, job.res
+--                                        opts.suggest adds the hub dropdown's log and objective ranking only
+--                                        opts.lane names the caller's lane (default "main"; the hub's list "suggest"):
+--                                        a job takes buffers only from an older job of its own lane (M1-222); SV.query's
+--                                        lane is "query"
 --   SV.query(text, env) -> res            the whole search at once: { text, folded, short, quests, people, items,
 --                                         zones, found, listed, hidden, notInGame, ms }
 --   SV.rows(res, group, upto)             a group's rows made up to `upto` (only the first SV.CAP are made at once)
@@ -42,7 +46,7 @@ local SV = NS.SearchView or {}
 NS.SearchView = SV
 
 local type, pairs, ipairs, pcall, tostring, tonumber = type, pairs, ipairs, pcall, tostring, tonumber
-local floor, max, min = math.floor, math.max, math.min
+local floor, max, min, huge = math.floor, math.max, math.min, math.huge
 
 local function isTable(x) return type(x) == "table" end
 local function isFn(x) return type(x) == "function" end
@@ -66,19 +70,24 @@ SV.MAX_QUESTS = 1e9   -- but Quests lists every match, as before M1-038 ("Show a
 SV.SCAN = 8000        -- names (or candidates) a step of a search looks at (a search is a job stepped a frame at a
                       -- time: a whole pass over about 38,000 names is 5 steps; a letter typed onto the last text, 1)
 SV.SELECT = 1500      -- candidates a step of a search ranks at most (a rank costs more than a scan's test)
-SV.ORDER = 150        -- quests a step puts in order at most (about 10 comparisons each; and SV.STEP_MS) (Quests keeps every match: its order is a step of its own)
+SV.ORDER_RUN = 8      -- the order stage sorts runs of this many by insertion, then merges them (M1-222)
+SV.ORDER_CHECK = 32   -- and looks at the clock every this many moves: a step stops on the clock, not on a count
 SV.STEP_MS = 4        -- and a step stops early once it has taken this long (the game's clock, debugprofilestop),
                       -- looked at every SV.CHECK names: a slow client does less a frame, never a longer frame
-SV.CHECK = 1000
-SV.CHECK_FILTER = 32  -- with filter keys (M1-050) a candidate reads records: the clock is looked at every 32 of them
+SV.CHECK = 512        -- plain name matches
+SV.CHECK_PROBE = 64   -- the same for a probe of the look (M1-197): it is given what is left of a step, so it must
+                      -- end close to its time; what it reads after its last look at the clock is this much at most
+SV.CHECK_FILTER = 8   -- filters can decode records
+SV.CHECK_RANK = 4     -- unfiltered ranking can still read pages or a second folded name
+-- Leave room for the final clock interval and progress updates. The DB
+-- reader and place-level index each process a whole chunk before returning.
+local function allowance(chunked) return max(0, SV.STEP_MS - (chunked and 1 or 0.25)) end
 SV.NARROW = true      -- a text that only grew since the last whole scan tests only that scan's candidates
-SV.HIDE_NOT_IN_GAME = false -- true: quests Model.notInGameHidden hides are left out of a search by name (and
-                      -- counted). false (the owner's P3-051-D2: "still found by search, greyed, with the label"):
-                      -- found and labelled. Which one stands is the owner's question M1-038-D1.
+SV.HIDE_NOT_IN_GAME = true -- M2-012-D1: the Settings switch restores name matches. Direct quest IDs still work.
 -- the kinds NS.Wiki.open(kind, id) is called with, per group (the Compendium page of a result; M1-038): the
 -- Compendium's own kind names (notes/wiki.md: its links use { kind = "place", id = 1422 }); a zone opens as a place
 -- by its map number (SV.placeId: "m1429" -> 1429)
-SV.WIKI_KIND = { quests = "quest", people = "creature", items = "item", zones = "place" }
+SV.WIKI_KIND = { quests = "quest", people = "creature", items = "item", zones = "place", spells = "spell" }
 SV.OTHER_SIDE = false  -- false: the other faction's quests are left out (and counted); true: listed (review V9)
 SV.RERUN_GAP = 1      -- a name that arrived and changes what matches runs the search again at most once a second
 SV.SUB = 30           -- quests listed under an unfolded person or item at most
@@ -235,27 +244,45 @@ local world = nil
 SV.stats = { slices = 0, built = {}, last = nil, lastMs = nil, lastAt = nil, most = 0, finds = 0, jobs = 0,
   steps = 0, mostScores = 0, reruns = 0, refolds = 0, mostWorld = 0, narrowed = 0, scans = 0 }
 
-SV.KIND = { quest = 1, npc = 2, item = 3, zone = 4, faction = 5, class = 6, race = 7, profession = 8 }
+SV.KIND = { quest = 1, npc = 2, item = 3, zone = 4, faction = 5, class = 6, race = 7, profession = 8, spell = 11 }
 -- by kind. 5 .. 8 (M1-050): factions (the ready-made list's kind 5), classes, races and professions (added here from
 -- the Compendium part's game tables); 9 and 10 are not kinds of the list but the zones split in the Compendium's
 -- search (dungeons and raids, battlegrounds: a zone's sort key is its kind order). Candle's own Search view keeps
--- its four groups: it never takes 5 .. 10 (the job's `wide`, SV.host()).
-local GROUP = { "quests", "people", "items", "zones", "factions", "classes", "races", "profs", "dungeons", "bgs" }
+-- its first four groups plus optional player spells (11).
+local GROUP = { "quests", "people", "items", "zones", "factions", "classes", "races", "profs", "dungeons", "bgs", "spells" }
 SV.GROUP = GROUP
 local NGROUP = #GROUP
-local NKIND = 8                                             -- kinds the world list holds
 SV.WIKI_KIND_WIDE = { factions = "faction", classes = "class", races = "race", profs = "profession" }
 local ZONE_ORDER = { zone = 0, dungeon = 1, raid = 2, battleground = 3, category = 4 }
 
 local gen = 0          -- grows when a folded name changes: a scan made before it is not narrowed from
-local bufs, lastBuf    -- the two scan buffers (reused, never made again) and the one holding the last whole scan
-local heaps            -- the top-N of each group (reused)
+-- A lane is what one caller's live search works in: its two scan buffers, its top-N heaps (with the order stage's two
+-- index arrays) and its marks of the quests already counted, all reused, never made again (M1-222). A new job in a lane
+-- takes them from the lane's older job, which that caller has dropped. Two callers live at once (the results' SV.run
+-- and the suggestion list, opts.lane "suggest") each keep their own lane, so neither takes the other's work: they once
+-- shared one set and restarted each other for ever. SV.query (chat, tests) has a lane of its own ("query").
+local lanes            -- by name
+local lastScan         -- the last whole scan of any lane: a longer text narrows from it
+local function laneOf(name)
+  local l = lanes[name]
+  if not l then
+    l = { name = name, bufs = { { n = 0, idx = {} }, { n = 0, idx = {} } }, last = nil, heaps = {}, hid = {} }
+    for g = 1, NGROUP do l.heaps[g] = { n = 0, c = {}, s = {}, w = {}, k = {}, f = {}, tie = {} } end
+    l.heaps.a, l.heaps.b = {}, {}
+    lanes[name] = l
+  end
+  return l
+end
+SV.laneOf = laneOf
+-- every scan made so far is no longer narrowed from (the index was built again or a name refolded)
+local function forgetScans()
+  lastScan = nil
+  for _, l in pairs(lanes) do l.last = nil end
+end
 
 local function freshBuffers()
-  bufs = { { n = 0, idx = {} }, { n = 0, idx = {} } }
-  lastBuf = nil
-  heaps = {}
-  for g = 1, NGROUP do heaps[g] = { n = 0, c = {}, s = {}, w = {}, k = {}, f = {} } end
+  lanes = {}
+  lastScan = nil
 end
 freshBuffers()
 
@@ -311,7 +338,7 @@ end
 local function ourIndex(side)
   local o = ours[side]
   if not o then
-    o = { pos = 1, ready = false, quests = {}, reward = {}, byId = {}, npc = {}, item = {}, wn = {}, wi = {},
+    o = { pos = 1, ready = false, quests = {}, marked = {}, reward = {}, byId = {}, npc = {}, item = {}, wn = {}, wi = {},
       out = { junk = 0, hidden = 0 }, hf = hiddenFn(), cp = compendiumThere() }
     ours[side] = o
   end
@@ -518,7 +545,10 @@ end
 SV.HIDE_KIND = { "quest", "creature", "item", "place", "faction" }   -- 5 (M1-050): a hidden faction is never listed
 local function isLeftOut(w, kind, id, name, hf, folded)
   if hf then
-    local ok, h = pcall(hf, SV.HIDE_KIND[kind], id)   -- a zone by its KEY ("m233"): the part's zone keys (2026-12-13)
+    local ok, h, why = pcall(hf, SV.HIDE_KIND[kind], id)   -- a zone by its KEY ("m233"): the part's zone keys (2026-12-13)
+    if ok and h and kind == 1 and NS.Model and isFn(NS.Model.questExcluded) then
+      h = NS.Model.questExcluded(id, h, why)
+    end
     if ok and h then if w then w.out.hidden = w.out.hidden + 1 end return true end
   end
   -- TEMPORARY rule (see junkName): the fallback when the Compendium part is absent; with it, quests only (M1-053)
@@ -533,14 +563,15 @@ SV.isLeftOut = isLeftOut
 -- what the index was built against: the data parts loaded and the hidden() call (SV.fresh compares)
 local function partsSig()
   local K = rawget(_G, "KoboldDB")
-  local n = 0
-  if isTable(K) and isTable(K.parts) then for _ in pairs(K.parts) do n = n + 1 end end
-  return n
+  if not (isTable(K) and isTable(K.parts)) then return "" end
+  local p = K.parts
+  return table.concat({ tostring(p.Search), tostring(p.Quests), tostring(p.Items), tostring(p.Compendium),
+    tostring(p.Crafts), tostring(p.World), tostring(p.Maps), tostring(K.raw) }, ":")
 end
 
 local function newWorld()
-  return { n = 0, nm = {}, nm2 = {}, kd = {}, id = {}, rk = {}, ready = false, src = nil, at = 1, read = 0, total = 0,
-    counts = { 0, 0, 0, 0, 0, 0, 0, 0 }, skip = {}, prebuilt = false, hasQuests = false, out = { junk = 0, hidden = 0 },
+  return { n = 0, nm = {}, nm2 = {}, kd = {}, id = {}, rk = {}, zl = {}, ready = false, src = nil, at = 1, read = 0, total = 0,
+    counts = { 0, 0, 0, 0, 0, 0, 0, 0, [11] = 0 }, skip = {}, npcAt = {}, prebuilt = false, hasQuests = false, out = { junk = 0, hidden = 0 },
     parts = partsSig(), hf = hiddenFn(), cp = compendiumThere() }
 end
 
@@ -550,6 +581,8 @@ local function add(w, kind, id, f, f2, rk)
   w.n = n
   w.nm[n], w.kd[n], w.id[n], w.rk[n] = f, kind, id, rk or 0
   if f2 and f2 ~= f then w.nm2[n] = f2 end
+  if kind == 2 then w.npcAt[id] = n end
+  if kind == 4 then w.zl[#w.zl + 1] = n end     -- the places, for a nickname or initials typed (M1-197)
   w.counts[kind] = w.counts[kind] + 1
 end
 
@@ -571,7 +604,7 @@ local function addPacked(w, s, id, v)
     hi = scalar(v, p)
     rk = tonumber(hi) or tonumber(lo) or 0
   elseif s.how == "item" and s.quality then     -- name, description, quality
-    local q
+    local _, q
     _, p = scalar(v, p)
     q = scalar(v, p)
     rk = 10 - (tonumber(q) or 0)
@@ -623,21 +656,35 @@ function SV.addExtras(w)
       local ok, ids = pcall(C.factionIds)
       for _, id in ipairs(ok and isTable(ids) and ids or {}) do
         local okF, f = pcall(C.faction, id)
-        if okF and isTable(f) and type(f.name) == "string" and f.shown ~= 0 and f.shown ~= false
+        if okF and isTable(f) and type(f.name) == "string" and (f.shown == 1 or f.shown == true)
             and not isLeftOut(w, 5, id, nil, w.hf) then
           rows[#rows + 1] = { 5, id, f.name, 0 }
         end
       end
     end
   end
-  if #rows == 0 then return 0 end
-  if w.shared then
-    local nm, kd, id, rk = {}, {}, {}, {}
-    for i = 1, w.n do nm[i], kd[i], id[i], rk[i] = w.nm[i], w.kd[i], w.id[i], w.rk[i] end
-    w.nm, w.kd, w.id, w.rk, w.shared = nm, kd, id, rk, nil
-  end
+  if #rows == 0 and not w.abilityIter then return 0 end
   for _, r in ipairs(rows) do add(w, r[1], r[2], SV.fold(r[3]), nil, r[4]) end
   return #rows
+end
+
+-- Both the shared list and the local fallback finish here. Keep the class in
+-- the sort field for class filters. No member, effect or training sweep.
+local function finishExtras(w, t0, ms)
+  if not w.extras then
+    local cd = NS.WikiClassData
+    w.abilitySource = cd and cd.abilitySource and cd.abilitySource()
+    w.abilityIter = w.abilitySource and cd.abilityHeaders()
+    SV.addExtras(w)
+    if ms and clock() - t0 >= ms then return false end
+  end
+  while w.abilityIter do
+    local id, class, name = w.abilityIter()
+    if not id then w.abilityIter = nil break end
+    add(w, 11, id, SV.fold(name), nil, class)
+    if ms and w.counts[11] % 32 == 0 and clock() - t0 >= ms then return false end
+  end
+  return true
 end
 
 -- The adoption runs as a cursor (S14 fix round: its hidden filter read 38,000 names in one go, 14 to 21 ms): a check
@@ -645,7 +692,7 @@ end
 -- SV.ADOPT_CHECK entries. NOTHING of the list is searchable before the whole filter has run: `world` is set only at
 -- the very end (SV.ready is false until then, so a search made meanwhile answers "building"), never a list half
 -- filtered. SV.adoptBegin(l) -> cursor; SV.adoptStep(a, ms) -> done, ok, why (ms nil = to the end).
-SV.ADOPT_CHECK = 500
+SV.ADOPT_CHECK = 128
 function SV.adoptBegin(l)
   local a = { l = l, phase = 0, i = 1 }
   if not isTable(l) then a.done, a.ok, a.why = true, false, "not a table" return a end
@@ -681,7 +728,12 @@ function SV.adoptStep(a, ms)
       if over(i) then a.i = i return false end
     end
     a.phase, a.i = 2, 1
-    if w.hf then a.nm, a.kd, a.id, a.rk, a.m = {}, {}, {}, {}, 0 else a.phase = 3 end
+    -- Without Items, the authoritative item names and IDs are the Quests part's.
+    -- They can differ from the full item table used to make the packed list.
+    if not partLoaded("Items") and partLoaded("Quests") then a.questItems = rawTable("quests", "items") end
+    -- Always copy in the timed walk. Even without a hidden filter the
+    -- extra page names and ability headers need writable arrays.
+    a.nm, a.kd, a.id, a.rk, a.m = {}, {}, {}, {}, 0
   end
   -- 2: hidden() (M1-041) leaves names out: the list copied without them (names only folded: the junk rule, which
   -- reads the name as written, is the list maker's to apply)
@@ -689,7 +741,8 @@ function SV.adoptStep(a, ms)
     local i, m = a.i, a.m
     local nm, kd, id, rk = a.nm, a.kd, a.id, a.rk
     while i <= n do
-      if not SV.HIDE_KIND[w.kd[i]] or not isLeftOut(w, w.kd[i], w.id[i], nil, w.hf) then
+      if not (a.questItems and w.kd[i] == 3)
+          and (not w.hf or not SV.HIDE_KIND[w.kd[i]] or not isLeftOut(w, w.kd[i], w.id[i], nil, w.hf)) then
         m = m + 1
         nm[m], kd[m], id[m], rk[m] = w.nm[i], w.kd[i], w.id[i], w.rk[i]
       end
@@ -698,8 +751,6 @@ function SV.adoptStep(a, ms)
     end
     w.n, w.nm, w.kd, w.id, w.rk = m, nm, kd, id, rk
     a.phase, a.i = 3, 1
-  elseif a.phase == 3 and a.i == 1 and not w.hf then
-    w.shared = true                    -- the arrays are the list's own: SV.addExtras copies them before adding
   end
   -- 3: the counts (a kind this file has no group for, a later list's new kind, is left out, never counted)
   if a.phase == 3 then
@@ -707,26 +758,43 @@ function SV.adoptStep(a, ms)
     while i <= w.n do
       local k = w.kd[i]
       if w.counts[k] then w.counts[k] = w.counts[k] + 1 else w.skip[k] = true end
-      if k == 1 then w.hasQuests = true end
+      if k == 1 then
+        w.hasQuests = true
+        w.questIds = w.questIds or {}
+        w.questIds[w.id[i]] = true
+      end
+      if k == 2 then w.npcAt[w.id[i]] = i end
+      if k == 4 then w.zl[#w.zl + 1] = i end
       i = i + 1
       if over(i) then a.i = i return false end
     end
     a.phase = 4
     if ms and clock() - t0 >= ms then return false end
   end
-  -- 4: the extras, then the list is the world: searchable from here on, not before
-  SV.addExtras(w)
+  -- Reuse the local decoder, still yielding before the list becomes searchable.
+  if a.phase == 4 and a.questItems then
+    local source, count = { kind = 3, how = "qitem" }, 0
+    while true do
+      local key, packed = next(a.questItems, a.itemKey)
+      if not key then break end
+      if type(packed) == "string" then addPacked(w, source, key, packed) end
+      a.itemKey, count = key, count + 1
+      if over(count) then return false end
+    end
+    a.phase = 5
+  end
+  if not finishExtras(w, t0, ms) then return false end
   if not partLoaded("Quests") then w.skip[1], w.skip[2] = true, true end
-  if not partLoaded("Items") and not partLoaded("Quests") then w.skip[3] = true end
+  if not partLoaded("Items") and not a.questItems then w.skip[3] = true end
   w.read, w.total = n, n
   world = w
   gen = gen + 1
-  lastBuf = nil
+  forgetScans()
   a.done, a.ok = true, true
   return true, true
 end
 
--- The ready-made list (M1-042): { n, name = { folded names }, kind = { 1 .. 4 }, id = { ids; a zone's key },
+-- The ready-made list (M1-042): { n, name = { folded names }, kind = { 1 .. 5 }, id = { ids; a zone's key },
 -- sort = { small numbers } }, every array n long. -> true, or false and why. A kind whose data part is not loaded
 -- is left out of the results (the rows could not be shown). At once (SV.step adopts a piece a slice).
 function SV.adopt(l)
@@ -770,6 +838,15 @@ local function worldInit()
     local t = rawTable("quests", "npcs")
     if t then src[#src + 1] = { kind = 2, how = "npc", t = t } end
   end
+  -- Some named creatures have a page but no quest record. The packed list already
+  -- includes these. Read the same records in the local walk, after the quest NPCs.
+  if not dbNpcs and partLoaded("Quests") and partLoaded("Compendium") then
+    local C = kdb().part("Compendium")
+    if isFn(C.creatureIds) and isFn(C.creature) then
+      local ok, keys = pcall(C.creatureIds)
+      if ok and isTable(keys) then src[#src + 1] = { kind = 2, how = "extraNpc", keys = keys, read = C.creature, kindOf = C.kind } end
+    end
+  end
   local items = (not dbItems) and partLoaded("Items") and rawTable("items", "item") or nil
   if dbItems then
     src[#src + 1] = { kind = 3, how = "dbitem", keys = d.itemIds() }
@@ -809,11 +886,11 @@ local function worldStep(budget)
   if w.ready then return true end
   local d0 = DB()
   local done = 0
-  local t0, check = clock(), 250
+  local t0, check = clock(), 64
   while done < budget do
     if done >= check then                    -- the time cap (SV.STEP_MS): a slow client reads less a slice
-      if clock() - t0 >= SV.STEP_MS then break end
-      check = done + 250
+      if clock() - t0 >= allowance() then break end
+      check = done + 64
     end
     local s = w.src[w.at]
     if not s then break end
@@ -822,6 +899,15 @@ local function worldStep(budget)
       while done < budget and done < check and s.pos <= #s.keys do
         local key = s.keys[s.pos]
         if s.how == "zone" then if not isLeftOut(w, 4, key, nil, w.hf) then addZone(w, key) end
+        elseif s.how == "extraNpc" then
+          local ok, rec = pcall(s.read, key)
+          if ok and rec and not w.npcAt[key] and type(rec.name) == "string" and not isLeftOut(w, 2, key, rec.name, w.hf) then
+            -- Match the packed search: a Compendium-only creature's level
+            -- comes from its kind record, not the name and coordinates.
+            local kind = isFn(s.kindOf) and s.kindOf(key)
+            local level = kind and (tonumber(kind.lv_hi) or tonumber(kind.lv_lo))
+            add(w, 2, key, foldName(rec.name), nil, level or 0)
+          end
         else
           local rec = s.how == "dbnpc" and d0.npc(key) or d0.item(key)
           if isTable(rec) and type(rec.name) == "string" and not isLeftOut(w, s.kind, key, rec.name, w.hf) then
@@ -850,9 +936,10 @@ local function worldStep(budget)
   w.read = w.read + done
   if done > SV.stats.mostWorld then SV.stats.mostWorld = done end
   if not w.src[w.at] then
+    if done > 0 and clock() - t0 >= allowance() then return false end
+    if not finishExtras(w, t0, allowance()) then return false end
     w.ready = true
     w.src = nil                     -- the record tables are the data addon's: no reference kept
-    SV.addExtras(w)
     SV.stats.world ={ creatures = w.counts[2], items = w.counts[3], zones = w.counts[4], quests = w.counts[1] }
   end
   return w.ready
@@ -869,13 +956,20 @@ function SV.fresh()
   for side, o in pairs(ours) do
     if o.hf ~= hf or o.cp ~= cpt then ours[side] = nil dropped = true end
   end
-  if world and (world.hf ~= hf or world.cp ~= cpt or world.parts ~= partsSig()) then
+  if world and world.parts ~= partsSig() then
+    ours = {}
+    if NS.SearchKeys and isFn(NS.SearchKeys.forget) then NS.SearchKeys.forget() end
+    dropped = true
+  end
+  local cd = NS.WikiClassData
+  if world and (dropped or world.hf ~= hf or world.cp ~= cpt
+      or (world.ready and world.abilitySource ~= (cd and cd.abilitySource and cd.abilitySource()))) then
     world = nil
     dropped = true
   end
   if dropped then
     gen = gen + 1
-    lastBuf = nil
+    forgetScans()
     SV.cache = {}
     SV.stats.stale = (SV.stats.stale or 0) + 1
   end
@@ -893,16 +987,17 @@ function SV.step(side, budget)
   side = side == "H" and "H" or "A"
   budget = tonumber(budget) or SV.BUDGET
   SV.stats.slices = SV.stats.slices + 1
-  -- a cold start (S14 fix round, review S14 SF2): fetching the ready-made list and adopting it each take a slice of
-  -- their own, before the quest walk; the fetch itself (KoboldDB.part("Search").list()) is the data addon's, one call
+  local t0 = clock()  -- include world setup and obtaining the quest IDs
+  -- Fetch and adopt the list in separate slices before the quest walk. Once adoption starts its cursor
+  -- holds the list, even though fetched has been cleared.
   if not world then
-    if fetched == nil then
+    if fetched == nil and not adopting then
       -- the data addon's list made a step at a time when it can (KoboldDB.part("Search").listStep(ms)), else at once
       local K = kdb()
       local okP, p = false, nil
       if K and isFn(K.part) then okP, p = pcall(K.part, "Search") end
       if okP and isTable(p) and isFn(p.listStep) then
-        local okS, done, l = pcall(p.listStep, SV.STEP_MS)
+        local okS, done, l = pcall(p.listStep, allowance(true))
         if okS and not done then return false, 0 end
         if okS and isTable(l) then fetched = l return false, 0 end
       end
@@ -912,7 +1007,7 @@ function SV.step(side, budget)
     -- the adoption a piece a slice (its cursor); the world is set only when the whole filter has run
     if fetched and not adopting then adopting = SV.adoptBegin(fetched) fetched = nil end
     if adopting then
-      local done, ok = SV.adoptStep(adopting, SV.STEP_MS)
+      local done, ok = SV.adoptStep(adopting, allowance(true))
       if not done then return false, 0 end
       adopting = nil
       if ok then return false, 0 end
@@ -932,18 +1027,21 @@ function SV.step(side, budget)
   if not o.ready then
     local stop = min(n, o.pos + budget - 1)
     if stop - o.pos + 1 > SV.stats.most then SV.stats.most = stop - o.pos + 1 end
-    local t0, i = clock(), o.pos
+    local i = o.pos
     while i <= stop do
       local id = ids[i]
       local q = Q(id, side)
       if q then
-        -- a quest left out (hidden() or the junk rule) is not searched by name; its number typed still finds it, and
-        -- who gives and takes it is still known (the quests under a person)
+        -- Reuse the bounded quest walk for names missing from the packed index.
+        -- Visibility is decided later, so changing Settings needs no rebuild.
         if not isLeftOut(o, 1, id, q.name, o.hf) then
           local f, fe = foldedOf("quest", id, side, q.name)
           local e = { id = id, f = f, fe = fe, side = q.side, lv = tonumber(q.level) }
           o.quests[#o.quests + 1] = e
           o.byId[id] = e
+          if NS.Model and isFn(NS.Model.notInGame) and NS.Model.notInGame(id) then
+            o.marked[#o.marked + 1] = e
+          end
         end
         local mineQ = not (q.side and q.side ~= side)
         local rw = isTable(q.reward) and q.reward or nil
@@ -955,7 +1053,7 @@ function SV.step(side, budget)
       end
       i = i + 1
       -- the time cap (SV.STEP_MS; review S14 SF2: a slice of 400 quests took 10.6 ms): the rest waits a frame
-      if (i - o.pos) % 25 == 0 and clock() - t0 >= SV.STEP_MS then break end
+      if (i - o.pos) % 4 == 0 and clock() - t0 >= allowance(true) then break end
     end
     stop = i - 1
     o.pos = stop + 1
@@ -1033,8 +1131,14 @@ end
 -- The order in a group: the match (0 exact .. 4 words apart), then people / items with quests before those
 -- without (`weight`), then the small sort key `rk` (level; an item's quality, best first; a zone's kind), then the
 -- folded name `sk` (made once with the row), then the level, then the id. The comparator folds nothing.
+-- The same priority applies on a later name update as in the heap. Exact (0) stays before a connected
+-- result (0.5), which moves ahead of ordinary prefixes (1). The original name score stays on each row.
+local function priority(score, reason)
+  return reason and score > 0 and 0.5 or score
+end
 local function before(a, b)
-  if a.score ~= b.score then return a.score < b.score end
+  local sa, sb = priority(a.score, a.reason), priority(b.score, b.reason)
+  if sa ~= sb then return sa < sb end
   if (a.weight or 0) ~= (b.weight or 0) then return (a.weight or 0) > (b.weight or 0) end
   if (a.rk or 0) ~= (b.rk or 0) then return (a.rk or 0) < (b.rk or 0) end
   local na, nb = a.sk or "", b.sk or ""
@@ -1072,7 +1176,7 @@ SV.mine = mine
 -- The data's "not in the game yet" (Model.notInGameHidden, the one rule: marked, the switch off, not in the log
 -- nor handed in). SV.HIDE_NOT_IN_GAME = true: such a quest found by its name is left out and counted (the
 -- Compendium's way, M1-021-D4: what is not known to exist in Forever is left out); a quest's number typed still
--- finds it. false (today, P3-051-D2): found, greyed, labelled (SV.questRow).
+-- finds it. The Settings switch and the character log are read by Model.
 local function notInGame(id, env)
   if not SV.HIDE_NOT_IN_GAME then return false end
   local M = NS.Model
@@ -1127,9 +1231,10 @@ local function worse(h, i, j)       -- is entry i after entry j in the order?
   if k1 ~= k2 then return k1 > k2 end
   local f1, f2 = h.f[i], h.f[j]
   if f1 ~= f2 then return f1 > f2 end
-  return h.c[i] > h.c[j]
+  return h.tie[i] > h.tie[j]
 end
 local function swap(h, i, j)
+  h.tie[i], h.tie[j] = h.tie[j], h.tie[i]
   h.c[i], h.c[j] = h.c[j], h.c[i]
   h.s[i], h.s[j] = h.s[j], h.s[i]
   h.w[i], h.w[j] = h.w[j], h.w[i]
@@ -1146,12 +1251,17 @@ local function siftDown(h, i, n)
     i = m
   end
 end
-local function heapPut(h, cap, c, s, w, k, f)
+local function heapPut(h, cap, c, s, w, k, f, tie)
+  -- A suggestion uses the data id for a stable tie even when the fallback index was walked in hash order.
+  tie = tie or c
   local n = h.n
   if n < cap then
     n = n + 1
     h.n = n
     h.c[n], h.s[n], h.w[n], h.k[n], h.f[n] = c, s, w, k, f
+    h.tie[n] = tie
+    -- a heap that can hold every candidate never drops one: the order stage sorts it whole, so no heap is kept
+    if h.flat then return end
     local i = n
     while i > 1 do
       local p = floor(i / 2)
@@ -1161,8 +1271,9 @@ local function heapPut(h, cap, c, s, w, k, f)
   end
   -- full: the new one goes in only when it is before the worst kept (the root)
   local hs, hw, hk, hf = h.s[1], h.w[1], h.k[1], h.f[1]
-  if s > hs or (s == hs and (w < hw or (w == hw and (k > hk or (k == hk and (f > hf or (f == hf and c > h.c[1])))))))
+  if s > hs or (s == hs and (w < hw or (w == hw and (k > hk or (k == hk and (f > hf or (f == hf and tie > h.tie[1])))))))
   then return end
+  h.tie[1] = tie
   h.c[1], h.s[1], h.w[1], h.k[1], h.f[1] = c, s, w, k, f
   siftDown(h, 1, n)
 end
@@ -1176,6 +1287,85 @@ local function heapList(h)
   return out
 end
 SV.heapPut, SV.heapList = heapPut, heapList
+
+-- One group's kept entries put in order, best first, a piece at a time (M1-222). A merge sort of their places in the
+-- heap's arrays: runs of SV.ORDER_RUN sorted by insertion, then merged in pairs, resumable at any element (st holds
+-- where), then the candidates copied out in that order. It looks at the clock every SV.ORDER_CHECK moves and stops
+-- once the step's time is spent or `budget` moves are made. Every move is counted in SV.stats.orderOps (the tests'
+-- stand-in clock is charged by it). About three times cheaper a match than taking a heap apart, the same order (each
+-- entry's tie-breaker is its own). -> true when the group is whole, and the moves made
+local function orderGroup(st, h, out, t0, limit, budget)
+  local n, RUN, every = h.n, SV.ORDER_RUN, SV.ORDER_CHECK
+  local stats = SV.stats
+  local base = stats.orderOps or 0
+  local src, dst = st.src, st.dst
+  local ops, check = 0, every
+  if st.phase == 1 then                       -- runs by insertion (a run is never cut: RUN * (RUN + 1) / 2 moves at most)
+    local lo = st.lo
+    while lo <= n do
+      local hi = min(n, lo + RUN - 1)
+      for i = lo, hi do
+        local j = i - 1
+        while j >= lo and worse(h, src[j], i) do src[j + 1] = src[j] j = j - 1 end
+        src[j + 1] = i
+        ops = ops + (i - j)
+      end
+      lo = hi + 1
+      if ops >= check then
+        stats.orderOps = base + ops
+        if ops >= budget or clock() - t0 >= limit then st.lo = lo return false, ops end
+        check = ops + every
+      end
+    end
+    st.phase, st.lo, st.width = 2, 1, RUN
+  end
+  if st.phase == 2 then                       -- merges, a pair of runs after another, each width twice the last
+    while st.width < n do
+      local width = st.width
+      while st.lo <= n do
+        local lo = st.lo
+        local mid, hi = min(n, lo + width - 1), min(n, lo + 2 * width - 1)
+        local i, j, o = st.i or lo, st.j or mid + 1, st.o or lo
+        while o <= hi do
+          local x, y = src[i], src[j]
+          if i > mid or (j <= hi and worse(h, x, y)) then dst[o] = y j = j + 1 else dst[o] = x i = i + 1 end
+          o = o + 1
+          ops = ops + 1
+          if ops >= check then
+            stats.orderOps = base + ops
+            if ops >= budget or clock() - t0 >= limit then
+              st.i, st.j, st.o = i, j, o
+              if o > hi then st.i, st.j, st.o, st.lo = nil, nil, nil, hi + 1 end
+              return false, ops
+            end
+            check = ops + every
+          end
+        end
+        st.i, st.j, st.o, st.lo = nil, nil, nil, hi + 1
+      end
+      src, dst = dst, src
+      st.src, st.dst, st.width, st.lo = src, dst, width * 2, 1
+    end
+    st.phase = 3
+  end
+  local c = h.c                               -- the candidates in order
+  for i = #out + 1, n do
+    out[i] = c[src[i]]
+    ops = ops + 1
+    if ops >= check then
+      stats.orderOps = base + ops
+      if i < n and (ops >= budget or clock() - t0 >= limit) then return false, ops end
+      check = ops + every
+    end
+  end
+  stats.orderOps = base + ops
+  return true, ops
+end
+-- the order stage's place for the next group (its two index arrays are the lane's, reused)
+local function orderReset(st, heaps)
+  st.phase, st.lo, st.width, st.src, st.dst, st.i, st.j, st.o = 1, 1, SV.ORDER_RUN, heaps.a, heaps.b, nil, nil, nil
+  return st
+end
 
 -- A search is a job (SV.start), stepped a slice at a time (review V5; M1-038):
 --   "scan"   every name (the quests' and the world list's) tested for every word of the text: SV.SCAN names a
@@ -1195,23 +1385,29 @@ SV.heapPut, SV.heapList = heapPut, heapList
 --   notInGame  quests left out as not in the game yet (by name)
 local Job = {}
 Job.__index = Job
--- the quests a job has already counted or listed: ONE table reused by every job, marked with the job's number (a
--- table a job grew to 700 entries for "the" was most of a keystroke's garbage)
-local HID, ser = {}, 0
+-- the quests a job has already counted or listed: ONE table a lane reuses for every job, marked with the job's number
+-- (a table a job grew to 700 entries for "the" was most of a keystroke's garbage)
+local ser = 0
 local function nextSer() ser = ser + 1 return ser end
 
-local function otherBuf() return (lastBuf == bufs[1]) and bufs[2] or bufs[1] end
+-- the lane's buffer that is not its last whole scan, nor the scan this job narrows from (another lane's last scan is
+-- never written: that lane's own jobs choose by its own last)
+local function freeBuf(lane, src)
+  local b1, b2 = lane.bufs[1], lane.bufs[2]
+  if lane.last == b1 or src == b1 then return b2 end
+  return b1
+end
 
 -- the scan's source and buffer, from scratch or narrowed from the last whole scan
 local function scanFrom(job, narrow)
-  local prev = lastBuf
+  local prev = lastScan
   local qf = job.res.folded
   job.src = nil
   if narrow and SV.NARROW and prev and prev.done and prev.side == job.side and prev.gen == gen and prev.q
       and #qf > #prev.q and sub(qf, 1, #prev.q) == prev.q then
     job.src, job.srcOwner = prev, prev.owner
   end
-  local out = otherBuf()
+  local out = freeBuf(job.lane, job.src)
   out.owner, out.n, out.done, out.q, out.side, out.gen = job, 0, false, qf, job.side, gen
   job.out = out
   job.pos = 1
@@ -1219,60 +1415,206 @@ local function scanFrom(job, narrow)
   job.narrowed = job.src ~= nil
 end
 
--- opts (M1-050) = { wide = true }: the Compendium's search (SV.host() == "compendium"): every group (factions,
--- classes, races, professions; the zones split into places, dungeons and raids, battlegrounds; quest categories left
--- out: no page) and the filter keys of NS.SearchKeys (the prototype's grammar). Without it: Candle's own Search, as
--- before (no key is parsed, four groups).
+-- Keep the name scan reusable by every search. Even when a quest names a creature
+-- directly, or its objective item names it as a dropper, the creature must be in the searchable index.
+function SV.suggestKey(env)
+  local ids, parts = {}, { partsSig(), tostring(env.side), tostring(env.key), tostring(env.map),
+    tostring(env.showNotInGame == true), tostring(env.done) }
+  if NS.Model and isFn(NS.Model.questVisibilityKey) then parts[#parts + 1] = NS.Model.questVisibilityKey(env) end
+  if env.logKnown ~= false and isTable(env.log) then
+    for id in pairs(env.log) do if type(id) == "number" then ids[#ids + 1] = id end end
+    table.sort(ids)
+    for _, id in ipairs(ids) do parts[#parts + 1] = id .. ":" .. tostring(env.log[id]) end
+  end
+  return table.concat(parts, "\3"), ids
+end
+
+-- Queue only objectives connected by a matching title or objective name. A quest ready for hand-in still
+-- gets its log label but no longer supplies targets. Neither vendors nor quest givers imply a drop.
+local function objectives(job, id)
+  local env, side, ctx, qf = job.env, job.side, job.context, job.res.folded
+  local e = job.o.byId[id]
+  if not e or (e.side and e.side ~= side) or not env.log[id] or env.log[id] == "failed" then return end
+  local title = rankOf(e.f, e.fe, qf, job.ws)
+  if title then ctx.quests[id] = "In your log" end
+  if env.log[id] == "ready" then return end
+  local d, q, w = DB(), Q(id, side), job.res.src.w
+  for _, obj in ipairs(list(q and q.objectives)) do
+    if isTable(obj) and type(obj.id) == "number" then
+      local item, name, targets, matched
+      if obj.kind == "item" and isFn(d.item) then
+        item = d.item(obj.id, side)
+        name = item and item.name
+        if type(name) == "string" and name ~= "" and not isLeftOut(nil, 3, obj.id, name, w.hf) then
+          matched = SV.score(SV.fold(name), qf, job.ws)
+          if matched then ctx.items[obj.id] = "Quest objective" end
+          targets = item.drops
+        end
+      elseif obj.kind == "npc" and w.npcAt[obj.id] then
+        local j = w.npcAt[obj.id]
+        matched = rankOf(w.nm[j], w.nm2[j], qf, job.ws)
+        targets = { obj.id }
+      end
+      if (title or matched) and isTable(targets) then
+        ctx.sources[#ctx.sources + 1] = { ids = targets, score = min(title or 5, matched or 5),
+          reason = item and ("Drops " .. name) or "Quest objective" }
+      end
+    end
+  end
+end
+
+-- One extra creature at most, even for an item dropped by hundreds. Prefer a close name match, then
+-- the creature with the most known spots here, then id. The map is a tie-breaker, never a filter.
+local function contextStep(job, t0, limit)
+  local ctx, w, d = job.context, job.res.src.w, DB()
+  while ctx.next <= #ctx.ids do
+    objectives(job, ctx.ids[ctx.next])
+    ctx.next = ctx.next + 1
+    if clock() - t0 >= limit then return false end
+  end
+  while ctx.source <= #ctx.sources do
+    local src = ctx.sources[ctx.source]
+    for i = ctx.at, #src.ids do
+      local id = src.ids[i]
+      local j = w.npcAt[id]
+      local npc = j and isFn(d.npc) and d.npc(id, job.side)
+      if npc and type(npc.name) == "string" and npc.name ~= "" then
+        local spots = npc.spawns and npc.spawns[job.env.map]
+        local n = isTable(spots) and #spots or 0
+        local best = ctx.best
+        if not best or src.score < best.score or (src.score == best.score
+            and (n > best.n or (n == best.n and id < best.id))) then
+          ctx.best = { id = id, j = j, score = src.score, n = n, reason = src.reason }
+        end
+      end
+      if clock() - t0 >= limit then ctx.at = i + 1 return false end
+    end
+    ctx.source, ctx.at = ctx.source + 1, 1
+  end
+  local best = ctx.best
+  if best then
+    ctx.people[best.id] = best.reason
+    if not rankOf(w.nm[best.j], w.nm2[best.j], job.res.folded, job.ws) then job.extra = job.nq + best.j end
+  end
+  job.res.reasons = { quests = ctx.quests, people = ctx.people, items = ctx.items }
+  job.context = nil
+  return true
+end
+
+-- Shared destinations and ranking for global search. The book also includes
+-- both factions. Local lists and callers without options keep their own rules.
+function SV.options(scope, wide, includeSide, filters)
+  return { pages = true, filters = filters, wide = wide, fromBook = wide, scope = scope, suggest = true, allMatches = true, includeSide = includeSide }
+end
+
 function SV.start(text, env, opts)
   env = isTable(env) and env or {}
   local wide = isTable(opts) and opts.wide == true
+  local pages = wide or (isTable(opts) and opts.pages == true)
   local side = sideOf(env)
   local raw = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
   local res = { text = raw, quests = {}, people = {}, items = {}, zones = {}, hidden = 0, notInGame = 0,
     found = { quests = 0, people = 0, items = 0, zones = 0 }, listed = { quests = 0, people = 0, items = 0, zones = 0 },
     byQ = {}, byP = {}, byI = {}, pre = 0 }
-  if wide then
-    res.wide = true
-    for g = 5, NGROUP do res[GROUP[g]] = {} res.found[GROUP[g]] = 0 res.listed[GROUP[g]] = 0 end
+  res.spells, res.found.spells, res.listed.spells = {}, 0, 0
+  if pages then
+    res.pages, res.wide = true, wide or nil
+    for g = 5, 10 do res[GROUP[g]] = {} res.found[GROUP[g]] = 0 res.listed[GROUP[g]] = 0 end
   end
   -- the filter keys: the words left go to the name scan, the tokens are tested in the select (cheap ones first)
   local SKs = NS.SearchKeys
   local F, nameText = nil, raw
-  if wide and isTable(SKs) and isFn(SKs.parse) and SKs.hasKey(raw) then
-    local okP, p = pcall(SKs.parse, raw)
-    if okP and isTable(p) and #p.toks > 0 then
-      local o0 = ourIndex(side)
-      local okC, compiled = pcall(SKs.compile, p.toks, { side = side, fold = SV.fold, npcRoles = o0.npc,
-        reward = o0.reward, itemByName = SV.itemByName })
-      if okC and compiled then
-        F, nameText = compiled, p.text
-        res.toks = p.toks
-      elseif not okC and isFn(NS.caught) then NS.caught("the search's filters", compiled) end
+  local scope = isTable(opts) and opts.scope and SKs and SKs.scope(opts.scope)
+  local tokens = {}
+  if scope then
+    res.scope, res.scopeLabel = scope.key, scope.label
+    tokens[1] = { k = "kind", v = scope.kinds }
+  end
+  local filters = pages and opts.filters
+  if filters and SKs then
+    if filters.zone then tokens[#tokens + 1] = { k = "zone", v = { filters.zone } } end
+    if filters.level then tokens[#tokens + 1] = SKs.parse("level:" .. filters.level).toks[1] end
+    res.menu = (filters.zone or filters.level) and true or nil
+  end
+  -- what was asked, kept with the result (M1-197: a miss names the menu choices that narrowed it and the look for
+  -- other names searches the same way). The caller's own table: read, never changed.
+  res.opts = isTable(opts) and opts or nil
+  local phrase = pages and SKs and SKs.gearPhrase(raw)
+  if (pages or res.scope == "Spell") and isTable(SKs) and isFn(SKs.parse) and (phrase or SKs.hasKey(raw)) then
+    local ok, p = pcall(SKs.parse, phrase or raw)
+    if phrase then res.phrase = phrase end
+    if ok and isTable(p) and #p.toks > 0 then
+      res.toks, nameText = p.toks, p.text
+      for _, tok in ipairs(p.toks) do tokens[#tokens + 1] = tok end
     end
   end
+  if #tokens > 0 then
+    local o0 = ourIndex(side)
+    local ok, compiled = pcall(SKs.compile, tokens, { side = side, fold = SV.fold, npcRoles = o0.npc,
+      env = env, both = wide or opts.includeSide, reward = o0.reward, itemByName = SV.itemByName })
+    if ok then F = compiled
+    elseif isFn(NS.caught) then NS.caught("the search's filters", compiled) end
+  end
   res.filter = F
+  for _, token in ipairs(res.toks or {}) do if token.k == "side" then res.sideFilter = true end end
+  res.fromBook = isTable(opts) and opts.fromBook == true
+  res.includeSide = wide or res.fromBook or res.sideFilter or (isTable(opts) and opts.includeSide == true)
   local qf = SV.fold(nameText)
   res.folded = qf
+  res.words = nameText                         -- the words left once the typed filters are taken out (M1-197)
   res.side = side
+  -- the caller's lane (M1-222): a job takes buffers only from an older job of the same lane
+  local lane = laneOf(isTable(opts) and type(opts.lane) == "string" and opts.lane or "main")
   local job = setmetatable({ res = res, env = env, side = side, stage = "scan", pos = 1, ms = 0, steps = 0,
-    done = false, hid = HID, ser = nextSer(), wide = wide, flt = F }, Job)
-  local asId = (not F) and tonumber(raw) or nil
+    done = false, lane = lane, hid = lane.hid, ser = nextSer(), wide = wide, pages = pages, flt = F,
+    probe = isTable(opts) and opts.probe == true or nil }, Job)
+  local asId = tonumber(nameText)
   local qa = asId and Q(asId, side) or nil
-  if #qf < SV.MIN and not qa and not F then res.short = true job.done = true return job end
+  if #qf < SV.MIN and not qa and not res.toks then res.short = true job.done = true return job end
   SV.fresh()                                   -- a part loaded late, or hidden() appeared: built again first
   if not SV.ready(side) then res.building = true job.done = true return job end
-  local ck = side .. (wide and "\1w" or "") .. "\0" .. qf .. (F and ("\2" .. F.sig) or "")
+  local ck = side .. (wide and "\1w" or pages and "\1p" or "") .. "\0" .. raw
+    .. "\2" .. (res.scope or "") .. "\2" .. (F and F.sig or "")
+  -- A quest's visibility depends on the same character facts even for a plain name search.
+  local key, ids = SV.suggestKey(env)
+  res.visibility = key
+  ck = ck .. "\4" .. key .. (res.fromBook and "\6book" or res.includeSide and "\6both" or "")
+  if isTable(opts) and opts.allMatches then
+    ck = ck .. "\5all"
+    job.allMatches, res.allMatches = true, true
+  end
+  if isTable(opts) and opts.suggest then
+    ck = ck .. "\3suggest"
+    job.suggest = true
+    if #ids > 0 and #qf >= SV.MIN and not asId then
+      job.context = { ids = ids, next = 1, source = 1, at = 1, sources = {},
+        quests = {}, items = {}, people = {} }
+    end
+  end
   job.ck = ck
   local hit = SV.cache[ck]
   if hit then job.res, job.done, job.cached = hit, true, true return job end
-  SV.stats.jobs = SV.stats.jobs + 1
+  -- a probe (M1-197: a name tried after a miss) is no search the player asked for: counted apart
+  if job.probe then SV.stats.probes = (SV.stats.probes or 0) + 1 else SV.stats.jobs = SV.stats.jobs + 1 end
   job.ws = words(qf)
   job.o = ourIndex(side)
-  job.nq = world.hasQuests and 0 or #job.o.quests
-  res.src = { o = job.o, w = world, nq = job.nq, ws = job.ws, env = env }
-  if qa then
-    HID[asId] = job.ser                       -- seen: the walk does not list it again
-    if mine(qa, side) then
+  if world.hasQuests and job.o.packed ~= world then
+    job.o.packed, job.o.missing = world, {}
+    local missing = job.o.missing
+    for _, e in ipairs(job.o.marked) do
+      if not world.questIds[e.id] then missing[#missing + 1] = e end
+    end
+  end
+  job.names = world.hasQuests and job.o.missing or job.o.quests
+  job.nq = #job.names
+  res.src = { o = job.o, w = world, names = job.names, nq = job.nq, ws = job.ws, env = env }
+  if qa and F and not SKs.test(F, 1, asId, tonumber(qa.level) or 0, SV.fold(qa.name)) then
+    if #qf < SV.MIN then job.done = true return job end
+    qa = nil
+  end
+  if qa and job.o.byId[asId] then
+    job.hid[asId] = job.ser                   -- seen: the walk does not list it again
+    if res.includeSide or mine(qa, side) then
       local r = { id = asId, score = -1, sk = "", lv = tonumber(qa.level), rk = 0 }
       res.quests[1] = r
       res.byQ[asId] = r
@@ -1296,11 +1638,13 @@ end
 
 -- one row of a group, made from its candidate (asked only for rows that are shown: SV.rows)
 local NONE = { starts = {}, ends = {}, objective = {}, needed = {} }
-local function keep(ids, side)
+local function keep(ids, side, res)
   local out = {}
   for _, id in ipairs(list(ids)) do
     local q = Q(id, side)
-    if q and mine(q, side) then out[#out + 1] = id end
+    if q and res.src.o.byId[id] and (res.includeSide or mine(q, side)) and not notInGame(id, res.src.env) then
+      out[#out + 1] = id
+    end
   end
   return out
 end
@@ -1342,7 +1686,7 @@ local function makeRow(res, g, c)
   local side, qf, ws = res.side, res.folded, S.ws
   local id, f, f2, rk, lv
   if c <= S.nq then
-    local e = S.o.quests[c]
+    local e = S.names[c]
     id, f, f2, lv = e.id, e.f, e.fe, e.lv
     rk = lv or 0
   else
@@ -1364,10 +1708,10 @@ local function makeRow(res, g, c)
     local name = rec and rec.name or creatureName(id) or f or ""
     local shown = namesCall("npc", id) or name
     local rl = o.npc[id] or NONE
-    local starts, ends, obj = keep(rl.starts, side), keep(rl.ends, side), keep(rl.objective, side)
+    local starts, ends, obj = keep(rl.starts, side, res), keep(rl.ends, side, res), keep(rl.objective, side, res)
     local qs = uniq(starts, ends, obj)
     -- weight: the select's own (any quest names them), so the rows keep the order the heap chose
-    local r = { id = id, name = shown, data = name, title = rec and rec.title, score = s, sk = f, rk = rk, starts = starts,
+    local r = { id = id, name = shown, data = name, title = rec and rec.title, lo = rec and rec.minLevel, hi = rec and rec.maxLevel, score = s, sk = f, rk = rk, starts = starts,
       ends = ends, objective = obj, quests = qs, weight = o.wn[id] and 1 or 0 }
     res.byP[id] = r
     return r
@@ -1376,26 +1720,49 @@ local function makeRow(res, g, c)
     local name = (rec and rec.name) or (full and full.name) or ("item " .. id)
     local shown = namesCall("item", id) or name
     local rl = o.item[id] or NONE
-    local starts = keep(rl.starts, side)
+    local starts = keep(rl.starts, side, res)
     local sq = (rec and type(rec.startsQuest) == "number" and rec.startsQuest)
       or (full and type(full.starts_quest) == "number" and full.starts_quest) or nil
     if sq then
-      local q = Q(sq, side)
-      if q and mine(q, side) then starts = uniq(starts, { sq }) end
+      starts = uniq(starts, keep({ sq }, side, res))
     end
-    local rw = keep(o.reward[id], side)
-    local needed = uniq(keep(rl.objective, side), keep(rl.needed, side))
+    local rw = keep(o.reward[id], side, res)
+    local needed = uniq(keep(rl.objective, side, res), keep(rl.needed, side, res))
     local qs = uniq(starts, needed, rw)
     local r = { id = id, name = shown, data = name, score = s, sk = f, rk = rk, starts = starts, needed = needed,
       reward = rw, quests = qs, weight = o.wi[id] and 1 or 0,
-      quality = full and tonumber(full.quality) or nil }
+      req = full and tonumber(full.required_level), class = full and full.class, subclass = full and full.subclass,
+      icon = full and full.icon, slot = full and tonumber(full.slot), quality = full and tonumber(full.quality) or nil }
+    local source = res.filter and res.filter.ctx.acquired and res.filter.ctx.acquired[id]
+    if source then r.zone, r.acquisition, r.source = source.zone, source.kind, source end
     res.byI[id] = r
     return r
+  elseif g == "spells" then
+    local a, m = NS.WikiClassData.ability(id)
+    if not a then
+      return { id = id, name = "Ability unavailable", detail = NS.SearchKeys.CLASS[rk], score = s, page = "spell" }
+    end
+    local detail = NS.WikiClass.abilityDetail(a)
+    return { id = id, name = a.name, icon = m.icon, detail = detail, score = s, sk = f, rk = rk, page = "spell" }
   elseif SV.WIKI_KIND_WIDE[g] then
     return { id = id, key = id, name = SV.pageName(g, id), score = s, sk = f, rk = rk, page = SV.WIKI_KIND_WIDE[g] }
   end
   local z = Z(id)
   return { key = id, name = zoneName(id, S.env), score = s, sk = f, rk = rk, kind = z and z.kind or "zone" }
+end
+
+-- The dropdown can jump to the very end with the thumb. Decode just that row without growing a sparse
+-- array inside SV.rows, whose callers expect a contiguous list.
+function SV.rowAt(res, g, i)
+  if res[g] and res[g][i] then return res[g][i] end
+  local src, sel = res.src, res.sel and res.sel[g]
+  if not (sel and src and src.w == world and src.o == ours[res.side]) then return end
+  local c = sel[i - (g == "quests" and res.pre or 0)]
+  if not c then return end
+  local r = makeRow(res, g, c)
+  local reasons = res.reasons and res.reasons[g]
+  if reasons then r.reason = reasons[r.id] end
+  return r
 end
 
 -- Rows of group g made up to `upto` (the first SV.CAP when the search ends; all listed for "Show all"; chat).
@@ -1410,9 +1777,7 @@ function SV.rows(res, g, upto)
   local pre = (g == "quests") and (res.pre or 0) or 0
   upto = min(tonumber(upto) or #sel + pre, #sel + pre)
   for i = #rows + 1, upto do
-    local c = sel[i - pre]
-    if not c then break end
-    local ok, r = pcall(makeRow, res, g, c)
+    local ok, r = pcall(SV.rowAt, res, g, i)
     if not ok or not r then
       if isFn(NS.caught) then NS.caught("a search row", r) end
       break
@@ -1422,23 +1787,30 @@ function SV.rows(res, g, upto)
   return rows
 end
 
-function Job:step(budget)
+function Job:step(budget, ms)
   if self.done then return true end
+  -- A zone may need a whole creature or quest record in addition to the
+  -- usual final clock interval. Keep that headroom while selecting, too.
+  local reserve = self.flt and self.flt.zones and 1 or 0
+  local limit = min(ms or SV.STEP_MS, max(0, allowance() - reserve))
   local t0 = clock()
   self.steps = self.steps + 1
   SV.stats.steps = SV.stats.steps + 1
   local res, side, qf, ws, o = self.res, self.side, self.res.folded, self.ws, self.o
   local given = tonumber(budget)
   budget = given or SV.SCAN
-  -- another search took this job's buffer (or the one it narrows from) meanwhile: the scan starts again, whole
-  -- (or the top-N heaps, mid-select): the job starts again from every name
-  if self.out.owner ~= self or (self.src and (self.src.owner ~= self.srcOwner or not self.src.done))
-      or ((self.stage == "select" or self.stage == "order") and heaps.owner ~= self) then
+  -- a newer search of this lane took this job's buffer, or its top-N heaps mid-select, or another search wrote over
+  -- the scan this one narrows from while it still reads it: the job starts again from every name (M1-222: only a job
+  -- of the same lane takes a buffer or the heaps; the scan narrowed from matters only until this scan is whole)
+  local heaps = self.lane.heaps
+  if self.stage ~= "rows" and (self.out.owner ~= self
+      or (self.stage == "scan" and self.src and (self.src.owner ~= self.srcOwner or not self.src.done))
+      or (self.stage ~= "scan" and heaps.owner ~= self)) then
     self.stage = "scan"
     res.hidden, res.notInGame = self.hidden0 or 0, 0
     local typed = res.pre > 0 and res.quests[1] and res.quests[1].id or res.hiddenId
     self.ser = nextSer()
-    if typed then HID[typed] = self.ser end
+    if typed then self.hid[typed] = self.ser end
     scanFrom(self, false)
     SV.stats.restarts = (SV.stats.restarts or 0) + 1
   end
@@ -1447,26 +1819,33 @@ function Job:step(budget)
     local SKs = NS.SearchKeys
     local okP, ready = true, true
     if isTable(SKs) and isFn(SKs.prepare) then
-      okP, ready = pcall(SKs.prepare, self.flt, function() return clock() - t0 >= SV.STEP_MS end)
+      okP, ready = pcall(SKs.prepare, self.flt, function(ahead)
+        return clock() - t0 + (ahead or 0) >= min(limit, allowance(true))
+      end)
     end
-    if okP and not ready then
+    if not okP or ready then self.prepared = true end
+    if not self.prepared or clock() - t0 >= limit then
       self.ms = self.ms + (clock() - t0)
       return false
     end
-    self.prepared = true
+  end
+  if self.context and not contextStep(self, t0, limit) then
+    self.ms = self.ms + (clock() - t0)
+    return false
   end
   if self.stage == "scan" then
     local out, src = self.out, self.src
     local idx, n = out.idx, out.n
     local sidx = src and src.idx or nil
-    local nq, oq, nm, nm2 = self.nq, o.quests, world.nm, world.nm2
+    local nq, oq, nm, nm2 = self.nq, self.names, world.nm, world.nm2
     local nw, w1 = #ws, ws[1]
     local stop = min(self.total, self.pos + budget - 1)
-    local check, cap = self.pos + SV.CHECK, SV.STEP_MS
+    local every = self.probe and SV.CHECK_PROBE or SV.CHECK
+    local check, cap = self.pos + every, limit
     for p = self.pos, stop do
       if p >= check then                     -- the time cap: the rest waits for the next frame
         if clock() - t0 >= cap then stop = p - 1 break end
-        check = p + SV.CHECK
+        check = p + every
       end
       local c = sidx and sidx[p] or p
       local f, f2
@@ -1491,20 +1870,30 @@ function Job:step(budget)
     self.pos = stop + 1
     if self.pos > self.total then
       out.done = true
-      lastBuf = out
+      self.lane.last = out
+      -- a probe's scan is of no text the player typed: the next letter still narrows from the player's own last scan
+      if not self.probe then lastScan = out end
       SV.stats.scans = SV.stats.scans + 1
       if self.narrowed then SV.stats.narrowed = SV.stats.narrowed + 1 end
       self.stage = "select"
       self.pos = 1
       heaps.owner = self
-      for g = 1, NGROUP do heaps[g].n = 0 heaps[g].last = nil end
-      self.count = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+      -- a group that can keep every candidate (Quests always; every group of a search for all matches) only appends
+      local all = out.n + (self.extra and 1 or 0)
+      local capAll = self.allMatches and all or SV.MAX
+      for g = 1, NGROUP do
+        local h = heaps[g]
+        h.n, h.flat = 0, (g == 1 and SV.MAX_QUESTS or capAll) >= all
+      end
+      self.orderGroup, res.sel, self.ord = 1, {}, nil
+      self.count = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
     end
   elseif self.stage == "select" then
     local out = self.out
-    local idx, n = out.idx, out.n
-    local nq, oq, w = self.nq, o.quests, world
-    local hid, ser, env, cap = HID, self.ser, self.env, SV.MAX
+    -- The extra candidate passes the same filters and heap limit. Never append it to the shared scan buffer.
+    local idx, n = out.idx, out.n + (self.extra and 1 or 0)
+    local nq, oq, w = self.nq, self.names, world
+    local hid, ser, env, cap = self.hid, self.ser, self.env, self.allMatches and n or SV.MAX
     local count = self.count
     local stop = min(n, self.pos + (given or SV.SELECT) - 1)
     local N = NS.Names
@@ -1512,14 +1901,14 @@ function Job:step(budget)
     local flt, wide = self.flt, self.wide
     local SKt = flt and NS.SearchKeys and NS.SearchKeys.test or nil
     -- a filter reads records: the clock is looked at more often (SV.CHECK_FILTER), so no step runs long
-    local every = flt and SV.CHECK_FILTER or SV.CHECK / 4
-    local check, capMs = self.pos + every, SV.STEP_MS
+    local every = flt and SV.CHECK_FILTER or SV.CHECK_RANK
+    local check, capMs = self.pos + every, limit
     for p = self.pos, stop do
       if p >= check then
         if clock() - t0 >= capMs then stop = p - 1 break end
         check = p + every
       end
-      local c = idx[p]
+      local c = p <= out.n and idx[p] or self.extra
       local kind, id, f, f2, rk, qside
       if c <= nq then
         local e = oq[c]
@@ -1527,25 +1916,38 @@ function Job:step(budget)
       else
         local j = c - nq
         kind, id, f, f2, rk = w.kd[j], w.id[j], w.nm[j], w.nm2[j], w.rk[j]
-        if kind == 1 then local q = Q(id, side) qside = q and q.side or nil end
+        if kind == 1 then local e = o.byId[id] qside = e and e.side end
       end
       local take = not w.skip[kind]
       local g = kind
-      if kind > 4 and not wide then take = false end       -- Candle's own Search: its four groups only
-      if take and wide and kind == 4 then                  -- the Compendium's: places, dungeons and raids, battlegrounds
-        if rk == 1 or rk == 2 then g = 9 elseif rk == 3 then g = 10 elseif rk == 4 then take = false end
+      if kind > 4 and kind ~= SV.KIND.spell and not self.pages then take = false end
+      if take and SV.WIKI_KIND_WIDE[GROUP[kind]] then take = SV.pageAvailable(GROUP[kind], id) end
+      if take and self.pages and kind == 4 then
+        -- Darkspear Islands is stored as a zone but opens a battleground page.
+        local page = rk ~= 4 and SV.zonePage(id)
+        if page == "dungeon" then g = 9
+        elseif page == "battleground" then g, rk = 10, 3
+        elseif page == "place" then rk = 0
+        else take = false end
       end
       if take and SKt then
         local okT, pass = pcall(SKt, flt, kind, id, rk, f)
         if not (okT and pass) then take = false end
       end
+      -- A readable header can hide a bad member. Validate only candidates that
+      -- passed the name and filters, before counting or using a result slot.
+      -- Check the clock after each decode, even for an unfiltered search.
+      if kind == SV.KIND.spell then
+        if take then take = NS.WikiClassData.ability(id) ~= nil end
+        check = p + 1
+      end
       -- a creature no data names (neither the Quests part nor the Compendium part) is not listed: no "npc <id>" row
       if take and kind == 2 and not npcNamed(id) then take = false end
       if take and kind == 1 then
-        if hid[id] == ser then take = false
+        if hid[id] == ser or not o.byId[id] then take = false
         -- the other faction's quests: left out of Candle's own search (V9); the Compendium's lists both sides, as the
         -- prototype does (its Side key picks one: side:alliance)
-        elseif not (SV.OTHER_SIDE or wide or not (qside and qside ~= side)) then
+        elseif not (SV.OTHER_SIDE or res.includeSide or not (qside and qside ~= side)) then
           hid[id] = ser
           res.hidden = res.hidden + 1
           take = false
@@ -1553,6 +1955,8 @@ function Job:step(budget)
           hid[id] = ser
           res.notInGame = res.notInGame + 1
           take = false
+        else
+          hid[id] = ser   -- a marked name may also be in the packed list
         end
       end
       if take then
@@ -1561,7 +1965,9 @@ function Job:step(budget)
         if kind == 2 then wt = o.wn[id] and 1 or 0
         elseif kind == 3 then wt = o.wi[id] and 1 or 0 end
         count[g] = count[g] + 1
-        heapPut(heaps[g], kind == 1 and SV.MAX_QUESTS or cap, c, s, wt, rk or 0, f or "")
+        local reasons = res.reasons and res.reasons[GROUP[g]]
+        if reasons then s = priority(s, reasons[id]) end
+        heapPut(heaps[g], kind == 1 and SV.MAX_QUESTS or cap, c, s, wt, rk or 0, f or "", self.suggest and id)
       end
     end
     local looked = stop - self.pos + 1
@@ -1569,66 +1975,104 @@ function Job:step(budget)
     self.pos = stop + 1
     if self.pos > n then self.stage = "order" end
   elseif self.stage == "order" then
-    -- the kept entries in order: the quests (every match: SV.MAX_QUESTS) heap-sorted SV.ORDER entries a step, the
-    -- other groups (at most SV.MAX) at once
-    local h = heaps[1]
-    local last = h.last or h.n
-    local stopAt = max(1, last - (given or SV.ORDER))
-    local k = 0
-    while last > stopAt do
-      swap(h, 1, last) siftDown(h, 1, last - 1) last = last - 1
-      k = k + 1
-      if k % 50 == 0 and clock() - t0 >= SV.STEP_MS then break end
-    end
-    h.last = last
-    if last <= 1 then
-      h.last = nil
-      local count = self.count
-      res.sel = {}
-      for kind = 1, (self.wide and NGROUP or 4) do
-        local g = GROUP[kind]
-        local hk = heaps[kind]
-        if kind == 1 then
-          local out = {}
-          for i = 1, hk.n do out[i] = hk.c[i] end
-          hk.n = 0
-          res.sel[g] = out
-        else
-          res.sel[g] = heapList(hk)
-        end
-        local pre = (g == "quests") and res.pre or 0
-        res.found[g] = count[kind] + pre
-        res.listed[g] = #res.sel[g] + pre
-        SV.rows(res, g, SV.CAP)
+    -- Each shown group put in order and copied out (orderGroup), one group after another. A step stops on the clock
+    -- (M1-222: it also stopped after 150 heap extractions, so 24,000 matches took about 160 frames, each using a
+    -- fraction of its time). A budget given (chat, tests) still bounds the moves a step.
+    local left = given or huge
+    local st = self.ord or orderReset({}, heaps)
+    self.ord = st
+    while self.orderGroup <= NGROUP do
+      local kind = self.orderGroup
+      local h, g = heaps[kind], GROUP[kind]
+      if self.pages or kind <= 4 or kind == SV.KIND.spell then
+        local out = res.sel[g] or {}
+        res.sel[g] = out
+        local whole, used = orderGroup(st, h, out, t0, limit, left)
+        left = left - used
+        if not whole then break end
+        local pre = (kind == 1) and res.pre or 0
+        res.found[g], res.listed[g] = self.count[kind] + pre, #out + pre
       end
-      self.done = true
+      self.orderGroup = kind + 1
+      orderReset(st, heaps)
+      if left <= 0 then break end
     end
+    if self.orderGroup > NGROUP then self.stage, self.rowGroup, self.ord = "rows", 1, nil end
+  elseif self.stage == "rows" then
+    -- A single client lookup can spend the entire slice. Resume from the
+    -- contiguous prefix, and only publish after all group previews exist.
+    while self.rowGroup <= NGROUP do
+      local g = GROUP[self.rowGroup]
+      local n = res.listed[g] or 0
+      if n > 0 and #res[g] < min(n, SV.CAP) then
+        local nextRow = #res[g] + 1
+        if #SV.rows(res, g, nextRow) < nextRow then self.rowGroup = self.rowGroup + 1 end
+        if clock() - t0 >= limit then break end
+      else
+        self.rowGroup = self.rowGroup + 1
+      end
+    end
+    self.done = self.rowGroup > NGROUP
   end
   self.ms = self.ms + (clock() - t0)
   res.ms = self.ms
   if self.done then
-    SV.stats.last, SV.stats.lastMs, SV.stats.lastSteps = res.text, res.ms, self.steps
-    local cnt = 0
-    for _ in pairs(SV.cache) do cnt = cnt + 1 end
-    if cnt >= 16 then                        -- the oldest goes (never the whole cache)
-      local oldK, oldAt
-      for k, r in pairs(SV.cache) do if not oldAt or (r.at or 0) < oldAt then oldK, oldAt = k, r.at or 0 end end
-      if oldK then SV.cache[oldK] = nil end
+    -- Keep only the verified hits in the result cache. Release the zone
+    -- job's other rows and its decoded holder locations after selection.
+    if self.flt and self.flt.zones then
+      for _, p in ipairs(self.flt.toks) do p.lookup = nil end
     end
-    SV.stats.made = (SV.stats.made or 0) + 1
-    res.at = SV.stats.made
-    SV.cache[self.ck] = res
+    -- A probe (M1-197: the look for other names after a miss) is not the player's search: it is not "the last
+    -- search" and takes no place among the 16 kept.
+    if not self.probe then
+      SV.stats.last, SV.stats.lastMs, SV.stats.lastSteps = res.text, res.ms, self.steps
+      local cnt = 0
+      for _ in pairs(SV.cache) do cnt = cnt + 1 end
+      if cnt >= 16 then                        -- the oldest goes (never the whole cache)
+        local oldK, oldAt
+        for k, r in pairs(SV.cache) do if not oldAt or (r.at or 0) < oldAt then oldK, oldAt = k, r.at or 0 end end
+        if oldK then SV.cache[oldK] = nil end
+      end
+      SV.stats.made = (SV.stats.made or 0) + 1
+      res.at = SV.stats.made
+      SV.cache[self.ck] = res
+    end
   end
   return self.done
 end
 
 -- the whole search now (chat, tests)
 function SV.query(text, env, opts)
+  -- its own lane unless told: a search run whole at once never takes a live job's buffers (M1-222)
+  if not (isTable(opts) and opts.lane) then
+    local o2 = { lane = "query" }
+    if isTable(opts) then for k, v in pairs(opts) do o2[k] = v end end
+    opts = o2
+  end
   local job = SV.start(text, env, opts)
   local guard = 0
   -- a step still stops at SV.STEP_MS: a filtered search over every name takes a few hundred of them
   while not job:step(1e9) and guard < 100000 do guard = guard + 1 end
   return job.res
+end
+
+-- Keep a group together. Its strongest hit decides which heading comes first, with the normal order on a tie.
+function SV.suggestGroups(res, groups)
+  local ordered, ranks, exactOnly, lastExact = {}, {}, {}
+  for i, g in ipairs(groups) do
+    local r = res[g.key] and res[g.key][1]
+    local priority = 3
+    if r and r.score and r.score <= 0 then
+      priority = 0
+      -- Exact groups keep their normal relative order. Only the last can include partial names
+      -- without putting a partial before another group's exact name (e.g. creature and item Jade).
+      if lastExact then exactOnly[lastExact] = true end
+      lastExact = g.key
+    elseif r and r.reason then priority = g.key == "quests" and 1 or 2 end
+    ordered[i], ranks[g] = g, priority * #groups + i
+  end
+  table.sort(ordered, function(a, b) return ranks[a] < ranks[b] end)
+  return ordered, exactOnly
 end
 
 function SV.total(res)
@@ -1788,7 +2232,7 @@ function SV.itemSources(id, env, cap)
     local where = p and (p.zoneKey and zoneName(p.zoneKey, env) or p.zone) or "place not known"
     if p and #s.places > 1 then where = where .. " (+" .. (#s.places - 1) .. " more)" end
     out[#out + 1] = (HOW[s.how] or s.how or "From") .. " " .. tostring(s.name) .. lvl
-      .. (chance and (", ~" .. chance) or "") .. SEP .. where
+      .. (chance and (", " .. chance) or "") .. SEP .. where
   end
   return out, max(0, #srcs - cap)
 end
@@ -1819,9 +2263,767 @@ function SV.zoneRow(z, env)
     right = table.concat(parts, SEP) }
 end
 
+-- ================================================================================================================
+-- A SEARCH THAT FOUND NOTHING (M1-197; notes/searchview.md "M1-197")
+-- ================================================================================================================
+-- This view's lines (SV.lines) and the suggestions' (HubSuggest.lines) say a miss with the SAME lines:
+-- SV.missLines(res, env). What a miss can offer is looked for after the search, by a job of its own stepped a slice
+-- a frame like the search (SV.fixStart, fix:step), dropped when the player types on:
+--   * narrowed by the Type, zone or level menu: how many matches there are without them ("Clear filters");
+--   * typed filters: how many the words alone find ("Remove filters");
+--   * else other names, each SEARCHED FOR, the same way as the text typed, before it is offered (one that finds
+--     nothing is never offered):
+--       - what a crafting action makes and its profession (the Crafts part: Smelt Copper makes Copper Bar);
+--       - the item or the creature that has the number typed, when no quest has it;
+--       - a place by the name players type for it (SV.NICK, hand-written) or by its initials (WC);
+--       - a close spelling of the words typed: every name of the index read once; a word of SV.FIX_MIN letters or
+--         more may be one slip away (a letter added, dropped, changed, two neighbours swapped), two slips from
+--         SV.FIX_FAR letters; its first letter is kept. Only the closest spellings that find something are offered,
+--         the one that finds most first.
+-- Only names of the index are read, so a name left out of it (closed content, junk) is never offered. The text typed
+-- is never changed here: a name offered is a line the player presses. What was found is kept with the result
+-- (res.miss), so the same miss asked again says it at once.
+SV.FIX_MAX = 3        -- names offered at most
+SV.FIX_TRY = 6        -- candidates searched for at most, to find them
+SV.FIX_CANDS = 48     -- close spellings kept at most while the names are read
+SV.FIX_MIN = 4        -- letters a word needs before a close spelling is looked for
+SV.FIX_FAR = 8        -- from this many letters two slips are allowed, else one
+SV.FIX_CHECK = 32     -- names read between two looks at the clock
+SV.FIX_MARGIN = 1     -- ms of a step's time kept back: a step of the look aims at SV.STEP_MS - 0.25 - 1 (2.75)
+SV.FIX_SLACK = 0.5    -- the names are read until this long before that: the last ones end after the clock was read,
+                      -- and the collector takes its turn now and then (measured: a step of names up to 0.4 ms late)
+SV.FIX_OVER = 0.5     -- a probe's step is given the time left less this: it ends after its time by what it does
+                      -- between two looks at the clock (measured 0.18 ms at most without a zone menu)
+SV.FIX_ZONE = 1       -- and less this too when a zone menu narrows the probe: one record's places are read whole
+                      -- (Job:step keeps the same back for it). There the 2.75 is measured, not a rule: see Fix:step
+SV.FIX_PROBE = 0.5    -- ms a probe's step is given at least: with less to give, the look waits for the next frame
+
+-- The words. Two sets behind one constant (the review's ruling, 2026-12-16): "mockup" is the chosen mock-up's own
+-- wording (docs/work/wiki-and-search-redesign/prototype/search.html, blank() and notes()), the default; "plain" is
+-- the builder's (it names the text typed). Where the mock-up has no words (waiting, typed filters) both say ours.
+-- unit: what the menus' count is counted in. names: the menus' choices on a line of their own.
+SV.MISS_WORDS = "mockup"
+SV.MISS_SETS = {
+  mockup = {
+    looking = "Looking for other names ...",
+    lookingNumber = "Looking for an item or a creature with that number ...",
+    short = "Keep typing", shortHelp = "Enter at least three letters or a quest number.",
+    shortOffer = "Type three letters or more",
+    shortAlt = "Try this name from the list.", shortAlts = "Try a name from the list.",
+    none = "No matches", noneHelp = "Try a shorter name or a quest number.",
+    typo = "No exact spelling found",
+    alt = "Try this name from the list.", alts = "Try a name from the list.",
+    craftTitle = "Crafting action", craft = "Look up its product or the profession.",
+    number = "No matching quest number",
+    numberHelp = "Numbers search quests. Try an item or creature by name.",
+    numberAlt = "Try this %s by name.", numberAlts = "Try one of these by name.",
+    other = "No other matches",
+    otherSide = "Use the option above to include the other faction.",
+    otherSettings = "Turn on the quest option in Settings or search by quest number.",
+    filtered = "No matches with these filters", names = false,
+    counting = "Counting the matches without them ...",
+    before = "%s before narrowing.", unit = { "result", "results" },
+    clear = "Clear filters",
+    plain = "%s without the typed filters.", plainClear = "Remove filters",
+    typedHelp = "Take a filter away, or give one a second value (kind:item,recipe) to widen it.",
+    noItems = "Item names are not installed, so items were not searched.",
+    noQuests = "Quest and creature names are not installed, so they were not searched.",
+  },
+  plain = {
+    looking = "Looking for other names ...",
+    lookingNumber = "Looking for an item or a creature with that number ...",
+    short = "Type %d letters or more, or a quest's number.", shortHelp = false,
+    shortOffer = "Type %d letters or more, or a quest's number.",
+    shortAlt = "Or try this name:", shortAlts = "Or try one of these names:",
+    none = "No matches for \"%s\"", noneHelp = "Try a shorter name, or a quest's number.",
+    typo = "No matches for \"%s\"",
+    alt = "Try this name:", alts = "Try one of these names:",
+    craftTitle = "No matches for \"%s\"", craft = "It is a crafting action. Look up what it makes or its profession:",
+    number = "No quest has the number %s",
+    numberHelp = "Numbers search quests. Try an item or a creature by name.",
+    numberAlt = "Try this %s by name:", numberAlts = "Try one of these by name:",
+    other = "No other matches",
+    otherSide = "Use the line above to include the other faction.",
+    otherSettings = "Turn on the quest option in Settings, or search by the quest's number.",
+    filtered = "No matches with these filters", names = true,
+    counting = "Counting the matches without them ...",
+    before = "%s before narrowing.", unit = { "match", "matches" },
+    clear = "Clear filters",
+    plain = "%s without the typed filters.", plainClear = "Remove typed filters",
+    typedHelp = "Take a filter away, or give one a second value (kind:item,recipe) to widen it.",
+    noItems = "Item names are not installed, so items were not searched.",
+    noQuests = "Quest and creature names are not installed, so they were not searched.",
+  },
+}
+local function missWords() return SV.MISS_SETS[SV.MISS_WORDS] or SV.MISS_SETS.mockup end
+-- SV.MISS.<key>: the word of the set in use (read through, so a test or a picture that changes SV.MISS_WORDS sees it)
+SV.MISS = setmetatable({}, { __index = function(_, k) return missWords()[k] end })
+
+-- The names players really type for a place, by the place's key in the index (HAND-WRITTEN, 2026-12-16: common
+-- player usage, no data source; the keys are the shipped zone and instance keys). A key the index does not hold
+-- offers nothing, and each place is searched for before it is offered, like any other name: nothing here can offer
+-- what does not open. Names a plain search already finds by its letters (Strat, Scholo, Org, Darn, Ony, Naxx,
+-- Gnomer, Mara, Ulda) need no line. Two places of one nickname are both offered, in this order.
+SV.NICK = {
+  wc = { "m279" }, rfc = { "m213" }, rfk = { "m301" }, rfd = { "m300" }, sfk = { "m310" }, brd = { "m242" },
+  brs = { "m253" }, lbrs = { "m253" }, ubrs = { "m253" }, dm = { "m234", "m291" }, vc = { "m291" },
+  zf = { "m219" }, st = { "m220" }, sm = { "m302" }, stocks = { "m225" },
+  sw = { "m1453" }, og = { "m1454" }, ["if"] = { "m1455" }, tb = { "m1456" }, uc = { "m1458" },
+  mc = { "m232" }, bwl = { "m287" }, zg = { "m233" }, aq = { "m247", "m320" },
+  stv = { "m1434" }, wpl = { "m1422" }, epl = { "m1423" },
+}
+
+local abs, gmatch = math.abs, string.gmatch
+local function strip(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+-- a text that is digits and nothing else, as a number (a quest's number is typed that way; "1e5" and "0x10" are words)
+local function digits(s) s = strip(s) return find(s, "^%d+$") and tonumber(s) or nil end
+
+-- How far two short words are apart: a letter added, dropped or changed, or two neighbours swapped, each one slip.
+-- -> the number of slips when it is `most` or fewer, else nil. Three rows, reused.
+local rowA, rowB, rowC = {}, {}, {}
+local function slips(a, b, most)
+  local la, lb = #a, #b
+  if abs(la - lb) > most then return nil end
+  local prev2, prev, cur = rowA, rowB, rowC
+  for j = 0, lb do prev[j] = j end
+  for i = 1, la do
+    cur[0] = i
+    local ai, low = byte(a, i), i
+    for j = 1, lb do
+      local bj = byte(b, j)
+      local v = prev[j - 1] + ((ai == bj) and 0 or 1)
+      local x = prev[j] + 1
+      if x < v then v = x end
+      x = cur[j - 1] + 1
+      if x < v then v = x end
+      if i > 1 and j > 1 and ai == byte(b, j - 1) and byte(a, i - 1) == bj then
+        x = prev2[j - 2] + 1
+        if x < v then v = x end
+      end
+      cur[j] = v
+      if v < low then low = v end
+    end
+    if low > most then return nil end
+    prev2, prev, cur = prev, cur, prev2
+  end
+  local d = prev[lb]
+  return d <= most and d or nil
+end
+SV.slips = slips
+
+-- the words typed, each with what a close spelling of it may look like (nil for a word too short to correct, or
+-- one that does not start with a letter or a digit)
+local function fixWords(qf)
+  local out = {}
+  for w in gmatch(qf, "%S+") do
+    local t = { w = w }
+    local c = sub(w, 1, 1)
+    if #w >= SV.FIX_MIN and find(c, "^%w$") then
+      t.most = #w >= SV.FIX_FAR and 2 or 1
+      t.lo, t.hi = #w - t.most, #w + t.most
+      t.pat = "%f[%w']" .. c .. "[%w']*"            -- a word of the name that starts with the same letter
+      t.b2, t.b3 = byte(w, 2), byte(w, 3)
+    end
+    out[#out + 1] = t
+  end
+  return out
+end
+
+-- Is the name f the words typed with a slip or two? Every word typed must be in the name as it is, or be close to
+-- one of the name's words. -> slips (1 or more), the words typed with each slip put right, and how many letters
+-- were only DROPPED from what was typed to get there (a word shorter than the one typed by exactly its slips: the
+-- review's "bpar" read as "bar") | nil
+local nearBuf = {}
+local function nearName(f, tw, n)
+  local total, dropped = 0, 0
+  for i = 1, n do
+    local t = tw[i]
+    if find(f, t.w, 1, true) then
+      nearBuf[i] = t.w
+    else
+      if not t.pat then return nil end
+      local best, bestD
+      local pos = 1
+      while true do
+        local a, b = find(f, t.pat, pos)
+        if not a then break end
+        local len = b - a + 1
+        if len >= t.lo and len <= t.hi then
+          -- one slip past the first letter leaves the second or the third letter where it was, or one place off
+          local c2, c3 = byte(f, a + 1), byte(f, a + 2)
+          if c2 == t.b2 or c2 == t.b3 or c3 == t.b2 or c3 == t.b3 then
+            local cand = sub(f, a, b)
+            local d = slips(t.w, cand, t.most)
+            if d and d > 0 and (not bestD or d < bestD) then best, bestD = cand, d end
+          end
+        end
+        pos = b + 1
+      end
+      if not best then return nil end
+      nearBuf[i] = best
+      total = total + bestD
+      if #t.w - #best == bestD then dropped = dropped + bestD end
+    end
+  end
+  if total == 0 then return nil end
+  return total, table.concat(nearBuf, " ", 1, n), dropped
+end
+SV.nearName = function(f, qf) local tw = fixWords(qf) return nearName(f, tw, #tw) end
+
+-- A place by its initials: "wc" is Wailing Caverns, "zf" Zul'Farrak, "ol" Onyxia's Lair. Two initials at least; a
+-- leading "the" is not counted, "of" and "the" are counted or not.
+local SMALL = { the = true, of = true, ["and"] = true }
+local function initialsOf(f, pat, skipSmall)
+  local out, n = "", 0
+  for wd in gmatch(f, pat) do
+    if not ((skipSmall and SMALL[wd]) or (n == 0 and wd == "the")) then
+      out = out .. sub(wd, 1, 1)
+      n = n + 1
+    end
+  end
+  return n >= 2 and out or nil
+end
+local function abbreviates(q, f)
+  return q == initialsOf(f, "%S+", false) or q == initialsOf(f, "%S+", true)
+    or q == initialsOf(f, "%w+", false) or q == initialsOf(f, "%w+", true)
+end
+SV.abbreviates = abbreviates
+
+-- The places of the index by their initials, and by their key: made once per index from its zones (w.zl, about a
+-- hundred), kept with it. A category of quests ("Seasonal") is no place.
+local function placeMaps(w)
+  if w.abbr then return w.abbr, w.zoneAt end
+  local by, at = {}, {}
+  local function put(ini, p)
+    if not ini or #ini > 5 then return end
+    local l = by[ini]
+    if not l then l = {} by[ini] = l end
+    for i = 1, #l do if l[i] == p then return end end
+    l[#l + 1] = p
+  end
+  for _, p in ipairs(w.zl or NONE) do
+    local key = w.id[p]
+    local z = Z(key)
+    local kind = z and z.kind or "zone"
+    at[key] = p
+    if kind ~= "category" then
+      for _, f in ipairs({ w.nm[p], w.nm2[p] or false }) do
+        if f then
+          put(initialsOf(f, "%S+", false), p) put(initialsOf(f, "%S+", true), p)
+          put(initialsOf(f, "%w+", false), p) put(initialsOf(f, "%w+", true), p)
+        end
+      end
+    end
+  end
+  w.abbr, w.zoneAt = by, at
+  return by, at
+end
+
+-- The places a short text can mean, best first -> { positions in the index }: the hand-written names (SV.NICK) in
+-- their order, then the places with those initials, dungeons, raids and battlegrounds before zones (two places can
+-- share initials: both are offered). Letters only, 2 to 5 of them.
+local function placesFor(w, qf)
+  local out = {}
+  if not (w and w.ready and #qf >= 2 and #qf <= 6 and find(qf, "^%a+$")) then return out end
+  local by, at = placeMaps(w)
+  local seen = {}
+  for _, key in ipairs(SV.NICK[qf] or NONE) do
+    local p = at[key]
+    if p and not seen[p] then seen[p] = true out[#out + 1] = p end
+  end
+  local l = by[qf]
+  if l then
+    for pass = 1, 2 do
+      for _, p in ipairs(l) do
+        local z = Z(w.id[p])
+        local instance = z and z.kind and z.kind ~= "zone" or false
+        if not seen[p] and (pass == 1) == (instance and true or false) then seen[p] = true out[#out + 1] = p end
+      end
+    end
+  end
+  return out
+end
+
+-- Can a text too short to search still be answered? Only by a place's nickname or initials (the mock-up's "WC"): no
+-- search runs for it. Before the index is built only the hand-written names can say so.
+function SV.shortOffer(text)
+  local qf = SV.fold(strip(text))
+  if #qf < 2 or #qf >= SV.MIN or not find(qf, "^%a+$") then return false end
+  if world and world.ready then return #placesFor(world, qf) > 0 end
+  return SV.NICK[qf] ~= nil
+end
+-- the names of those places, as the index folds them (tests)
+function SV.placeNames(text)
+  local out, w = {}, world
+  for _, p in ipairs(placesFor(w, SV.fold(strip(text)))) do out[#out + 1] = w.nm[p] end
+  return out
+end
+
+-- the name of an entry of the index as the data spells it (a candidate is offered in that spelling)
+local function properName(kind, id, env)
+  if kind == 4 then return zoneName(id, env) end
+  if kind == 3 then
+    local rec, full = itemRecords(id)
+    return (rec and rec.name) or (full and full.name) or nil
+  end
+  if kind == 2 then return creatureName(id) end
+  if kind == 1 then local q = Q(id, env and env.side) return q and q.name or nil end
+  local g = GROUP[kind]
+  if g and SV.WIKI_KIND_WIDE[g] then return SV.pageName(g, id) end
+  return nil
+end
+
+-- Does this result want the look for other names? Not while there is something else to say (matches, quests left
+-- out, an index being built), not once it was looked for (res.miss), and for a text too short to search only when
+-- it is a number or a place's short name (nothing else can answer it).
+function SV.fixWanted(res)
+  if not isTable(res) or res.miss or res.empty or res.building or res.failed then return false end
+  -- the whole index, this side's quests too: a name tried while they are still read would find nothing
+  if not SV.ready(res.side) then return false end
+  if res.short then return digits(res.text) ~= nil or SV.shortOffer(res.text) end
+  if not (isTable(res.found) and isTable(res.src) and res.src.w == world) then return false end
+  if SV.total(res) > 0 or (res.hidden or 0) > 0 or (res.notInGame or 0) > 0 then return false end
+  return true
+end
+
+local Fix = {}
+Fix.__index = Fix
+-- which kind of offer comes first; within a kind the order they were found in, but close spellings by their slips
+local WHY_ORDER = { product = 1, profession = 2, item = 3, creature = 3, place = 4, spelling = 5 }
+local function better(a, b)
+  local wa, wb = WHY_ORDER[a.why] or 9, WHY_ORDER[b.why] or 9
+  if wa ~= wb then return wa < wb end
+  if a.why ~= "spelling" then return a.seq < b.seq end
+  if a.d ~= b.d then return a.d < b.d end
+  if a.drop ~= b.drop then return a.drop < b.drop end
+  if a.n ~= b.n then return a.n > b.n end
+  return a.text < b.text
+end
+local function byCount(a, b)
+  if a.count ~= b.count then return a.count > b.count end
+  return a.text < b.text
+end
+
+-- The options of a probe: the search as it was asked (the same pages, sides and menu choices), in the look's own
+-- lane, kept out of the results kept. `bare`: without the Type, zone and level menus.
+local function probeOpts(fix, bare)
+  local o, src = { lane = fix.lane, probe = true }, fix.res.opts
+  if src then
+    o.pages, o.wide, o.fromBook, o.includeSide, o.suggest = src.pages, src.wide, src.fromBook, src.includeSide, src.suggest
+    if not bare then o.scope, o.filters = src.scope, src.filters end
+  end
+  return o
+end
+
+-- laneName: the caller's own ("main" for this view, "suggest" for the list): two looks live at once never share a
+-- lane, so neither takes the other's buffers (M1-222).
+function SV.fixStart(res, env, laneName)
+  local fix = setmetatable({ res = res, env = isTable(env) and env or {}, lane = "fix-" .. tostring(laneName or "main"),
+    w = world, out = { alts = {} }, cands = {}, list = {}, close = 0, done = false, steps = 0, at = 1, pos = 1,
+    seq = 0, tried = 0, spelt = {}, bound = 0, turns = 0 }, Fix)
+  -- a zone chosen in the results' menu narrows the probes too (Fix:search keeps more time back for them)
+  fix.zoned = isTable(res.opts) and isTable(res.opts.filters) and res.opts.filters.zone ~= nil
+  local words = strip(res.words or res.text)
+  fix.qf = res.folded or SV.fold(words)
+  fix.names = isTable(res.src) and res.src.names or nil
+  fix.nq = fix.names and res.src.nq or 0
+  local queue = {}
+  if not res.short then
+    if res.scope or res.menu then queue[#queue + 1] = "before" end
+    if res.toks and not res.phrase and words ~= "" then queue[#queue + 1] = "plain" end
+  end
+  if not res.toks then
+    fix.num = digits(words)
+    if fix.num then
+      queue[#queue + 1] = "scan"
+    else
+      fix.tw = fixWords(fix.qf)
+      if not res.short then
+        for _, t in ipairs(fix.tw) do if t.pat then fix.spell = true end end
+        if fix.qf ~= "" then queue[#queue + 1] = "crafts" end
+      end
+      queue[#queue + 1] = "places"
+      if fix.spell then queue[#queue + 1] = "scan" end
+    end
+    queue[#queue + 1] = "verify"
+  end
+  fix.queue = queue
+  SV.stats.fixes = (SV.stats.fixes or 0) + 1
+  return fix
+end
+
+function Fix:finish()
+  self.done, self.job = true, nil
+  self.out.done = true
+  self.res.miss = self.out
+  return true
+end
+
+-- drop: letters only dropped from what was typed (spellings). A spelling two dropped letters away is never kept:
+-- typing two letters too many is not a slip anyone makes (the review's "Nefarain" read as "Nefara").
+function Fix:add(text, d, kind, id, why, whole, drop)
+  if type(text) ~= "string" or text == "" or text == self.qf then return end
+  drop = drop or 0
+  if why == "spelling" and drop >= 2 then return end
+  local c = self.cands[text]
+  if not c then
+    if why == "spelling" then
+      if self.close >= SV.FIX_CANDS then return end
+      self.close = self.close + 1
+    end
+    self.seq = self.seq + 1
+    c = { text = text, d = d, n = 0, why = why, seq = self.seq, drop = drop }
+    self.cands[text] = c
+    self.list[#self.list + 1] = c
+  end
+  c.n = c.n + 1
+  if d < c.d then c.d, c.drop = d, drop end
+  if (WHY_ORDER[why] or 9) < (WHY_ORDER[c.why] or 9) then c.why = why end
+  if whole and not c.kind then c.kind, c.id = kind, id end     -- an entry whose whole name it is: offered in its spelling
+end
+
+-- A probe search stepped inside this step's time: -> its result when whole, nil when the time is up. A probe's own
+-- step looks at the clock in its own rhythm and ends a little after the time it was given, so it is given the time
+-- left to this step's bound LESS SV.FIX_OVER (review R2-3; and less SV.FIX_ZONE under a zone menu), and none is
+-- stepped with under SV.FIX_PROBE to give. Only a step that has done nothing yet gives one turn regardless: the
+-- look can never stand still.
+function Fix:search(text, bare, t0)
+  local job = self.job
+  local room = self.bound - SV.FIX_OVER - ((self.zoned and not bare) and SV.FIX_ZONE or 0)
+  while true do
+    local give = room - (clock() - t0)
+    if give < SV.FIX_PROBE then
+      if self.turns > 0 then return nil end
+      give = SV.FIX_PROBE
+    end
+    if not job then
+      job = SV.start(text, self.env, probeOpts(self, bare))
+      self.job = job
+    end
+    if job.done then break end
+    self.turns = self.turns + 1
+    job:step(nil, give)
+    if job.done then break end
+  end
+  self.job = nil
+  return job.res
+end
+
+function Fix:before(t0)
+  local r = self:search(self.res.text, true, t0)
+  if not r then return false end
+  self.out.before = SV.total(r)
+  if self.out.before > 0 then self:finish() end
+  return true
+end
+
+function Fix:plain(t0)
+  local words = strip(self.res.words)
+  local r = self:search(words, false, t0)
+  if not r then return false end
+  self.out.plain, self.out.words = SV.total(r), words
+  return true
+end
+
+-- a place by the name players type for it, or by its initials (no name is read: the index's own small table).
+-- Letters that are a place's short name are not read as a misspelling too ("lbrs" is Blackrock Spire, not "Lars").
+function Fix:places()
+  local w = self.w
+  for _, p in ipairs(placesFor(w, self.qf)) do
+    self:add(w.nm[p], 0, 4, w.id[p], "place", true)
+    self.placed = true
+  end
+  return true
+end
+
+-- every name of the index read once: a close spelling, or the entry that has the number typed
+function Fix:scan(t0, limit)
+  local w, tw, num = self.w, self.tw, self.num
+  if self.placed and not num then return true end
+  self.turns = self.turns + 1
+  local n = tw and #tw or 0
+  local nq, oq = self.nq, self.names
+  local total = nq + w.n
+  local check = self.pos + SV.FIX_CHECK
+  for p = self.pos, total do
+    if p >= check then
+      if clock() - t0 >= limit then self.pos = p return false end
+      check = p + SV.FIX_CHECK
+    end
+    local f, f2, kind, id
+    if p <= nq then
+      local e = oq[p]
+      f, f2, kind, id = e.f, e.fe, 1, e.id
+    else
+      local j = p - nq
+      f, f2, kind, id = w.nm[j], w.nm2[j], w.kd[j], w.id[j]
+    end
+    if f and not w.skip[kind] then
+      if num then
+        if id == num and (kind == 3 or kind == 2) then self:add(f, 0, kind, id, kind == 3 and "item" or "creature", true) end
+      else
+        local d, fixed, drop = nearName(f, tw, n)
+        local whole = d and fixed == f
+        if not d and f2 then
+          d, fixed, drop = nearName(f2, tw, n)
+          whole = d and fixed == f2
+        end
+        if d then self:add(fixed, d, kind, id, "spelling", whole, drop) end
+      end
+    end
+  end
+  self.pos = total + 1
+  return true
+end
+
+-- a crafting action of that very name (the Crafts part's spells, their names read first; nothing decoded but the
+-- one recipe found): what it makes, and its profession when that has a page
+function Fix:crafts(t0, limit)
+  if self.craftT == nil then self.craftT = rawTable("crafts", "spell") or false end
+  local t, K = self.craftT, kdb()
+  local okC, C = false, nil
+  if t and K and isFn(K.part) then okC, C = pcall(K.part, "Crafts") end
+  if not (t and okC and isTable(C) and isFn(C.recipe)) then return true end
+  self.turns = self.turns + 1
+  local qf, read = self.qf, 0
+  local k, v = self.craftK, nil
+  while true do
+    k, v = next(t, k)
+    if k == nil then break end
+    read = read + 1
+    if type(v) == "string" then
+      local a, b, len = find(v, "^%[(%d+)'")
+      len = a and tonumber(len) or nil
+      if len == #qf then
+        local name = sub(v, b + 1, b + len)
+        if SV.fold(name) == qf then
+          local okR, r = pcall(C.recipe, k)
+          if okR and isTable(r) then
+            self.out.craft = name
+            local item = tonumber(r.item)
+            local rec, full = nil, nil
+            if item then rec, full = itemRecords(item) end
+            local made = (rec and rec.name) or (full and full.name)
+            if type(made) == "string" then self:add(SV.fold(made), 0, 3, item, "product", true) end
+            local line = tonumber(r.skill_line)
+            if self.res.pages and line and SV.pageAvailable("profs", line) then
+              self:add(SV.fold(SV.pageName("profs", line)), 0, 8, line, "profession", true)
+            end
+          end
+        end
+      end
+    end
+    if read % 32 == 0 and clock() - t0 >= limit then self.craftK = k return false end
+  end
+  return true
+end
+
+-- The candidates searched for, best first, SV.FIX_TRY of them at most. Close spellings: only the closest that find
+-- something (once one a slip away finds something, none two slips away is tried), then the one that finds most
+-- first, and one that only drops a letter from what was typed goes when another does not ("bpar": Bear and Boar,
+-- not Bar).
+function Fix:verify(t0, limit)
+  if not self.sorted then
+    table.sort(self.list, better)
+    self.sorted, self.vi = true, 1
+  end
+  local out, spelt = self.out, self.spelt
+  while self.vi <= #self.list and self.tried < SV.FIX_TRY do
+    local c = self.list[self.vi]
+    local spelling = c.why == "spelling"
+    if spelling and self.tier and c.d > self.tier then break end
+    if not spelling and #out.alts >= SV.FIX_MAX then break end
+    if not c.query then
+      local label = c.kind and properName(c.kind, c.id, self.env) or nil
+      -- a spelling put right word by word has no entry to take its capitals from: each word gets one
+      c.query = (type(label) == "string" and SV.fold(label) == c.text) and label
+        or (c.text:gsub("(%S)(%S*)", function(a, b) return string.upper(a) .. b end))
+    end
+    local r = self:search(c.query, false, t0)
+    if not r then return false end
+    local n = SV.total(r)
+    -- a place is offered only where the Type chosen can open a place of that name: its search must find a place
+    -- (under Items "Scarlet Monastery" finds things, none of them the place: no offer; review R2-6)
+    if c.why == "place" then
+      local f = isTable(r.found) and r.found or NONE
+      if (tonumber(f.zones) or 0) + (tonumber(f.dungeons) or 0) + (tonumber(f.bgs) or 0) == 0 then n = 0 end
+    end
+    self.tried = self.tried + 1
+    if n > 0 then
+      local alt = { query = c.query, text = c.query, count = n, why = c.why, kind = c.kind, id = c.id, drop = c.drop }
+      if spelling then
+        self.tier = self.tier or c.d
+        spelt[#spelt + 1] = alt
+      else
+        out.alts[#out.alts + 1] = alt
+      end
+    end
+    self.vi = self.vi + 1
+  end
+  local whole = false
+  for _, a in ipairs(spelt) do if a.drop == 0 then whole = true end end
+  table.sort(spelt, byCount)
+  for _, a in ipairs(spelt) do
+    if #out.alts < SV.FIX_MAX and not (whole and a.drop > 0) then out.alts[#out.alts + 1] = a end
+  end
+  return true
+end
+
+-- One bounded piece of the look (ms: this step's time, SV.STEP_MS at most) -> done. A step is to end within that
+-- time less SV.FIX_MARGIN (2.75 ms of the 4). What makes it so: the names are read until SV.FIX_SLACK before it (32
+-- names between two looks at the clock), and a probe is given the time left less SV.FIX_OVER (Fix:search) and looks
+-- at the clock every SV.CHECK_PROBE names. The arithmetic is pinned on a stand-in clock (searchmiss_mock.lua part
+-- 8); that a probe's step ends within SV.FIX_OVER of its time is measured, not a rule. Under a zone menu less holds:
+-- a probe narrowed by a zone reads one creature's or quest's places whole between two looks at the clock, as the
+-- player's own search there does, and such a step was measured up to 2.5 ms past its time. SV.FIX_ZONE keeps 1 ms
+-- more back for it: there the 2.75 held in every measurement of the look (2.32 ms the longest), and by arithmetic a
+-- step stays inside the frame's SV.STEP_MS. All of it bounds the look's own work: a turn of the garbage collector
+-- that lands inside a step comes on top, as for any step of any search (notes/searchview.md "Cost, and what the
+-- bound is"). An index built again since ends the look with nothing found: the search itself is run again by its
+-- view.
+function Fix:step(ms)
+  if self.done then return true end
+  self.steps = self.steps + 1
+  local t0 = clock()
+  local bound = max(0.75, min(tonumber(ms) or SV.STEP_MS, allowance()) - SV.FIX_MARGIN)
+  local limit = bound - SV.FIX_SLACK
+  self.bound, self.turns = bound, 0
+  if world ~= self.w or not SV.ready(self.res.side) then return self:finish() end
+  while true do
+    local stage = self.queue[self.at]
+    if not stage then return self:finish() end
+    local whole = self[stage](self, t0, limit)
+    if self.done then return true end
+    if not whole then return false end
+    self.at = self.at + 1
+    if clock() - t0 >= limit then return false end
+  end
+end
+
+-- the whole look now (chat, tests)
+function SV.fixNow(res, env, laneName)
+  if not SV.fixWanted(res) then return res and res.miss or nil end
+  local fix = SV.fixStart(res, env, laneName or "query")
+  local guard = 0
+  while not fix:step() and guard < 100000 do guard = guard + 1 end
+  return res.miss
+end
+
+-- The lines of a result that found nothing (or of a text too short to search) -> lines, each with miss = true:
+--   { kind = "miss", text, title = true }                 the heading
+--   { kind = "note", text, dim = true }                   the help under it
+--   { kind = "alt", action = "alt", query, text, right }  a name offered, and how many it finds
+--   { kind = "note", action, text, link = true [, query] } "Clear filters", "Remove filters"
+-- action: "alt" (search for l.query), "filters.clear" (the Type, zone and level menus back to all), "typed.clear"
+-- (search for l.query: the words without the typed filters), and SV.visibilityLines' own ("side", "list.notInGame").
+-- While the look for other names runs, a line says so; the lines are made again when it ends.
+function SV.missLines(res, env)
+  local W, out = missWords(), {}
+  local m = isTable(res.miss) and res.miss or nil
+  local pending = not m and SV.fixWanted(res)
+  local typed = tostring(res.text or "")
+  local a = m and m.alts or NONE
+  local function head(text) out[#out + 1] = { kind = "miss", text = text, title = true, miss = true } end
+  local function help(text) out[#out + 1] = { kind = "note", text = text, dim = true, miss = true } end
+  local function act(action, text, query)
+    out[#out + 1] = { kind = "note", text = text, action = action, query = query, link = true, miss = true }
+  end
+  local function offers()
+    for _, alt in ipairs(a) do
+      out[#out + 1] = { kind = "alt", action = "alt", id = alt.query, query = alt.query, text = alt.text,
+        right = plural(alt.count, "match", "matches"), miss = true }
+    end
+  end
+  local function count(n) return plural(n, W.unit[1], W.unit[2]) end
+  local function numbered()
+    head(W.number:format(typed))
+    if pending then help(W.lookingNumber)
+    elseif #a == 0 then help(W.numberHelp)
+    else
+      help(#a == 1 and W.numberAlt:format(a[1].why == "creature" and "creature" or "item") or W.numberAlts)
+      offers()
+    end
+  end
+  if res.short then
+    if digits(typed) then numbered() return out end
+    if pending then
+      head(W.shortOffer:format(SV.MIN))
+      help(W.looking)
+    elseif #a > 0 then
+      head(W.shortOffer:format(SV.MIN))
+      help(#a == 1 and W.shortAlt or W.shortAlts)
+      offers()
+    else
+      head(W.short:format(SV.MIN))
+      if W.shortHelp then help(W.shortHelp) end
+    end
+    return out
+  end
+  -- quests left out come first, with the way to see them
+  if (res.hidden or 0) > 0 or (res.notInGame or 0) > 0 then
+    SV.visibilityLines(out, res)
+    head(W.other)
+    if (res.notInGame or 0) > 0 then help(W.otherSettings) else help(W.otherSide) end
+    return out
+  end
+  -- narrowed by a menu: how many matches without them, and the way back
+  local narrowed = res.scope ~= nil or res.menu
+  if narrowed and not (m and m.before == 0) then
+    head(W.filtered)
+    if W.names then
+      local SKs = NS.SearchKeys
+      local said = isTable(SKs) and isFn(SKs.narrowText) and SKs.narrowText(res.scope, res.opts and res.opts.filters) or ""
+      if said ~= "" then out[#out + 1] = { kind = "note", text = said, miss = true } end
+    end
+    if pending then help(W.counting)
+    elseif m and m.before then help(W.before:format(count(m.before))) end
+    if not pending then act("filters.clear", W.clear) end
+    return out
+  end
+  if res.toks then
+    head(W.filtered)
+    if pending then help(W.counting)
+    elseif m and (m.plain or 0) > 0 then
+      help(W.plain:format(count(m.plain)))
+      act("typed.clear", W.plainClear, m.words)
+    else
+      help(W.typedHelp)
+    end
+    return out
+  end
+  if digits(res.words or typed) then
+    numbered()
+  elseif pending then
+    head(W.none:format(typed))
+    help(W.looking)
+  elseif #a == 0 then
+    head(W.none:format(typed))
+    help(W.noneHelp)
+  elseif m.craft then
+    head(W.craftTitle:format(typed))
+    help(W.craft)
+    offers()
+  else
+    head(W.typo:format(typed))
+    help(#a == 1 and W.alt or W.alts)
+    offers()
+  end
+  -- a kind of name that is not installed was not searched
+  local skip = isTable(res.src) and isTable(res.src.w) and res.src.w.skip or nil
+  if skip and skip[3] then help(W.noItems) end
+  if skip and skip[1] then help(W.noQuests) end
+  SV.visibilityLines(out, res)
+  return out
+end
+
 -- ---------------------------------------------------------------- chat (/candle find <text>)
 local function plainText(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 SV.plainText = plainText
+
+local function notYet(n)
+  return plural(n, "quest", "quests") .. " left out. Not in the game yet.  Settings"
+end
+SV.notYetText = notYet
 
 function SV.chatLines(res, env, cap)
   env = isTable(env) and env or {}
@@ -1836,12 +3038,14 @@ function SV.chatLines(res, env, cap)
   if SV.total(res) == 0 then
     out[1] = "Nothing found for \"" .. tostring(res.text) .. "\". Try fewer letters, or part of a name."
     if (res.hidden or 0) > 0 then out[2] = plural(res.hidden, "quest", "quests") .. " of the other faction left out." end
+    if (res.notInGame or 0) > 0 then out[#out + 1] = notYet(res.notInGame) end
     return out
   end
   out[1] = "Search \"" .. tostring(res.text) .. "\": " .. plural(f.quests, "quest", "quests") .. ", "
     .. plural(f.people, "creature or person", "creatures and people") .. ", " .. plural(f.items, "item", "items") .. ", "
     .. plural(f.zones, "zone", "zones") .. (res.hidden > 0 and (" (" .. plural(res.hidden, "quest", "quests")
       .. " of the other faction left out)") or "")
+  if (res.notInGame or 0) > 0 then out[#out + 1] = notYet(res.notInGame) end
   local function group(title, key, line)
     local n = f[key] or 0
     if n == 0 then return end
@@ -1867,14 +3071,14 @@ end
 -- -> lines { { kind = "head" | "quest" | "person" | "item" | "zone" | "sub" | "source" | "more" | "note",
 --              text, right, indent, quest, key, group, item, zone, at, mark, colour, quality, tip } }
 local HEADS = { { key = "quests", title = "Quests" }, { key = "people", title = "Creatures and people" },
-  { key = "items", title = "Items" }, { key = "zones", title = "Zones" } }
+  { key = "items", title = "Items" }, { key = "zones", title = "Zones" }, { key = "spells", title = "Spells" } }
 SV.HEADS = HEADS
 -- the Compendium's search (M1-050): the prototype's groups, in its order (search.js KORDER and PLURAL; recipes stay
 -- with the items, objects are not searched)
 local HEADS_WIDE = { { key = "people", title = "NPCs and monsters" }, { key = "items", title = "Items and gear" },
   { key = "quests", title = "Quests" }, { key = "zones", title = "Places" }, { key = "dungeons", title = "Dungeons and raids" },
   { key = "bgs", title = "Battlegrounds" }, { key = "factions", title = "Factions" }, { key = "classes", title = "Classes" },
-  { key = "races", title = "Races" }, { key = "profs", title = "Professions" } }
+  { key = "races", title = "Races" }, { key = "profs", title = "Professions" }, { key = "spells", title = "Spells" } }
 SV.HEADS_WIDE = HEADS_WIDE
 
 -- the name of a faction, class, race or profession result (the section pages' own data)
@@ -1894,11 +3098,13 @@ function SV.pageName(g, id)
   end
   return type(n) == "string" and n ~= "" and n or (tostring(g) .. " " .. tostring(id))
 end
-local PAGE_WORD = { factions = "faction", classes = "class", races = "race", profs = "profession" }
+local PAGE_WORD = { spells = "spell", factions = "faction", classes = "class", races = "race", profs = "profession" }
 local function fillPage(l)
   local r = rawget(l, "_r")
   local g = rawget(l, "group")
-  local word = PAGE_WORD[g] or ""
+  if not r then r = SV.rowAt(rawget(l, "_result"), g, rawget(l, "_index")) end
+  if not r then return end
+  local word = r.detail or PAGE_WORD[g] or ""
   if g == "factions" then
     local K = kdb()
     local C = K and isFn(K.part) and select(2, pcall(K.part, "Compendium")) or nil
@@ -1935,6 +3141,7 @@ end
 SV.lazy = lazy
 function SV.unfill(l)
   if not isTable(l) or getmetatable(l) ~= LAZY then return end
+  rawset(l, "_cells", nil)
   local zoneLine = rawget(l, "kind") == "zone"
   for _, k in ipairs(FILLED) do if not (zoneLine and k == "zone") then rawset(l, k, nil) end end
   rawset(l, "_filled", nil)
@@ -1943,6 +3150,7 @@ SV.LAZY = LAZY
 
 FILL.quest = function(l)
   local q = SV.questRow(rawget(l, "quest"), rawget(l, "_env"), rawget(l, "wide"))
+  l._quest = q
   rawset(l, "text", q.name); rawset(l, "right", q.right); rawset(l, "mark", q.mark); rawset(l, "colour", q.colour)
   rawset(l, "notInGame", q.notInGame)
 end
@@ -1952,9 +3160,22 @@ FILL.sub = function(l)
   rawset(l, "mark", q.mark); rawset(l, "colour", q.colour)
   rawset(l, "notInGame", q.notInGame)
 end
+-- A long list already has the ordered candidate IDs. Decode the quest links of items and
+-- creatures only when their lines come into view or the player unfolds one of them.
+local function lineRecord(l, group)
+  local r = rawget(l, "_r")
+  if not r then
+    r = SV.rowAt(rawget(l, "_result"), group, rawget(l, "_index"))
+    if r then rawset(l, "_r", r) rawset(l, "count", #r.quests) end
+  end
+  return r
+end
+
 FILL.person = function(l)
-  local r, env = rawget(l, "_r"), rawget(l, "_env") or {}
+  local r, env = lineRecord(l, "people"), rawget(l, "_env") or {}
+  if not r then return end
   local pl = SV.placeOf(r.id, env)
+  l._place = pl.zone
   local zk = pl.zoneKey
   if not zk then                     -- no place of their own: the home zone of their first quest
     local q1 = r.quests[1] and Q(r.quests[1], env.side)
@@ -1965,7 +3186,8 @@ FILL.person = function(l)
   if pl.x and pl.zoneKey then rawset(l, "at", { x = pl.x, y = pl.y, map = pl.map }) end
 end
 FILL.item = function(l)
-  local r, env = rawget(l, "_r"), rawget(l, "_env") or {}
+  local r, env = lineRecord(l, "items"), rawget(l, "_env") or {}
+  if not r then return end
   local q = r.quality
   if q == nil then
     local rec, full = itemRecords(r.id)
@@ -1999,21 +3221,56 @@ local function subQuests(out, roles, env, owner)
   if n == 0 then out[#out + 1] = { kind = "note", text = "No quests recorded", indent = 1 } end
 end
 
-local function leftOut(n) return plural(n, "quest", "quests") .. " of the other faction left out." end
--- quests left out as not in the game yet (Settings, "Show quests that are not in the game yet", brings them back)
-local function notYet(n)
-  return plural(n, "quest", "quests") .. " not in the game yet left out (Settings: show quests that are not in the game yet)."
+function SV.visibilityLines(out, res)
+  if (res.hidden or 0) > 0 then
+    out[#out + 1] = { kind = "note", action = "side",
+      text = plural(res.hidden, "quest", "quests") .. " of the other faction left out.  Include here" }
+  elseif res.includeSide and not res.wide and not res.fromBook and not res.sideFilter then
+    out[#out + 1] = { kind = "note", action = "side", text = "Both factions included.  Show my faction" }
+  end
+  if (res.notInGame or 0) > 0 then
+    out[#out + 1] = { kind = "note", text = notYet(res.notInGame), action = "list.notInGame" }
+  end
 end
-SV.notYetText = notYet
 
-function SV.lines(res, env, ui)
+-- Without a cursor this returns the whole list for synchronous callers.
+-- The view keeps partial lines private and resumes at the next group row.
+-- A short preview for every kind, then one uninterrupted remainder each.
+-- Keep ranges, not decoded rows. The cursor can resume at any index in either pass.
+local function resultRuns(res)
+  local heads = res.pages and HEADS_WIDE or HEADS
+  if not res.allMatches then
+    if res.spells and res.spells[1] then heads = SV.suggestGroups(res, heads) end
+    return heads
+  end
+  local hs = NS.HubSuggest
+  local ordered, exact = SV.suggestGroups(res, res.pages and hs and hs.GROUPS or heads)
+  local runs, rest = {}, {}
+  for _, h in ipairs(ordered) do
+    local n = res.listed[h.key] or 0
+    if n > 0 then
+      local take = min(n, hs and hs.PER or 3)
+      if exact[h.key] then
+        while take > 1 and res[h.key][take].score > 0 do take = take - 1 end
+      end
+      runs[#runs + 1] = { key = h.key, title = h.title, last = take }
+      if take < n then rest[#rest + 1] = { key = h.key, title = h.title, first = take + 1 } end
+    end
+  end
+  if #runs == 1 then runs[1].last = nil
+  else for _, run in ipairs(rest) do runs[#runs + 1] = run end end
+  return runs
+end
+
+function SV.lines(res, env, ui, cursor)
   env = isTable(env) and env or {}
   ui = isTable(ui) and ui or {}
   local open, rows = ui.open or {}, ui.rows or {}
-  local out = {}
+  local out = cursor and cursor.out or {}
+  local start = cursor and (cursor.start or clock())
   if not res or res.empty then return out end
   if res.short then
-    out[1] = { kind = "note", text = "Type " .. SV.MIN .. " letters or more to search quests, creatures, people, items and zones." }
+    for _, l in ipairs(SV.missLines(res, env)) do out[#out + 1] = l end
     return out
   end
   if res.failed then
@@ -2028,7 +3285,7 @@ function SV.lines(res, env, ui)
     return out
   end
   -- the filter chips (the Compendium's search, M1-050): one line of what each key asks, as the prototype's chips read
-  if isTable(res.toks) and #res.toks > 0 then
+  if #out == 0 and isTable(res.toks) and #res.toks > 0 then
     local SKs = NS.SearchKeys
     local parts = {}
     for _, t in ipairs(res.toks) do
@@ -2037,33 +3294,57 @@ function SV.lines(res, env, ui)
     end
     out[#out + 1] = { kind = "chips", chips = parts, text = "", indent = 0 }
   end
-  if SV.total(res) == 0 and res.filter then
-    out[#out + 1] = { kind = "note", text = "Nothing matches all of that." }
-    out[#out + 1] = { kind = "note", text = "Take a key away, or give one key a second value (kind:item,recipe) to widen it.", dim = true }
-    if res.hidden > 0 then out[#out + 1] = { kind = "note", text = leftOut(res.hidden), dim = true } end
-    return out
-  end
+  -- nothing found: the lines the suggestions say too (M1-197, SV.missLines above): quests left out and the way to
+  -- see them first, then the menus that narrowed it, else other names that do find something
   if SV.total(res) == 0 then
-    out[#out + 1] = { kind = "note", text = "Nothing found for \"" .. tostring(res.text) .. "\"." }
-    out[2] = { kind = "note", text = "Try fewer letters, or part of a name: \"" .. tostring(res.text):sub(1, max(SV.MIN, #tostring(res.text) - 3))
-      .. "\" finds more.", dim = true }
-    out[3] = { kind = "note", text = "Search looks at the names of every quest, creature, person, item and zone.", dim = true }
-    out[4] = { kind = "note", text = "A quest's number finds that quest.", dim = true }
-    if res.hidden > 0 then out[#out + 1] = { kind = "note", text = leftOut(res.hidden), dim = true } end
-    if (res.notInGame or 0) > 0 then out[#out + 1] = { kind = "note", text = notYet(res.notInGame), dim = true } end
+    for _, l in ipairs(SV.missLines(res, env)) do out[#out + 1] = l end
     return out
   end
-  for _, h in ipairs(res.wide and HEADS_WIDE or HEADS) do
+  local heads = cursor and cursor.runs or resultRuns(res)
+  if cursor then cursor.runs = heads end
+  for group = cursor and cursor.group or 1, #heads do
+    local h = heads[group]
     local n = res.found[h.key] or 0
-    local listed = res.listed and res.listed[h.key] or #res[h.key]
+    local listed = res.listed and res.listed[h.key] or #(res[h.key] or {})
     if n > 0 then
-      out[#out + 1] = { kind = "head", text = h.title, right = tostring(n), group = h.key }
-      local rowsOf = SV.rows(res, h.key, open[h.key] and listed or SV.CAP)
-      local shown = open[h.key] and #rowsOf or min(SV.CAP, #rowsOf)
-      for i = 1, shown do
+      local first = cursor and cursor.row or h.first or 1
+      if first == (h.first or 1) then
+        local drill = res.allMatches and #heads > 1 and not res.scope and NS.HubSuggest
+        out[#out + 1] = { kind = "head", text = res.scopeLabel or h.title, right = tostring(n), group = h.key,
+          continued = h.first ~= nil, scope = drill and drill.scopes[h.key] or nil }
+      end
+      local expanded = res.allMatches or res.scope or open[h.key]
+      local defer = res.allMatches and (h.key == "people" or h.key == "items" or h.key == "quests" or h.key == "spells")
+        and res.src and res.src.w == world
+      local incremental = cursor and expanded and not defer
+      local rowsOf = SV.rows(res, h.key, expanded and not defer and not incremental and listed or SV.CAP)
+      local shown = (defer or incremental) and listed or expanded and #rowsOf or min(SV.CAP, #rowsOf)
+      for i = first, h.last or shown do
+        if incremental and not rowsOf[i] then SV.rows(res, h.key, i) end
         local r = rowsOf[i]
-        if h.key == "quests" then
-          out[#out + 1] = lazy({ kind = "quest", quest = r.id, wide = res.wide and true or nil }, env, r)
+        if not r and defer and h.key == "quests" then
+          local index, src = res.sel.quests[i - res.pre], res.src
+          local id = index <= src.nq and src.names[index].id or src.w.id[index - src.nq]
+          out[#out + 1] = lazy({ kind = "quest", quest = id, wide = res.includeSide }, env)
+        elseif not r and defer and h.key == "spells" then
+          local id = res.src.w.id[res.sel[h.key][i] - res.src.nq]
+          out[#out + 1] = lazy({ kind = "page", page = "spell", id = id, group = h.key, _result = res, _index = i }, env)
+        elseif not r and defer then
+          local id = res.src.w.id[res.sel[h.key][i] - res.src.nq]
+          local person = h.key == "people"
+          local key = (person and "n:" or "i:") .. id
+          if rows[key] then
+            r = SV.rowAt(res, h.key, i)
+          else
+            local l = { kind = person and "person" or "item", key = key, unfolded = false, _result = res, _index = i }
+            if person then l.npc = id else l.item = id end
+            out[#out + 1] = lazy(l, env)
+          end
+        end
+        if not r then
+          -- The folded row above needs no further detail yet.
+        elseif h.key == "quests" then
+          out[#out + 1] = lazy({ kind = "quest", quest = r.id, wide = res.includeSide and true or nil }, env, r)
         elseif h.key == "people" then
           local key = "n:" .. r.id
           out[#out + 1] = lazy({ kind = "person", npc = r.id, key = key, unfolded = rows[key] == true,
@@ -2079,33 +3360,40 @@ function SV.lines(res, env, ui)
           out[#out + 1] = lazy({ kind = "item", item = r.id, key = key, unfolded = rows[key] == true,
             count = #r.quests }, env, r)
           if rows[key] then
-            subQuests(out, { { "starts", r.starts }, { "needed", r.needed }, { "reward", r.reward } }, env, key)
-            local src, more = SV.itemSources(r.id, env)
-            if #src == 0 then out[#out + 1] = { kind = "source", text = "Where to get it: not recorded", indent = 1 } end
-            for _, s in ipairs(src) do out[#out + 1] = { kind = "source", text = s, indent = 1 } end
-            if more > 0 then out[#out + 1] = { kind = "source", text = "+ " .. more .. " more sources", indent = 1 } end
+            local source = r.source
+            local rewards = source and (source.quest and { source.quest } or NONE) or r.reward
+            subQuests(out, { { "starts", r.starts }, { "needed", r.needed }, { "reward", rewards } }, env, key)
+            if source then
+              local name = source.quest and questName(source.quest, env) or source.name
+              out[#out + 1] = { kind = "source", text = (name or source.kind) .. SEP .. source.zone, indent = 1 }
+            else
+              local src, more = SV.itemSources(r.id, env)
+              if #src == 0 then out[#out + 1] = { kind = "source", text = "Where to get it: not recorded", indent = 1 } end
+              for _, s in ipairs(src) do out[#out + 1] = { kind = "source", text = s, indent = 1 } end
+              if more > 0 then out[#out + 1] = { kind = "source", text = "+ " .. more .. " more sources", indent = 1 } end
+            end
           end
         elseif PAGE_WORD[h.key] then
           out[#out + 1] = lazy({ kind = "page", page = r.page, id = r.id, group = h.key }, env, r)
         else
           out[#out + 1] = lazy({ kind = "zone", zone = r.key }, env, r)
         end
+        if cursor and (incremental or i % 128 == 0) and clock() - start >= allowance() then
+          cursor.out, cursor.group, cursor.row = out, group, i + 1
+          return nil
+        end
       end
-      if listed > SV.CAP then
+      if cursor then cursor.row = nil end
+      if listed > SV.CAP and not res.allMatches and not res.scope then
         out[#out + 1] = { kind = "more", group = h.key, text = open[h.key] and "Show fewer" or ("Show all " .. listed),
           open = open[h.key] == true }
       end
-      if n > listed then
+      if n > listed and not h.last then
         out[#out + 1] = { kind = "note", text = "The first " .. listed .. " of " .. n .. " are listed: type more letters.", dim = true }
       end
     end
   end
-  if res.hidden > 0 then
-    out[#out + 1] = { kind = "note", text = leftOut(res.hidden), dim = true }
-  end
-  if (res.notInGame or 0) > 0 then
-    out[#out + 1] = { kind = "note", text = notYet(res.notInGame), dim = true }
-  end
+  SV.visibilityLines(out, res)
   return out
 end
 
@@ -2122,8 +3410,10 @@ local function call(o, m, ...)
 end
 
 SV.H = { head = 26, quest = 22, person = 22, item = 22, zone = 22, sub = 20, source = 18, more = 22, note = 20,
-  page = 22, chips = 24 }
-SV.TOP = 30                -- the status line above the list
+  page = 22, chips = 24, alt = 22, miss = 44 }
+SV.MISS_INSET = 30         -- a miss's heading, help and offers stand in from the left, as the mock-up's message does
+SV.MISS_HEAD = 23          -- and its heading is the mock-up's size on the results (search.html "#results .msg h3")
+SV.TOP = 36                -- the status line above the list
 SV.INDENT = 22
 
 SV.view = { lines = {}, status = "", offset = 0, ui = { open = {}, rows = {} } }
@@ -2162,6 +3452,9 @@ end
 local function openZone(key, at)
   local W = win()
   if not (W and key) then return false end
+  if V.fromHub and NS.Hub.on() then
+    return NS.Hub.showOnMap({ zone = key, map = at and at.map, x = at and at.x, y = at and at.y })
+  end
   if isFn(W.openZone) then W.openZone(key, at) return true end
   if isFn(W.setZone) then W.setZone(key) return true end
   return false
@@ -2169,6 +3462,47 @@ end
 SV.openQuest, SV.openZone = openQuest, openZone
 
 local function repaint() if F then SV.paintLines() end end
+
+-- Bookmarks contain no decoded records, widgets or jobs. Keep IDs typed:
+-- e.g. the first and continued headings in one group are distinct targets.
+local function identity(l)
+  return rawget(l, "item") or rawget(l, "npc") or rawget(l, "quest") or rawget(l, "zone")
+    or rawget(l, "id") or rawget(l, "action") or rawget(l, "group")
+end
+
+local function position(l, i, y, selected)
+  l.y, l.position = y, i
+  if selected and selected.kind == l.kind and selected.id == identity(l)
+    and selected.owner == rawget(l, "owner") and selected.continued == rawget(l, "continued") then
+    selected.index = i
+  end
+  return y + (SV.H[l.kind] or 20)
+end
+
+local function selection()
+  local l = V.lines[V.selected]
+  if l then return { kind = l.kind, id = identity(l), owner = rawget(l, "owner"), continued = rawget(l, "continued") } end
+end
+
+local function folds(rows)
+  local out = {}
+  for key, open in pairs(rows) do if open then out[key] = true end end
+  return out
+end
+
+function SV.capture(visit)
+  visit.results = { text = V.text, offset = V.offset, rows = folds(V.ui.rows), drill = V.drill,
+    selected = selection(), grouped = V.groupedOffset, keyboard = V.keyboard, beforeFilters = V.beforeFilters }
+end
+
+function SV.restore(visit)
+  local b = visit and visit.results
+  if not b then return end
+  if visit.bar then NS.HubBar.restore(visit.bar) end
+  V.restore, V.interrupted = b, true
+  win().state.find = b.text
+  SV.setText(b.text)
+end
 
 -- what a press on a line does. A person: a click (either button) folds their quests open or shut in place and the
 -- search stays (review V6: the old left click went to the zone, which ends the search); the small "map" on the row
@@ -2208,6 +3542,29 @@ local function registered(kind)
   local ok, def = pcall(Wk.registered, kind)
   return ok and def ~= nil and def ~= false
 end
+local typePages = { Faction = "faction", Class = "class", Race = "race", Profession = "profession",
+  Dungeon = "dungeon", Raid = "dungeon", Battleground = "battleground" }
+function SV.hasType(key)
+  if not registered(typePages[key]) then return false end
+  local CD, PD = NS.WikiClassData, NS.WikiProfData
+  if key == "Class" then return CD and isFn(CD.classes) and #CD.classes() > 0 end
+  if key == "Race" then return CD and isFn(CD.races) and #CD.races() > 0 end
+  if key == "Profession" then
+    for _, p in ipairs(PD and PD.PROFS or {}) do if PD.name(p.id) then return true end end
+    return false
+  end
+  if key == "Faction" then return NS.WikiFactionData and NS.WikiFactionData.hasPart() end
+  return true
+end
+function SV.pageAvailable(group, id)
+  if not registered(SV.WIKI_KIND_WIDE[group]) then return false end
+  local CD, PD, FD = NS.WikiClassData, NS.WikiProfData, NS.WikiFactionData
+  if group == "factions" then return FD and FD.faction(id) ~= nil end
+  if group == "classes" then return CD and CD.class(id) ~= nil end
+  if group == "races" then return CD and CD.race(id) ~= nil end
+  if group == "profs" then return PD and PD.prof(id) ~= nil end
+  return false
+end
 function SV.zonePage(key)
   if key == nil then return nil end
   local rec = Z(key)
@@ -2230,7 +3587,11 @@ end
 -- is the Compendium's: a zone result opens its Compendium page. Any other text (typed in Candle's own bar) is Candle's
 -- own search: a zone result opens Candle's Zone view, as it always did. -> "compendium" | "candle"
 local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
-function SV.fromCompendium(text) SV.compendiumText = trim(text) ~= "" and trim(text) or nil end
+function SV.fromCompendium(text)
+  SV.compendiumText = trim(text) ~= "" and trim(text) or nil
+  local bar = NS.HubBar
+  if bar and isFn(bar.openBookSearch) then bar.openBookSearch(SV.compendiumText) end
+end
 -- Refining in the same bar (M1-050 fix round, the prototype's way): an edit of the Compendium's text that still holds a
 -- filter key (SearchKeys.hasKey: `key:` or a quoted phrase) stays the Compendium's search, its filters kept; plain words
 -- with no key are Candle's own search again, exactly as before M1-050.
@@ -2250,7 +3611,7 @@ function SV.host()
 end
 -- the zone page a click on this zone line opens, in this host: nil in Candle's own search (the Zone view)
 function SV.zoneTarget(key)
-  if SV.host() ~= "compendium" then return nil end
+  if not V.fromHub and SV.host() ~= "compendium" then return nil end
   return SV.zonePage(key)
 end
 local function zoneOpen(key)
@@ -2263,18 +3624,69 @@ local function zoneOpen(key)
 end
 SV.zoneOpen = zoneOpen
 
+-- Another text the player chose on a miss (M1-197). With the hub its results are a new step of the history
+-- (HubBar.searchFor), so Back returns to the words typed; without the hub the top bar takes the text.
+function SV.searchFor(text)
+  text = strip(text)
+  if text == "" then return false end
+  V.lastAction = "search " .. text
+  local bar = NS.HubBar
+  if V.fromHub and isTable(bar) and isFn(bar.searchFor) then return bar.searchFor(text) == true end
+  local W = win()
+  local st = W and W.state
+  if not (isTable(st) and isFn(st.setFind)) then return false end
+  if SV.host() == "compendium" then SV.compendiumText = text end       -- still the Compendium's search
+  st:setFind(text)
+  return true
+end
+
+-- The Type, zone and level menus back to all (M1-197: "Clear filters" on a miss); the text stays as typed.
+function SV.clearNarrowing()
+  local bar = NS.HubBar
+  if not (V.fromHub and isTable(bar)) then return false end
+  V.lastAction = "filters cleared"
+  if V.filters and isFn(bar.filterResults) then bar.filterResults(nil) end
+  if V.scope and isFn(bar.setScope) then bar.setScope(nil, true) end
+  return true
+end
+
 function SV.activate(l, button, part)
   if not isTable(l) then return end
   V.lastAction = nil
-  if l.kind == "more" then
+  if V.fromHub then
+    if V.job or V.pending then return end
+    V.selected = rawget(l, "position")
+    V.keyboard = nil
+    if l.kind == "head" and l.scope then
+      if NS.HubBar.setScope(l.scope, true) then V.drill = true end
+      return
+    end
+  end
+  if l.action == "side" then
+    V.includeSide = not V.includeSide or nil
+    if V.fromHub then NS.HubBar.setResultSide(V.includeSide) end
+    SV.run()
+    return
+  elseif l.action == "list.notInGame" then
+    NS.Settings.open(l.action)
+    return
+  elseif l.action == "alt" or l.action == "typed.clear" then
+    -- a name offered after a miss, or the words without the typed filters (M1-197): the player's own press
+    SV.searchFor(l.query)
+    return
+  elseif l.action == "filters.clear" then
+    SV.clearNarrowing()
+    return
+  elseif l.kind == "more" then
     V.ui.open[l.group] = not V.ui.open[l.group]
     V.lastAction = "group " .. l.group
   elseif l.kind == "quest" or l.kind == "sub" then
-    -- A quest has a view of Candle's own: the quest box beside the Search view, which stays (wave C; the end-to-end
-    -- wavec_mock). It never opens the Compendium's quest page from here (regression 2026-12-13: once WikiQuest.lua
-    -- registered "quest", the click left the Search view). Only kinds with no view of Candle's own open a page.
+    -- Book results keep the full page route. Map and standalone search
+    -- retain the quest box beside the list.
     V.lastAction = "quest " .. tostring(l.quest)
+    if V.fromBook and wikiOpen("quests", l.quest) then return end
     openQuest(l.quest)
+    if V.fromHub then return end
   elseif l.kind == "person" then
     if part == "map" then
       if not l.zone then return end
@@ -2297,6 +3709,14 @@ function SV.activate(l, button, part)
   elseif l.kind == "page" then
     -- a faction, class, race or profession (the Compendium's search only, M1-050): its page; nothing to unfold
     if l.page and registered(l.page) then
+      if l.page == "spell" then
+        if not NS.WikiClassData.ability(l.id) then return end
+        if NS.Hub and NS.Hub.on() then
+          NS.Hub.select(nil)
+          NS.Hub.go(l.page, l.id, tostring(l.id))
+          return
+        end
+      end
       local ok, err = pcall(NS.Wiki.open, l.page, l.id)
       if ok then V.lastAction = "page " .. tostring(l.page) .. " " .. tostring(l.id) return end
       if isFn(NS.caught) then NS.caught("opening a page from the search", err) end
@@ -2305,7 +3725,7 @@ function SV.activate(l, button, part)
   else
     return
   end
-  SV.relines()
+  if V.fromHub then SV.run(true) else SV.relines() end
 end
 
 -- the game's own item tooltip (QuestSheet's when it is there, else the same probe: SetOwner + SetItemByID)
@@ -2313,16 +3733,16 @@ local function itemTip(owner, id, rows)
   local QS = NS.QuestSheet
   if isTable(QS) and isFn(QS.itemTip) then
     local ok, drew = pcall(QS.itemTip, owner, id, rows)
-    if ok and drew then V.tip = "game item " .. id return true end
-  end
-  local T = rawget(_G, "GameTooltip")
-  if isTable(T) and isFn(T.SetOwner) and isFn(T.SetItemByID) and pcall(T.SetOwner, T, owner, "ANCHOR_RIGHT")
-      and pcall(T.SetItemByID, T, id) then
+    if not (ok and drew) then return false end
+  else
+    local T = rawget(_G, "GameTooltip")
+    if not (isTable(T) and isFn(T.SetItemByID) and call(T, "SetOwner", owner, "ANCHOR_RIGHT")) then return false end
+    local ok, drew = call(T, "SetItemByID", id)
+    if not ok or drew == false then call(T, "Hide") return false end
     call(T, "Show")
-    V.tip = "game item " .. id
-    return true
   end
-  return false
+  V.tip = "game item " .. id
+  return true
 end
 
 local function hover(b, l)
@@ -2365,10 +3785,49 @@ local function unhover()
   V.tip = nil
 end
 
+-- Only the already focused hub edit box sends navigation commands here.
+function SV.navigate(key)
+  if not V.fromHub or V.job or V.pending then return end
+  local n, i = #V.lines, V.selected
+  local step = max(1, floor(V.listH / SV.H.item) - 1)
+  local delta = (key == "UP" or key == "PAGEUP" or key == "END") and -1 or 1
+  if key == "HOME" then i = 1
+  elseif key == "END" then i = n
+  elseif key == "UP" or key == "DOWN" then i = i and i + delta or (delta > 0 and 1 or n)
+  elseif key == "PAGEUP" or key == "PAGEDOWN" then i = min(n, max(1, (i or 1) + delta * step))
+  else return end
+  while i >= 1 and i <= n do
+    local l = V.lines[i]
+    if identity(l) and (l.kind ~= "head" or l.scope) then
+      V.selected, V.keyboard = i, true
+      local bottom = l.y + SV.H[l.kind]
+      SV.scrollTo(key == "HOME" and 0 or min(l.y, max(V.offset, bottom - V.listH)))
+      if l.kind == "item" then
+        for _, row in ipairs(F.rows) do
+          if row.line == l then hover(row.b, l) V.keyTip = true break end
+        end
+      end
+      return
+    end
+    i = i + delta
+  end
+end
+
+function SV.clearKeyTip()
+  if V.keyTip then unhover() V.keyTip = nil end
+end
+
 local function newRow(list)
   local Sk = K()
   local b = CreateFrame("Button", nil, list)
   local r = { b = b }
+  r.shade = Sk.rect(b, Sk.MIDNIGHT.hubPanel2, "BACKGROUND")
+  call(r.shade, "SetAllPoints", b)
+  r.icon = b:CreateTexture(nil, "ARTWORK")
+  call(r.icon, "SetPoint", "LEFT", b, "LEFT", 9, 0)
+  call(r.icon, "SetSize", 15, 15)
+  r.level = Sk.text(b, "body", Sk.MIDNIGHT.hubDim)
+  r.place = Sk.text(b, "body", Sk.MIDNIGHT.hubDim)
   call(b, "EnableMouse", true)
   call(b, "RegisterForClicks", "LeftButtonUp", "RightButtonUp")
   r.hl = b:CreateTexture(nil, "HIGHLIGHT")
@@ -2394,28 +3853,138 @@ local function newRow(list)
   end
   if isFn(b.SetScript) then
     b:SetScript("OnClick", function(_, button)
+      if r.line and r.line.kind == "item" and Sk.itemPress(button, r.line.item) then return end
       local ok, err = pcall(SV.activate, r.line, button)       -- never lost (NS.caught)
       if not ok and isFn(NS.caught) then NS.caught("a search line's click", err) end
     end)
-    b:SetScript("OnEnter", function() pcall(hover, b, r.line) end)
-    b:SetScript("OnLeave", function() pcall(unhover) end)
+    b:SetScript("OnEnter", function() r.over = true pcall(hover, b, r.line) end)
+    b:SetScript("OnLeave", function() r.over = nil pcall(unhover) end)
+    b:SetScript("OnHide", function() if r.over then r.over = nil pcall(unhover) end end)
   end
   return r
+end
+
+local function level(lo, hi)
+  if not tonumber(lo) or tonumber(lo) <= 0 then return end
+  return "Lv " .. lo .. (hi and hi ~= lo and ("-" .. hi) or "")
+end
+
+local function progress(q, e, item)
+  if not (q and e.log and e.log[q.id] and NS.View and NS.View.objectives) then return end
+  local lines = NS.View.objectives(q, e)
+  for _, obj in ipairs(lines) do
+    if (item and item == obj.item or not item and #lines == 1) and obj.have and obj.need and obj.need > 0 then
+      return obj.have .. "/" .. obj.need
+    end
+  end
+end
+
+-- Decode the extra columns once, only when a result enters the row pool.
+local function cells(l)
+  if l._cells then return l._cells end
+  local c, r, e = {}, l._r or {}, l._env
+  local group = l.group
+  c.reason = r.reason
+  if l.kind == "quest" then
+    local q, data = l._quest, Q(l.quest, e.side)
+    c.level, c.zone = level(q.level), q.zoneKey and q.zone
+    local count = progress(data, e)
+    c.reason = q.notInGame or q.otherSide or c.reason or (data and data.minLevel and ("Min " .. data.minLevel))
+    if count then c.reason = (r.reason or "In your log") .. SEP .. count end
+  elseif l.kind == "item" then
+    group, c.icon = "items", r.icon
+    c.level = r.req and r.req > 0 and ("Req. " .. r.req)
+    local sub = NS.WikiItem and NS.WikiItem.SUBCLASS and NS.WikiItem.SUBCLASS[r.class]
+    local itemType, slot = sub and sub[r.subclass], NS.SearchKeys.SLOT[r.slot]
+    c.reason = c.reason or (slot and itemType and itemType ~= slot and (itemType .. SEP .. slot)) or slot or itemType
+      or (#r.needed > 0 and "Quest item") or (#r.starts > 0 and "Starts a quest") or (#r.reward > 0 and "Quest reward")
+    if r.reason then
+      for _, id in ipairs(r.needed) do
+        local q = Q(id, e.side)
+        local count = progress(q, e, r.id)
+        if count then
+          c.reason, c.zone = questName(id, e) .. SEP .. count, q.home and zoneName(q.home, e)
+          break
+        end
+      end
+    end
+    if r.zone then
+      c.zone = r.zone
+      c.reason = r.source.name or r.acquisition
+    end
+  elseif l.kind == "person" then
+    group, c.zone = "people", l._place
+    local PD = NS.WikiPlaceData
+    local k = PD and PD.kindOf and PD.kindOf(r.id)
+    c.icon = k and K().CREATURE_ICON[k.type]
+    c.level = level(r.lo or (k and k.lv_lo) or r.rk, r.hi or (k and k.lv_hi))
+    c.reason = c.reason or (k and k.type)
+  elseif l.kind == "zone" then
+    group, c.reason = "zones", l.right
+  elseif l.kind == "page" then
+    c.reason, c.icon = l.detail, r.icon
+  end
+  if group and not c.icon then
+    for _, g in ipairs(NS.HubSuggest.GROUPS) do if g.key == group then c.icon = g.icon break end end
+  end
+  l._cells = c
+  return c
+end
+
+local function paintResult(r, l, w)
+  local sk, b = K(), r.b
+  local C, c = sk.MIDNIGHT, cells(l)
+  local text = NS.HubSuggest.lit(l.text, V.res.folded, C.hubGold)
+  if l.unfolded then text = "- " .. text end
+  sk.font(r.left, "body", 13)
+  sk.ink(r.left, l.notInGame and C.hubFaint or C.hubText)
+  sk.ink(r.right, l._r and l._r.reason and C.pgLink or C.hubDim)
+  if c.icon then call(r.icon, "SetTexture", c.icon) call(r.icon, "Show") end
+  local zone = floor(w * 0.55)
+  local reason = floor(w * 0.73)
+  call(r.level, "ClearAllPoints")
+  call(r.level, "SetPoint", "LEFT", b, "LEFT", zone - 78, 0)
+  call(r.level, "SetWidth", 74)
+  call(r.level, "SetText", c.level or "")
+  call(r.level, "Show")
+  call(r.place, "ClearAllPoints")
+  call(r.place, "SetPoint", "LEFT", b, "LEFT", zone, 0)
+  call(r.place, "SetWidth", reason - zone - 6)
+  call(r.place, "SetText", c.zone or "")
+  call(r.place, "Show")
+  call(r.left, "ClearAllPoints")
+  call(r.left, "SetPoint", "LEFT", b, "LEFT", 31, 0)
+  call(r.left, "SetPoint", "RIGHT", r.level, "LEFT", -6, 0)
+  call(r.left, "SetText", text)
+  call(r.right, "SetPoint", "LEFT", b, "LEFT", reason, 0)
+  call(r.right, "SetText", c.reason or "")
 end
 
 local function paintRow(r, l, y, w)
   local Sk = K()
   local b = r.b
+  if r.over and r.line ~= l then pcall(unhover) pcall(hover, b, l) end
   r.line = l
   local h = SV.H[l.kind] or 20
   call(b, "ClearAllPoints")
   call(b, "SetPoint", "TOPLEFT", F.list, "TOPLEFT", 0, -y)
   call(b, "SetSize", w, h)
-  local x = 10 + (l.indent or 0) * SV.INDENT
-  local click = l.kind ~= "head" and l.kind ~= "note" and l.kind ~= "source" and l.kind ~= "chips"
+  local x = (l.miss and SV.MISS_INSET or 10) + (l.indent or 0) * SV.INDENT
+  local click = (V.fromHub and l.scope ~= nil) or l.action ~= nil
+    or l.kind ~= "head" and l.kind ~= "note" and l.kind ~= "source" and l.kind ~= "chips" and l.kind ~= "miss"
   call(b, "EnableMouse", click)
   if click then call(r.hl, "Show") else call(r.hl, "Hide") end
   if l.kind == "head" then call(r.rule, "Show") else call(r.rule, "Hide") end
+  local midnight = V.fromHub and Sk.MIDNIGHT
+  call(r.icon, "Hide")
+  call(r.level, "Hide")
+  call(r.place, "Hide")
+  local chosen = midnight and V.selected == l.position
+  -- a miss's lines are one message, not rows of a list: no stripes under them
+  if midnight and (chosen or l.kind == "head" or (l.position % 2 == 0 and not l.miss)) then
+    Sk.fill(r.shade, chosen and midnight.hubLine or l.kind == "head" and midnight.hubPanel2 or midnight.hubPanel)
+    call(r.shade, "Show")
+  else call(r.shade, "Hide") end
   -- the mark (quests) or a fold sign (people, items)
   call(r.mark.frame, "Hide")
   if l.mark then
@@ -2426,7 +3995,8 @@ local function paintRow(r, l, y, w)
     x = x + (l.kind == "sub" and 18 or 20)
   end
   -- right first; the left text ends at the right text's left edge (never an estimated width)
-  local role = (l.kind == "head") and "head" or ((l.kind == "sub" or l.kind == "source" or l.kind == "note") and "small" or "line")
+  local role = (l.kind == "head") and "head"
+    or ((l.kind == "sub" or l.kind == "source" or (l.kind == "note" and not l.title)) and "small" or "line")
   Sk.font(r.right, role)
   Sk.font(r.left, l.kind == "head" and "head" or (role == "small" and "small" or "line"))
   call(r.right, "ClearAllPoints")
@@ -2441,12 +4011,45 @@ local function paintRow(r, l, y, w)
   end
   call(r.right, "SetText", l.right or "")
   call(r.left, "ClearAllPoints")
+  local C = Sk.C
+  local text = tostring(l.text or "")
+  if l.miss then
+    -- A search that found nothing (M1-197), as the chosen mock-up draws it: a gold heading with air above it, the
+    -- help in the second-rank colour, then what can be pressed in the link colour, the same in the suggestions. An
+    -- offer's count stands right after its name, in the one text (never placed by a width).
+    local link = midnight and midnight.pgLink or C.gold
+    call(r.right, "SetText", "")
+    if l.kind == "miss" then
+      Sk.font(r.left, "zone", SV.MISS_HEAD)
+      Sk.ink(r.left, midnight and midnight.hubGold or C.gold)
+      call(r.left, "SetPoint", "BOTTOMLEFT", b, "BOTTOMLEFT", x, 7)
+      call(r.left, "SetPoint", "RIGHT", b, "RIGHT", -10, 0)
+    else
+      Sk.font(r.left, "line", 13)
+      call(r.left, "SetPoint", "LEFT", b, "LEFT", x, 0)
+      call(r.left, "SetPoint", "RIGHT", b, "RIGHT", -10, 0)
+      local dim = midnight and midnight.hubDim or C.dim
+      if l.kind == "alt" then
+        Sk.ink(r.left, link)
+        text = ink(text, link) .. ink(SEP .. tostring(l.right or ""), dim)
+      elseif l.action then Sk.ink(r.left, link)
+      elseif l.dim then Sk.ink(r.left, dim)
+      else Sk.ink(r.left, midnight and midnight.hubText or C.text) end
+    end
+    call(r.left, "SetText", text)
+    call(b, "Show")
+    l.top, l.h, l.x = y, h, x
+    return
+  end
   call(r.left, "SetPoint", "LEFT", b, "LEFT", x, 0)
   if (l.right or "") ~= "" then call(r.left, "SetPoint", "RIGHT", r.right, "LEFT", -10, 0)
   else call(r.left, "SetPoint", "RIGHT", b, "RIGHT", -10, 0) end
-  local C = Sk.C
-  local text = tostring(l.text or "")
-  if l.kind == "head" then
+  if midnight and (l.kind == "person" or l.kind == "item" or l.kind == "quest" or l.kind == "page" or l.kind == "zone") then
+    paintResult(r, l, w)
+    call(b, "Show")
+    l.top, l.h, l.x = y, h, 31
+    return
+  elseif l.kind == "head" then
     Sk.ink(r.left, C.gold); Sk.ink(r.right, C.gold)
   elseif l.kind == "quest" or l.kind == "sub" then
     Sk.ink(r.left, Sk.colour(l.colour or "yellow")); Sk.ink(r.right, C.dim)
@@ -2465,14 +4068,23 @@ local function paintRow(r, l, y, w)
     local parts = {}
     for _, c in ipairs(l.chips or {}) do parts[#parts + 1] = ink(c.label, C.gold) .. " " .. ink(c.words, C.text) end
     text = ink("Filters  ", C.dim) .. table.concat(parts, ink("   \194\183   ", C.dim))
-  elseif l.kind == "more" then
+  elseif l.action or l.kind == "more" then
     Sk.ink(r.left, C.gold)
   elseif l.kind == "source" or (l.kind == "note" and l.dim) then
     Sk.ink(r.left, C.dim)
   else
     Sk.ink(r.left, C.text)
   end
-  call(r.left, "SetText", text)
+  if midnight and l.kind == "head" then
+    Sk.font(r.left, "body", 13)
+    Sk.font(r.right, "body", 13)
+    Sk.ink(r.left, midnight.hubGold)
+    Sk.ink(r.right, midnight.pgLink)
+    call(r.left, "SetText", l.text .. "  " .. l.right .. (l.continued and "  (continued)" or ""))
+    call(r.right, "SetText", l.scope and ("View all " .. l.right .. " >") or "")
+  else
+    call(r.left, "SetText", text)
+  end
   call(b, "Show")
   l.top, l.h, l.x = y, h, x
 end
@@ -2481,27 +4093,128 @@ end
 function SV.relines()
   V.lines = SV.lines(V.res, env(), { open = V.ui.open, rows = V.ui.rows, progress = V.progress })
   local top = 0
-  for _, l in ipairs(V.lines) do l.y = top; top = top + (SV.H[l.kind] or 20) end
+  for i, l in ipairs(V.lines) do top = position(l, i, top) end
   V.height = top
   repaint()
 end
 
 function SV.scrollTo(off)
   local room = max(0, (V.height or 0) - (V.listH or 0))
+  SV.clearKeyTip()
   V.offset = max(0, min(floor(tonumber(off) or 0), room))
   repaint()
 end
 
 -- draws the lines that show (a pool of rows: only what fits the list's height is made)
+-- Use the bar's existing wheel, keyboard narrowing and popup catcher.
+-- Menu choices are independent of any tokens typed into the box.
+local function filterMenu(anchor, key)
+  local title = key == "zone" and "All zones" or "Any level"
+  local choices = key == "zone" and NS.SearchKeys.values("zone")
+    or { "1-10", "11-20", "16-20", "21-30", "31-40", "41-50", "51-60", "61-70" }
+  local options, filters = {}, V.filters or {}
+  local function option(value)
+    local text = value and (key == "zone" and value or "Level " .. value) or title
+    options[#options + 1] = { text = text, cur = filters[key] == value, pick = function()
+      local new = { zone = filters.zone, level = filters.level }
+      new[key] = value
+      return NS.HubBar.filterResults((new.zone or new.level) and new or nil)
+    end }
+  end
+  option()
+  for _, value in ipairs(choices) do option(value) end
+  NS.HubBar.menuOpen({ menu = "filters", text = title, options = options, anchor = anchor })
+end
+
+local function typedMenu(anchor)
+  if V.job or V.pending then return end
+  local res, options = V.res, {}
+  local text = res.phrase or res.text
+  for _, tok in ipairs(res.toks or {}) do
+    local label, words = NS.SearchKeys.chipText(tok)
+    local cleaned = trim(trim(text:sub(1, tok.first - 1)) .. " " .. trim(text:sub(tok.last + 1)))
+    options[#options + 1] = { text = "Remove " .. label .. " " .. words, pick = function()
+      return NS.HubBar.filterResults(V.filters, cleaned)
+    end }
+  end
+  NS.HubBar.menuOpen({ menu = "filters", text = "Typed filters", options = options, anchor = anchor })
+end
+
+local function buildFilters(f, Sk)
+  local C = Sk.MIDNIGHT
+  local bar = CreateFrame("Frame", nil, f)
+  F.controls = bar
+  call(bar, "SetPoint", "TOPLEFT", f, "TOPLEFT", 10, 0)
+  call(bar, "SetPoint", "TOPRIGHT", f, "TOPRIGHT", -12, 0)
+  call(bar, "SetHeight", SV.TOP)
+  local suggest, label = Sk.link(bar, "body", C.pgLink, function()
+    V.keyboard = nil
+    NS.HubSuggest.fromResults()
+  end)
+  F.suggest = suggest
+  call(label, "SetText", "< Suggestions")
+  call(label, "SetPoint", "RIGHT", bar, "RIGHT", 0, 0)
+  F.clear = Sk.chip(bar, "Clear filters", function() NS.HubBar.filterResults(nil) end)
+  Sk.place(F.clear, "RIGHT", suggest, "LEFT", -10, 0)
+  local function picker(key, width)
+    local b = CreateFrame("Button", nil, bar)
+    call(b, "SetSize", width, 25)
+    call(Sk.rect(b, C.hubWell, "BACKGROUND"), "SetAllPoints", b)
+    Sk.edge(b, C.hubLine)
+    call(Sk.rect(b, C.hubGold, "HIGHLIGHT", nil, 0.12), "SetAllPoints", b)
+    local arrow = NS.HubBar.arrowOf(b)
+    call(arrow, "SetPoint", "RIGHT", b, "RIGHT", -3, 0)
+    call(arrow, "EnableMouse", false)
+    local fs = Sk.text(b, "pgBody", C.hubText)
+    call(fs, "SetWordWrap", false)
+    call(fs, "SetPoint", "LEFT", b, "LEFT", 7, 0)
+    call(fs, "SetPoint", "RIGHT", arrow, "LEFT", -2, 0)
+    call(b, "SetScript", "OnClick", function() filterMenu(b, key) end)
+    return b, fs
+  end
+  F.level, F.levelText = picker("level", 110)
+  F.zone, F.zoneText = picker("zone", 184)
+  call(F.zone, "SetPoint", "RIGHT", F.level, "LEFT", -6, 0)
+  F.typed = Sk.chip(bar, "Remove typed filter", typedMenu)
+  Sk.place(F.typed, "RIGHT", F.zone, "LEFT", -8, 0)
+  F.back, F.backText = Sk.link(bar, "body", C.pgLink, function() NS.Hub.back() end)
+  call(F.backText, "SetText", "< Back to grouped results")
+  call(F.backText, "SetPoint", "LEFT", bar, "LEFT", 0, 0)
+end
+
+local function paintFilters()
+  call(F.controls, V.fromHub and "Show" or "Hide")
+  call(F.back, V.drill and "Show" or "Hide")
+  local filters = V.filters or {}
+  local typed = V.res and V.res.toks and #V.res.toks > 0 and not V.job and not V.pending
+  call(F.typed, typed and "Show" or "Hide")
+  call(F.clear, V.filters and "Show" or "Hide")
+  call(F.level, "ClearAllPoints")
+  call(F.level, "SetPoint", "RIGHT", V.filters and F.clear or F.suggest, "LEFT", -10, 0)
+  call(F.levelText, "SetText", filters.level and "Level " .. filters.level or "Any level")
+  call(F.zoneText, "SetText", filters.zone or "All zones")
+  call(F.status, "ClearAllPoints")
+  call(F.status, "SetPoint", "LEFT", V.drill and F.back or F.controls, V.drill and "RIGHT" or "LEFT", V.drill and 12 or 0, 0)
+  call(F.status, "SetPoint", "RIGHT", V.fromHub and (typed and F.typed or F.zone) or F.controls, V.fromHub and "LEFT" or "RIGHT", -12, 0)
+end
+
 function SV.paintLines()
   if not F then return end
   local w, h = V.w or 400, V.listH or 300
   local used = 0
   V.drawn = 0
-  for _, l in ipairs(V.lines) do
+  -- Seek past the offscreen prefix even when scrolled to the last item.
+  local first, last = 1, #V.lines
+  while first < last do
+    local mid = floor((first + last) / 2)
+    if V.lines[mid + 1].y <= V.offset then first = mid + 1 else last = mid end
+  end
+  for i = first, #V.lines do
+    local l = V.lines[i]
     local lh = SV.H[l.kind] or 20
     local y = l.y - V.offset
-    if y + lh > 0 and y < h then
+    if y >= h then break end
+    if y + lh > 0 and (not V.fromHub or (y >= 0 and y + lh <= h)) then
       used = used + 1
       local r = F.rows[used]
       if not r then r = newRow(F.list); F.rows[used] = r end
@@ -2517,13 +4230,19 @@ function SV.paintLines()
     local th = max(20, floor(h * h / total))
     local ty = floor((h - th) * V.offset / max(1, total - h))
     call(F.thumb, "ClearAllPoints")
-    call(F.thumb, "SetPoint", "TOPRIGHT", F.list, "TOPRIGHT", -1, -ty)
-    call(F.thumb, "SetSize", 4, th)
+    F.thumbY, F.thumbH, F.travel = ty, th, h - th
+    call(F.thumb, "SetPoint", "TOPRIGHT", F.track, "TOPRIGHT", -1, -ty)
+    call(F.thumb, "SetSize", 6, th)
     call(F.thumb, "Show"); call(F.track, "Show")
   else
     call(F.thumb, "Hide"); call(F.track, "Hide")
   end
-  call(F.status, "SetText", V.status or "")
+  local sk, C = K(), K().MIDNIGHT
+  sk.fill(F.bg, V.fromHub and C.pgPaper or sk.C.panel)
+  sk.ink(F.status, V.fromHub and C.hubGold or sk.C.dim)
+  paintFilters()
+  call(F.status, "SetText", V.fromHub and not V.job and V.res and V.res.found
+    and plural(SV.total(V.res), "match", "matches") or V.status or "")
 end
 
 local function statusOf(res)
@@ -2543,15 +4262,72 @@ local function envVersion()
   return ok and v or nil
 end
 
+-- The look for other names after a miss (M1-197; SV.fixStart): a slice a frame through NS.after until it ends, then
+-- the lines are made again. Nothing runs once it has ended. A new search, the view hiding or an index built again
+-- drops it (V.fix is no longer this one). Without a timer it runs at once.
+local function fixRun()
+  V.fix = nil
+  local res = V.res
+  -- A number or two letters, too short to search, shown before the index was ever built (the first thing typed
+  -- after a login): the index is built first, as the first search builds it, since a place's initials are looked
+  -- for in it. Once only.
+  if isTable(res) and res.short and not res.miss and not res.fixBuilt and not SV.ready(sideOf(env()))
+      and (digits(res.text) or find(SV.fold(strip(res.text)), "^%a%a+$")) then
+    res.fixBuilt = true
+    SV.build(sideOf(env()), function(ok)
+      if ok ~= false and V.res == res and not V.job and not V.pending and not V.fix then fixRun() end
+    end)
+    return
+  end
+  if not SV.fixWanted(res) then return end
+  local fix = SV.fixStart(res, env(), "main")
+  V.fix = fix
+  local function step()
+    while V.fix == fix do
+      local ok, done = pcall(fix.step, fix)
+      if not ok then
+        if isFn(NS.caught) then NS.caught("the look for other names", done) end
+        res.miss = res.miss or { alts = {}, done = true }
+        done = true
+      end
+      if done then
+        V.fix = nil
+        if V.res == res and not V.job then
+          SV.relines()
+          -- a line chosen before (Back to this miss) is chosen again once the names are there
+          local want = V.fixSelect
+          if want then
+            for i, l in ipairs(V.lines) do
+              if l.kind == want.kind and identity(l) == want.id then V.selected = i break end
+            end
+            repaint()
+          end
+        end
+        V.fixSelect = nil
+        return
+      end
+      if not (isFn(NS.after) and NS.after(0, step)) then
+        -- no timer: the rest at once
+      else
+        return
+      end
+    end
+  end
+  if not (isFn(NS.after) and NS.after(0, step)) then step() end
+end
+SV.fixRun = fixRun
+
 -- runs the search for the text the view holds now (after the debounce), building the index first when needed. The
 -- search is a job stepped a slice a frame (SV.start, review V5); the lines shown before stay until it is whole.
 function SV.run(keepScroll)
   local text = V.text or ""
   local e = env()
-  V.job = nil
+  V.job, V.fix, V.fixSelect = nil, nil, nil
   if text:gsub("%s", "") == "" then V.res = { empty = true } V.status = "" SV.relines() return end
-  -- the Compendium's search (its box handed the text on, SV.host): every group and the filter keys (M1-050)
-  local job = SV.start(text, e, { wide = SV.host() == "compendium" })
+  -- The origin changes the faction default, not page coverage or ranking.
+  local book = V.fromBook or (not V.fromHub and SV.host() == "compendium")
+  local opts = (V.fromHub or book) and SV.options(V.scope, book, V.includeSide, V.filters) or nil
+  local job = SV.start(text, e, opts)
   V.job = job
   if job.res.building then
     local side = sideOf(e)
@@ -2575,31 +4351,57 @@ function SV.run(keepScroll)
     SV.relines()
     return
   end
-  local function finish()
-    V.job = nil
-    V.res = job.res
-    V.ver = envVersion()
-    V.status = statusOf(job.res)
-    if not keepScroll then V.offset = 0 end
-    SV.relines()
-    if keepScroll then SV.scrollTo(V.offset) end
-  end
-  if job.done then finish() return end
-  V.status = "Search \"" .. tostring(job.res.text) .. "\"" .. SEP .. "searching ..."
-  repaint()
-  local function stepIt()
-    if V.job ~= job then return end            -- a newer text took over
-    local ok, done = pcall(job.step, job)
-    if not ok then
-      V.job = nil
-      if isFn(NS.caught) then NS.caught("the search", done) end
-      return
+  -- Complete search, layout and placement privately. A new text, a context
+  -- change or Back can retire the job between any two steps, even on a hit.
+  local cursor, lines, at, top = {}, nil, 1, 0
+  local restore = V.restore
+  local selected = restore and restore.selected or keepScroll and selection()
+  if selected then selected.index = nil end
+  local function advance()
+    if not job.done then
+      if not job:step() then return false end
+      if clock() - cursor.start >= allowance() then return false end
     end
-    if done then finish() return end
-    if not (isFn(NS.after) and NS.after(0, stepIt)) then
-      local guard = 0
-      while not job:step() and guard < 1000 do guard = guard + 1 end
-      finish()
+    if not lines then
+      lines = SV.lines(job.res, e, V.ui, cursor)
+      if not lines or clock() - cursor.start >= allowance() then return false end
+    end
+    while at <= #lines do
+      local l = lines[at]
+      top = position(l, at, top, selected)
+      at = at + 1
+      if at % 256 == 0 and clock() - cursor.start >= allowance() then return false end
+    end
+    return true
+  end
+  if not job.done then
+    V.status = "Search \"" .. tostring(job.res.text) .. "\"" .. SEP .. "searching ..."
+    repaint()
+  end
+  local function stepIt()
+    while V.job == job do
+      cursor.start = clock()
+      if job.res.visibility and (job.res.visibility ~= SV.suggestKey(env()) or job.res.src.w ~= world) then
+        SV.run(keepScroll)
+        return
+      end
+      local ok, done = pcall(advance)
+      if not ok then
+        V.job = nil
+        if isFn(NS.caught) then NS.caught("the search", done) end
+        return
+      end
+      if V.job ~= job then return end
+      if done then
+        V.job, V.res, V.lines, V.height = nil, job.res, lines, top
+        V.ver, V.status = envVersion(), statusOf(job.res)
+        V.selected, V.restore = selected and selected.index or nil, nil
+        SV.scrollTo(restore and restore.offset or keepScroll and V.offset or (not V.scope and V.groupedOffset) or 0)
+        V.fixSelect = selected and not selected.index and selected or nil
+        fixRun()                               -- a miss: other names are looked for (nothing else starts it)
+        return
+      end
+      if isFn(NS.after) and NS.after(0, stepIt) then return end
     end
   end
   stepIt()
@@ -2609,13 +4411,47 @@ end
 local token = 0
 function SV.setText(text)
   text = tostring(text or "")
-  if text == V.text then return false end
+  local bar = NS.HubBar
+  local scope, fromHub, includeSide, fromBook, filters
+  if bar and isFn(bar.searchScope) then scope, fromHub, includeSide, fromBook, filters = bar.searchScope(text) end
+  if text == V.text and not fromHub then includeSide = V.includeSide end
+  if not V.interrupted and text == V.text and scope == V.scope and fromHub == V.fromHub and includeSide == V.includeSide
+    and fromBook == V.fromBook and filters == V.filters then return false end
+  V.job, V.interrupted, V.pending = nil, nil, nil
+  V.includeSide = includeSide
+  local drill
+  if V.restore then
+    V.beforeFilters = V.restore.beforeFilters
+  elseif text ~= V.text or scope ~= V.scope or not fromHub then
+    V.beforeFilters = nil
+  elseif filters ~= V.filters then
+    drill = V.drill
+    if not V.filters then
+      local visit = {}
+      SV.capture(visit)
+      V.beforeFilters = visit.results
+    elseif not filters then
+      V.restore, V.beforeFilters = V.beforeFilters, nil
+    end
+  end
+  V.filters = filters
+  if text ~= V.text or not fromHub or not V.fromHub then
+    V.groupedOffset = nil
+  elseif not V.scope and scope then
+    V.groupedOffset = V.offset
+  end
+  V.scope, V.fromHub, V.fromBook = scope, fromHub, fromBook
   V.text = text
-  V.ui = { open = {}, rows = {} }
+  local b = V.restore
+  if b and b.text ~= text then b, V.restore = nil, nil end
+  V.selected, V.keyboard, V.drill = nil, b and b.keyboard, drill or b and b.drill
+  if b then V.groupedOffset = b.grouped end
+  V.ui = { open = {}, rows = b and folds(b.rows) or {} }
   token = token + 1
   local mine0 = token
   local function later()
     if mine0 ~= token then return end
+    V.pending = nil
     local ok, err = pcall(SV.run)
     if not ok and isFn(NS.caught) then NS.caught("the search", err) end
   end
@@ -2641,18 +4477,43 @@ function SV.buildFrame(parent)
   F.bg = Sk.rect(f, Sk.C.panel, "BACKGROUND")
   call(F.bg, "SetAllPoints", f)
   F.status = Sk.text(f, "status", Sk.C.dim)
-  call(F.status, "SetPoint", "TOPLEFT", f, "TOPLEFT", 10, -8)
-  call(F.status, "SetPoint", "TOPRIGHT", f, "TOPRIGHT", -10, -8)
+  call(F.status, "SetWordWrap", false)
+  buildFilters(f, Sk)
   local l = CreateFrame("Frame", nil, f)
   F.list = l
   call(l, "SetPoint", "TOPLEFT", f, "TOPLEFT", 0, -SV.TOP)
   call(l, "SetPoint", "BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
   call(l, "SetClipsChildren", true)
-  F.track = Sk.rect(l, Sk.C.track, "BORDER")
-  call(F.track, "SetPoint", "TOPRIGHT", l, "TOPRIGHT", -1, 0)
-  call(F.track, "SetPoint", "BOTTOMRIGHT", l, "BOTTOMRIGHT", -1, 0)
-  call(F.track, "SetWidth", 4)
-  F.thumb = Sk.rect(l, Sk.C.scroll, "ARTWORK")
+  local track = CreateFrame("Button", nil, l)
+  F.track = track
+  call(track, "SetPoint", "TOPRIGHT", l, "TOPRIGHT", -1, 0)
+  call(track, "SetPoint", "BOTTOMRIGHT", l, "BOTTOMRIGHT", -1, 0)
+  call(track, "SetWidth", 8)
+  call(track, "EnableMouse", true)
+  call(Sk.rect(track, Sk.MIDNIGHT.hubWell, "BACKGROUND"), "SetAllPoints", track)
+  F.thumb = Sk.rect(track, Sk.MIDNIGHT.hubGold, "ARTWORK")
+  local grab
+  local function drag()
+    local cursor = rawget(_G, "GetCursorPosition")
+    if not isFn(cursor) or not F.travel or F.travel <= 0 then return end
+    local ok, _, y = pcall(cursor)
+    local _, top = call(track, "GetTop")
+    local _, scale = call(track, "GetEffectiveScale")
+    if not (ok and tonumber(y) and tonumber(top) and tonumber(scale) and scale > 0) then return end
+    local pos = top - y / scale
+    if not grab then
+      local within = pos - F.thumbY
+      grab = within >= 0 and within <= F.thumbH and within or F.thumbH / 2
+    end
+    SV.scrollTo((pos - grab) * (V.height - V.listH) / F.travel)
+  end
+  local function stop() grab = nil call(track, "SetScript", "OnUpdate", nil) end
+  call(track, "SetScript", "OnMouseDown", function()
+    drag()
+    call(track, "SetScript", "OnUpdate", drag)
+  end)
+  call(track, "SetScript", "OnMouseUp", stop)
+  call(track, "SetScript", "OnHide", stop)
   call(f, "EnableMouseWheel", true)
   if isFn(f.SetScript) then
     f:SetScript("OnMouseWheel", function(_, delta)
@@ -2670,24 +4531,27 @@ function SV.layout(frame, w, h)
   SV.scrollTo(V.offset or 0)
 end
 
--- The character changed (a quest abandoned, accepted, handed in, a level): the lines are made again from the same
--- result, so each quest's mark and state are this env's (review V4). A search is the same whatever the character's
--- state, so it is not run again; only another side (another character's env) searches again.
+-- Rerun a name search if its visibility changes. Other changes only update the row details.
 function SV.paint(frame, scopes, e)
   if isTable(e) then V.env = e end
   if not SV.setText(SV.findText()) then
     local r = V.res
     if isTable(r) and not r.empty and not r.short and not r.building and not r.failed and not V.job then
-      if r.side and r.side ~= sideOf(env()) then
+      if r.side and (r.side ~= sideOf(env()) or r.visibility ~= SV.suggestKey(env())) then
         local ok, err = pcall(SV.run, true)
         if not ok and isFn(NS.caught) then NS.caught("the search", err) end
       else
         local v = envVersion()
-        if v ~= V.ver then V.ver = v SV.relines() SV.scrollTo(V.offset) end
+        if v ~= V.ver then
+          V.ver = v
+          if V.fromHub then SV.run(true) else SV.relines() SV.scrollTo(V.offset) end
+        end
       end
     end
   end
   tickProgress()
+  -- a look for other names dropped when the view hid is taken up again
+  if not V.job and not V.pending and not V.fix and SV.fixWanted(V.res) then fixRun() end
   repaint()
 end
 
@@ -2699,6 +4563,12 @@ function SV.onShow()
 end
 
 function SV.onHide()
+  if NS.HubBar and NS.HubBar.closeFilters then NS.HubBar.closeFilters() end
+  if V.job or V.pending then
+    token = token + 1
+    V.job, V.pending, V.interrupted = nil, nil, true
+  end
+  V.fix = nil
   pcall(unhover)
 end
 

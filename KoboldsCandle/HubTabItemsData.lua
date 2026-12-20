@@ -42,6 +42,8 @@
 -- drops here before what is only sold, the likelier drop first, then the name.
 --
 --   T.model(job [, opts]) -> model      what the tab shows now (opts.hidden: the zone is not known to be in Forever)
+--     opts.find: local query; opts.reveal: include matches hidden by the five browsing filters in this result alone
+--     found = { n, of, hidden, revealed, summary, action } only after a search of available zone rows
 --     { ready, wait, empty, missing, zone, chip (the one shown as chosen), chips = { { key, label, short, n, on } }
 --       (All first, then only categories with something), offs = { { key, label, short, n, on, tip } } (only groups
 --       with something), rows, world, worldText, total, shown (All's number), done, total creatures }
@@ -88,6 +90,7 @@ T.WORDS = {
   hidden = "Not known to be in WoW Forever.",
   none = "No items known in this zone.",
   noData = "Items: no data yet",
+  partial = "Some item data is unavailable.",
   noJob = "Items of this zone: still to come.",
   allOut = "Nothing here is listed by default. Press a \"left out\" box below to list those.",
   kind = "Nothing of this kind here.",
@@ -147,6 +150,7 @@ function T.outOf(row)
   end
   if not sold then
     local best = tonumber(row.best)
+    if best == nil and T.catOf(row) == "quest" then return nil end
     if best == nil or best < T.RARE then return "rare" end
   end
   return nil
@@ -322,11 +326,17 @@ function T.count(job)
   return n
 end
 
--- the rows of one view (a chip and the groups on): made once, kept with the zone's job
-local function viewRows(tab, chip)
+-- Browsing uses the chosen groups. A search reads every row of the same chip, in the same order.
+local function viewKey(chip, uncut)
   local sig = { chip }
-  for _, g in ipairs(T.OUTS) do if state.on[g] then sig[#sig + 1] = g end end
-  local key = concat(sig, "+")
+  for _, g in ipairs(T.OUTS) do if uncut or state.on[g] then sig[#sig + 1] = g end end
+  return concat(sig, "+")
+end
+function T.viewKey() return viewKey(state.chip) end
+
+local function viewRows(tab, chip, uncut)
+  if uncut and chip ~= "all" then return tab.cats[chip] end
+  local key = viewKey(chip, uncut)
   local hit = tab.views[key]
   if hit then return hit end
   local rows = {}
@@ -334,7 +344,7 @@ local function viewRows(tab, chip)
   for _, c in ipairs(cats) do
     for _, r in ipairs(tab.cats[c] or {}) do
       T.visits = T.visits + 1
-      if r.out == nil or state.on[r.out] then rows[#rows + 1] = r end
+      if uncut or r.out == nil or state.on[r.out] then rows[#rows + 1] = r end
     end
   end
   tab.views[key] = rows
@@ -346,13 +356,41 @@ local function viewRows(tab, chip)
   return rows
 end
 
+-- One row per item, even when several of the zone's creatures match the same text.
+function T.findTest(row, needle)
+  local H = NS.HubShelfData
+  if not isTable(row) then return false end
+  if H.holds(needle, row.name) then return true end
+  for _, f in ipairs(isTable(row.from) and row.from or {}) do
+    if isTable(f) and H.holds(needle, f.name) then return true end
+  end
+  return false
+end
+
+-- Keep the two answers to the most recent search. The decision to reveal belongs to the open body alone.
+local function matches(tab, chip, text)
+  local hits = NS.HubShelfData.narrow(viewRows(tab, chip, true), text, T.findTest, "body:item")
+  local key, last = T.viewKey(), tab.matches
+  if last and last.hits == hits and last.key == key then return last end
+  local visible, groups, labels = {}, {}, {}
+  for _, row in ipairs(hits) do
+    if row.out and not state.on[row.out] then groups[row.out] = true
+    else visible[#visible + 1] = row end
+  end
+  for _, g in ipairs(T.OUTS) do
+    if groups[g] then labels[#labels + 1] = g == "rare" and T.OUT_SHORT[g] or T.OUT_LABELS[g] end
+  end
+  tab.matches = { key = key, hits = hits, visible = visible, filters = concat(labels, ", ") }
+  return tab.matches
+end
+
 function T.model(job, opts)
   opts = isTable(opts) and opts or {}
   local m = { ready = true, zone = opts.zone, chip = "all", chips = {}, offs = {}, rows = {}, world = 0, total = 0,
     shown = 0 }
   if opts.hidden then m.empty = T.WORDS.hidden return m end
+  if opts.failed or (isTable(job) and job.tabFailed) then m.empty, m.missing = T.WORDS.noData, true return m end
   if not isTable(job) then m.ready, m.wait = false, T.WORDS.noJob return m end
-  if opts.failed then m.empty, m.missing = T.WORDS.noData, true return m end
   if not job.ready then
     m.ready, m.wait, m.done, m.creatures = false, T.WAIT, job.done, job.total
     return m
@@ -389,6 +427,23 @@ function T.model(job, opts)
       m.offs[#m.offs + 1] = { key = g, label = T.OUT_LABELS[g], short = T.OUT_SHORT[g] or T.OUT_LABELS[g], n = n,
         on = state.on[g] == true, tip = T.OUT_TIPS[g] }
     end
+  end
+  if opts.find and NS.HubShelfData.needle(opts.find) then
+    local result = matches(tab, chip, opts.find)
+    if #result.hits == 0 and job.itemsPartial then
+      m.empty, m.missing = T.WORDS.partial, true
+      return m
+    end
+    local hidden = #result.hits - #result.visible
+    local reveal = hidden > 0 and opts.reveal == true
+    local of = chip == "all" and all or countOf(tab, chip)
+    m.rows = reveal and result.hits or result.visible
+    m.found = { n = #m.rows, of = of + (reveal and hidden or 0), hidden = hidden, revealed = reveal }
+    if hidden > 0 then
+      m.found.summary = (reveal and ("Including " .. hidden .. " from ") or (hidden .. " hidden by ")) .. result.filters
+      m.found.action = reveal and "Undo" or "Show matches"
+    end
+    return m
   end
   m.rows = viewRows(tab, chip)
   if #m.rows == 0 then
@@ -433,13 +488,6 @@ T.HINT = "Mouse over: the game's own tooltip \194\183 Click: its page \194\183 S
 T.HINT_SHORT = "Mouse over: tooltip \194\183 Click: its page \194\183 Shift-click: link in chat \194\183 Right-click: wiki"
 T.LEFT_OUT = "left out:"
 T.WIDE = 800
-
--- the order a view is told apart by (a chip and the groups on): the drawing keeps its scroll place per view
-function T.viewKey()
-  local sig = { state.chip }
-  for _, g in ipairs(T.OUTS) do if state.on[g] then sig[#sig + 1] = g end end
-  return concat(sig, "+")
-end
 
 ---------------------------------------------------------------------------------------------------------------
 -- A row's words
@@ -552,7 +600,6 @@ function T.show(row)
     s.chip = T.CHIP[src.how] or T.CHIP.kill
     local who = nameOf(src)
     if src.how == "sell" then
-      if src.mark == "~" then who = "~ " .. who end
       local buy = tonumber(row.buy)
       if buy and buy > 0 then
         s.num, s.numTone = money(buy), "gold"
@@ -568,9 +615,8 @@ function T.show(row)
         if l then who = who .. ", " .. T.WORDS.level .. tostring(l) .. (row.worldUp and T.WORDS.andUp or "") end
       end
       if chance then
-        s.num = (src.mark == "~" and "~ " or "") .. pct(chance)
+        s.num = pct(chance)
       else
-        if src.mark == "~" then who = "~ " .. who end
         s.num, s.numTone = T.WORDS.noRate, "dim"
       end
       if tonumber(row.sell) and row.sell > 0 then s.extra = T.WORDS.pays .. money(row.sell) end
@@ -588,7 +634,6 @@ function T.tip(row)
   local out = {}
   if not isTable(row) then return out end
   local from = isTable(row.from) and row.from or {}
-  local tilde = false
   local shown = 0
   local function line(f)
     local t = (T.HOW[f.how] or T.HOW.kill) .. " " .. nameOf(f)
@@ -600,7 +645,6 @@ function T.tip(row)
     else
       t = t .. " \194\183 rate " .. T.WORDS.noRate
     end
-    if f.mark == "~" then t = "~ " .. t tilde = true end
     out[#out + 1] = { text = t }
     shown = shown + 1
   end
@@ -625,7 +669,6 @@ function T.tip(row)
     out[#out + 1] = { text = "A world drop" .. (l and (", " .. T.WORDS.level .. tostring(l) .. (row.worldUp and T.WORDS.andUp or "")) or ""),
       dim = true }
   end
-  if tilde then out[#out + 1] = { text = "~ the original game's, not seen in WoW Forever", dim = true } end
   return out
 end
 

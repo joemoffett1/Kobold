@@ -1,7 +1,7 @@
 -- Kobold's Candle: the Compendium's profession pages (ticket M1-045, notes/wiki-prof.md). LOGIC ONLY: no game call, no
 -- frame. It words what WikiProfData.lua reads (filled in slices) into the page model Wiki.lua defines; WikiPage.lua
--- draws it. The layout is the HTML prototype's (docs/work/kobolds-compendium/prototype/sections/profs.js, the shots
--- tools/shots/profs_0.png .. profs_4.png), frozen by the owner: the same blocks in the same order with the same words.
+-- draws it. The hub uses full lists (M1-209) with embedded gathering maps (M1-211).
+-- The original Compendium frame retains the layouts described below.
 --
 --   Registered page kinds:
 --     "profs"        the section's own page (the prototype's splash): Your professions, All professions (Crafting,
@@ -14,6 +14,9 @@
 --                      "recipes"    every recipe (the prototype's variant 3): Learn / Yellow / Grey, Makes, Materials,
 --                                   Learned from; the "Learned from" picker (All, Trainer, Recipe item, Not known)
 --                      "nodes", "nodes@<map>"   every node, creature or water of a gathering profession (variant 4)
+--                      "source@<src>", "yield@<item>"   one gathering source or resource in the hub
+--                      "source<src>@<map>", "yield<item>@<map>"   the corresponding zone visit
+--                      "teachers[H|A]@<spell>"   trainers teaching this recipe, optionally filtered by side
 --   WikiProf.splash(D, env), WikiProf.page(D, id, zone, env), WikiProf.recipes(D, id, from),
 --   WikiProf.nodes(D, id, zone, env) -> page model      the builders (D: WikiProfData.data(), ready or not)
 --   WikiProf.variant(v) -> base ("" | "recipes" | "nodes"), zone (map id | nil)
@@ -52,14 +55,10 @@ PF.NONE = "none known"
 PF.LIST_KEEP = 30
 PF.LIMIT = 15
 PF.TOP = 12
-PF.MARKS_NOTE = "~ the original game's number, not yet seen in WoW Forever" .. DOT .. "C counted in WoW Forever by players"
-  .. DOT .. "F seen in WoW Forever (no count)"
 PF.COUNTS_NOTE = "Counts are what the database holds today; a recipe or trainer it does not know is not counted, nor a test or retired recipe."
-PF.SKILL_NOTE = "Skill: the skill a node needs, as the original game set it (~: its lock, CMaNGOS, and the game client's lock table)."
 PF.WORDS = { node = { "node", "nodes" }, creature = { "creature", "creatures" }, water = { "water", "waters" } }
 PF.SRCS = { { key = "all", label = "All" }, { key = "trainer", label = "Trainer" }, { key = "item", label = "Recipe item" },
   { key = "none", label = "Not known" } }
-PF.LFROM = { trainer = "the trainer asks", item = "the recipe item asks", client = "the game client's own field" }
 -- the skill colours (orange: learn; yellow; grey), darkened to read on the parchment
 PF.INK = { learn = { 0.78, 0.36, 0.04 }, yellow = { 0.58, 0.48, 0.0 }, grey = { 0.42, 0.42, 0.42 } }
 PF.SIDE = { H = "Horde", A = "Alliance", AH = "Both" }
@@ -79,7 +78,8 @@ end
 
 function PF.variant(v)
   if type(v) ~= "string" then return "", nil end
-  local base, z = v:match("^(%a*)@?(%d*)$")
+  local base, z = v:match("^(%a+%d+)@(%d+)$")
+  if not base then base, z = v:match("^(%a*)@?(%d*)$") end
   return base or "", tonumber(z)
 end
 local function variantOf(base, zone)
@@ -139,7 +139,7 @@ function PF.layerMarks(id, map)
   for _, n in ipairs(nodes) do
     local count = n.count or #n.points
     local tip = { { text = n.name or "an unnamed node" },
-      { text = prof .. " skill " .. (n.skill and ((n.skillMark == "~" and "~ " or "") .. n.skill) or "no data yet") },
+      { text = prof .. " skill " .. (n.skill or "no data yet") },
       { text = plural(count, "place") .. " in " .. zn } }
     local link = { kind = "profession", id = id, variant = "nodes@" .. tostring(map) }
     for _, pt in ipairs(n.points) do out[#out + 1] = { x = pt[1] / 100, y = pt[2] / 100, tip = tip, link = link } end
@@ -164,9 +164,8 @@ end
 -- seen in WoW Forever) is "item <id>" in the "no data yet" style, never a blank
 local function itemShown(id)
   local it = PDx().item(id)
-  -- a name from the part's seenItem (seen in WoW Forever, the client has no record): with its mark F, as the page
-  -- model marks a source
-  if it and it.name then return it.name .. (it.nameMark and (" " .. it.nameMark) or "") end
+  -- A name learned through a profession is still a plain name.
+  if it and it.name then return it.name end
   return W().noData("item " .. tostring(id))
 end
 PF.itemShown = itemShown
@@ -199,12 +198,9 @@ local function has(maps, zone)
 end
 
 local function chanceWord(d)
-  local p = W().pct(d.chance)
-  if not p then return nil end
-  if d.mark == "~" then return "~ " .. p end
-  return p .. (d.mark and (" " .. d.mark) or "")
+  return W().pct(d.chance)
 end
--- "Peacebloom, Root Sample and 2 more" (with the chance and its mark where known)
+-- "Peacebloom, Root Sample and 2 more" (with the chance where known)
 local function gives(items, n)
   if not items or #items == 0 then return nil end
   n = n or 4
@@ -223,6 +219,55 @@ PF.gives = gives
 ---------------------------------------------------------------------------------------------------------------
 -- What each profession's page works out from the data (once per D, kept on it)
 ---------------------------------------------------------------------------------------------------------------
+
+local function gathering(x, sources)
+  -- gathering: the items its sources give (how many sources, where), the zones (how many sources, which items)
+  if sources then
+    local I, IL, Z, ZL = {}, {}, {}, {}
+    local lo, hi
+    for _, s in ipairs(sources) do
+      if s.skill then lo, hi = min(lo or s.skill, s.skill), max(hi or s.skill, s.skill) end
+      for _, d in ipairs(s.items) do
+        local o = I[d.item]
+        if not o then o = { item = d.item, n = 0, z = {}, zl = {} } I[d.item] = o IL[#IL + 1] = o end
+        o.n = o.n + 1
+        for _, z in ipairs(s.zones) do
+          if not o.z[z.map] then o.z[z.map] = 0 o.zl[#o.zl + 1] = z.map end
+          o.z[z.map] = o.z[z.map] + 1
+        end
+      end
+      for _, z in ipairs(s.zones) do
+        if PDx().zoneName(z.map) then
+          local o = Z[z.map]
+          if not o then o = { map = z.map, n = 0, items = {}, il = {} } Z[z.map] = o ZL[#ZL + 1] = o end
+          o.n = o.n + 1
+          for _, d in ipairs(s.items) do
+            if not o.items[d.item] then o.items[d.item] = true o.il[#o.il + 1] = { item = d.item } end
+          end
+        end
+      end
+    end
+    for _, o in ipairs(IL) do table.sort(o.zl, function(a, b) if o.z[a] ~= o.z[b] then return o.z[a] > o.z[b] end return a < b end) end
+    table.sort(IL, function(a, b) if a.n ~= b.n then return a.n > b.n end return itemName(a.item) < itemName(b.item) end)
+    table.sort(ZL, function(a, b)
+      if a.n ~= b.n then return a.n > b.n end
+      return (PDx().zoneName(a.map) or "") < (PDx().zoneName(b.map) or "")
+    end)
+    x.items, x.zones = IL, ZL
+    x.skillLo, x.skillHi = lo, hi
+    -- every source, named first by name, the unnamed last by what they give (the prototype's sort)
+    local F = {}
+    for i, s in ipairs(sources) do F[i] = s end
+    local function key(s) return s.name or ("\255" .. (s.items[1] and itemName(s.items[1].item) or "")) end
+    table.sort(F, function(a, b)
+      local ka, kb = key(a), key(b)
+      if ka ~= kb then return ka < kb end
+      return a.src < b.src
+    end)
+    x.sorted = F
+  end
+  return x
+end
 
 local function derived(D, id)
   D.derived = D.derived or {}
@@ -265,53 +310,9 @@ local function derived(D, id)
     if a.n ~= b.n then return a.n > b.n end
     return itemName(a.item) < itemName(b.item)
   end)
-  x.mats, x.matsN = {}, #ML
+  x.mats, x.matsN, x.allMats = {}, #ML, ML
   for i = 1, min(10, #ML) do x.mats[i] = ML[i] end
-  -- gathering: the items its sources give (how many sources, where), the zones (how many sources, which items)
-  if of.sources then
-    local I, IL, Z, ZL = {}, {}, {}, {}
-    local lo, hi
-    for _, s in ipairs(of.sources) do
-      if s.skill then lo, hi = min(lo or s.skill, s.skill), max(hi or s.skill, s.skill) end
-      for _, d in ipairs(s.items) do
-        local o = I[d.item]
-        if not o then o = { item = d.item, n = 0, z = {}, zl = {} } I[d.item] = o IL[#IL + 1] = o end
-        o.n = o.n + 1
-        for _, z in ipairs(s.zones) do
-          if not o.z[z.map] then o.z[z.map] = 0 o.zl[#o.zl + 1] = z.map end
-          o.z[z.map] = o.z[z.map] + 1
-        end
-      end
-      for _, z in ipairs(s.zones) do
-        if PDx().zoneName(z.map) then
-          local o = Z[z.map]
-          if not o then o = { map = z.map, n = 0, items = {}, il = {} } Z[z.map] = o ZL[#ZL + 1] = o end
-          o.n = o.n + 1
-          for _, d in ipairs(s.items) do
-            if not o.items[d.item] then o.items[d.item] = true o.il[#o.il + 1] = { item = d.item } end
-          end
-        end
-      end
-    end
-    for _, o in ipairs(IL) do table.sort(o.zl, function(a, b) if o.z[a] ~= o.z[b] then return o.z[a] > o.z[b] end return a < b end) end
-    table.sort(IL, function(a, b) if a.n ~= b.n then return a.n > b.n end return itemName(a.item) < itemName(b.item) end)
-    table.sort(ZL, function(a, b)
-      if a.n ~= b.n then return a.n > b.n end
-      return (PDx().zoneName(a.map) or "") < (PDx().zoneName(b.map) or "")
-    end)
-    x.items, x.zones = IL, ZL
-    x.skillLo, x.skillHi = lo, hi
-    -- every source, named first by name, the unnamed last by what they give (the prototype's sort)
-    local F = {}
-    for i, s in ipairs(of.sources) do F[i] = s end
-    local function key(s) return s.name or ("\255" .. (s.items[1] and itemName(s.items[1].item) or "")) end
-    table.sort(F, function(a, b)
-      local ka, kb = key(a), key(b)
-      if ka ~= kb then return ka < kb end
-      return a.src < b.src
-    end)
-    x.sorted = F
-  end
+  gathering(x, of.sources)
   D.derived[id] = x
   return x
 end
@@ -334,8 +335,8 @@ PF.YOURS_COLUMNS = {
 PF.DOOR_COLUMNS = {
   { key = "name", title = "Profession", kind = "link", min = 130, flex = 0.6, withIcon = function(r) return iconFile(r.id) end },
   { key = "line1", title = "In the database", min = 170, flex = 1 },
-  { key = "line2", title = "", min = 120, flex = 0.6, drop = 1 },
-  { key = "mine", title = "", min = 90, flex = 0.4, drop = 2 },
+  { key = "line2", title = "Details", min = 120, flex = 0.6, drop = 1 },
+  { key = "mine", title = "Your skill", min = 90, flex = 0.4, drop = 2 },
 }
 PF.BAND_COLUMNS = {
   { key = "at", title = "Yellow at", width = 80, value = function(r) return r.hi == 999 and (r.lo .. " and up") or (r.lo .. " to " .. r.hi) end,
@@ -375,13 +376,12 @@ PF.TRAINER_COLUMNS = {
   { key = "level", title = "Level", kind = "number", width = 60, align = "RIGHT", drop = 3,
     value = function(r)
       local l = W().levels(r.minLevel, r.maxLevel)
-      if l and r.infoMark then return l .. " " .. r.infoMark end      -- from the part's serviceInfo (mark F)
       return l or nd()
     end, sort = function(r) return r.minLevel end },
   { key = "side", title = "Faction", width = 64, drop = 1, value = function(r)
       -- the part's serviceInfo (fifth round) gives a side for 40 trainers the Quests part lacks (mark F); none: both
       -- sides' trainer or not known, so no data yet
-      if r.infoMark then return r.side and ((PF.SIDE[r.side] or tostring(r.side)) .. " " .. r.infoMark) or nd() end
+      if r.infoMark then return r.side and (PF.SIDE[r.side] or tostring(r.side)) or nd() end
       if r.nameMark or not r.name then return nd() end      -- no record of its side (named by the Compendium part only)
       return PF.SIDE[r.side] or "hostile"
     end },
@@ -441,19 +441,18 @@ end
 
 -- every source of a gathering profession (the prototype's variant 4): per kind
 local function skillText(r)
-  if not r.skill then return nd() end
-  if r.skillMark == "~" then return "~ " .. r.skill end
-  return tostring(r.skill) .. (r.skillMark and (" " .. r.skillMark) or "")
+  if not r.skill then return "" end
+  return tostring(r.skill)
 end
 PF.NODE_COLUMNS = {
   { key = "name", title = "Node", kind = "link", min = 130, flex = 0.6, value = sourceName,
     sort = function(r) return r.name or "\255" end },
   { key = "skill", title = "Skill", kind = "number", width = 56, align = "RIGHT", text = skillText, value = function(r) return r.skill end },
-  { key = "zones", title = "Found in", kind = "link", min = 150, flex = 0.8, drop = 2, sortable = false,
+  { key = "zones", title = "Found in", kind = "link", min = 130, flex = 0.7, drop = 2, sortable = false,
     value = function(r) return zoneList(r.zones, 2) or nd() end },
-  { key = "gives", title = "Gives", kind = "link", min = 150, flex = 0.9, sortable = false, value = function(r) return gives(r.items, 4) or nd() end },
+  { key = "gives", title = "Gives", kind = "link", min = 170, flex = 1, sortable = false, value = function(r) return gives(r.items, 4) or nd() end },
   { key = "points", title = "Places", kind = "number", width = 72, align = "RIGHT", drop = 1,
-    text = function(r) return (r.points or 0) > 0 and num(r.points) or nd() end, value = function(r) return r.points end },
+    text = function(r) return (r.points or 0) > 0 and num(r.points) or "" end, value = function(r) return r.points end },
 }
 PF.CREATURE_COLUMNS = {
   { key = "name", title = "Creature", kind = "link", min = 140, flex = 0.6, value = sourceName,
@@ -517,7 +516,6 @@ local function matsText(r)
 end
 
 -- where a recipe item comes from (Crafts' sellers, the World part's drop lines, the Compendium part's quests)
-local SELL_MARK = { game = "G", open = "F", ["open-old"] = "~" }
 local function questName(q)
   local M = NS.Model
   if isTable(M) and isFn(M.taggedName) then
@@ -546,9 +544,7 @@ local function whereFrom(item)
   if isTable(sold) and #sold > 0 then
     local v = sold[1]
     local c = PDx().npc(v.npc)
-    local mk = SELL_MARK[v.label]
     local s = "sold by " .. (c and c.name or ("creature " .. tostring(v.npc)))
-    if mk == "~" then s = "~ " .. s elseif mk then s = s .. " " .. mk end
     if #sold > 1 then s = s .. " " .. more(#sold - 1) end
     -- a standing the recipe item asks for (the Items part's record)
     local I = part("Items")
@@ -592,11 +588,14 @@ end
 PF.RECIPE_COLUMNS = {
   { key = "name", title = "Recipe", min = 150, flex = 0.8, value = function(r) return r.name or ("spell " .. tostring(r.spell)) end },
   { key = "learn", title = "Learn", kind = "number", width = 48, align = "RIGHT", value = function(r) return r.learnAt end,
-    text = function(r) return skillNum(r.learnAt) or nd() end, colour = function() return PF.INK.learn end },
+    text = function(r) return skillNum(r.learnAt) or nd() end,
+    colour = function(_, midnight) return midnight and midnight.hubOrange or PF.INK.learn end },
   { key = "yellow", title = "Yellow", kind = "number", width = 52, align = "RIGHT", value = function(r) return r.yellow end,
-    text = function(r) return skillNum(r.yellow) or nd() end, colour = function() return PF.INK.yellow end },
+    text = function(r) return skillNum(r.yellow) or nd() end,
+    colour = function(_, midnight) return midnight and midnight.hubYellow or PF.INK.yellow end },
   { key = "grey", title = "Grey", kind = "number", width = 46, align = "RIGHT", value = function(r) return r.grey end,
-    text = function(r) return skillNum(r.grey) or nd() end, colour = function() return PF.INK.grey end },
+    text = function(r) return skillNum(r.grey) or nd() end,
+    colour = function(_, midnight) return midnight and midnight.hubFaint or PF.INK.grey end },
   { key = "makes", title = "Makes", kind = "link", min = 130, flex = 0.8, value = function(r) return makes(r) or nd() end,
     quality = function(r) return r.item and itemQuality(r.item) or nil end },
   { key = "mats", title = "Materials", min = 140, flex = 0.8, drop = 2, sortable = false, value = function(r) return matsText(r) or nd() end },
@@ -607,12 +606,6 @@ local function recipeLink(r, key)
   if r.item then return { kind = "item", id = r.item } end
   return nil
 end
-local function recipeTip(r)
-  local lines = {}
-  if r.learnFrom then lines[#lines + 1] = { text = "Learn: " .. PF.LFROM[r.learnFrom] .. ".", colour = { 0.7, 0.7, 0.7 } } end
-  return lines
-end
-
 ---------------------------------------------------------------------------------------------------------------
 -- Blocks
 ---------------------------------------------------------------------------------------------------------------
@@ -751,7 +744,7 @@ function PF.page(D, id, zone, env)
     return { title = "Not in the database", lead = "Profession " .. tostring(id) .. " is not in the database." }
   end
   local name = nameOf(id)
-  local m = { title = name, tag = "Profession", icon = iconOf(id), sections = {}, notes = { PF.MARKS_NOTE } }
+  local m = { title = name, tag = "Profession", icon = iconOf(id), sections = {} }
   local of = D.of[id]
   local tp = typeWord(p)
   local recLink = { kind = "profession", id = id, variant = "recipes" }
@@ -766,7 +759,7 @@ function PF.page(D, id, zone, env)
         .. " taught by trainers, " .. num(x.byI) .. " learned from a recipe item."
       m.facts = { { { "Type", tp }, { "Recipes", num(#of.recipes) }, { "Items made", num(x.made) }, { "Trainers", num(#of.trainers) } } }
       local band = list("Recipes, by skill", x.bands, PF.BAND_COLUMNS, function() return recLink end,
-        { note = "Yellow at: the skill at which a recipe turns yellow, from the game client. The skill to learn each one is on the recipes page (a row opens it).", limit = 5 }, true)
+        { note = "Yellow at: the skill at which a recipe turns yellow. The skill to learn each one is on the recipes page (a row opens it).", limit = 5 }, true)
       S[#S + 1] = band
       S[#S + 1] = list("Materials", x.mats, PF.MAT_COLUMNS, itemLink, { limit = 10, itemOf = function(r) return r.item end,
         note = #x.mats > 0 and ("The " .. #x.mats .. " of " .. x.matsN .. " materials that the most recipes use. Needed in all: one of each recipe, added up. A vendor pays: for one, from the item table.") or nil }, true)
@@ -831,14 +824,14 @@ function PF.page(D, id, zone, env)
     for _, s in ipairs(x and x.sorted or EMPTY) do if has(s.zones, zone) then here[#here + 1] = s end end
     local zn = PD.zoneName(zone) or ("map " .. zone)
     local s = list(name .. " in " .. zn, (not srcMissing) and here or nil, HERE_COLS[p.src], sourceLink,
-      { picker = picker, note = #here > PF.LIMIT and ("Showing " .. PF.LIMIT .. " of " .. #here .. ". Every one is on the every " .. w[1] .. " page.") or nil },
+      { picker = picker },
       not srcMissing)
     if #here == 0 and not srcMissing then s.empty = "No " .. w[1] .. " found in " .. zn .. "." end
     S[#S + 1] = s
     -- the zone's map: a click on it is "Show on map" (WikiMap.show through WikiPage.mapSlot's thumbnail); for herbs
     -- and ore it carries the profession's node layer key, which our own map acts on from slice S13
     S[#S + 1] = { kind = "map", map = { zone = zn, map = zone, label = zn .. DOT .. plural(#here, w[1], w[2]),
-      layer = PF.layerOf(p) }, height = 180, note = PF.mapNote(p) or PF.MARKS_NOTE }
+      layer = PF.layerOf(p) }, height = 180, note = PF.mapNote(p) }
   else
     local rows = {}
     for i = 1, min(PF.TOP, #(x and x.zones or EMPTY)) do rows[i] = x.zones[i] end
@@ -855,7 +848,7 @@ function PF.page(D, id, zone, env)
   end
   S[#S + 1] = trainerBlock(D, id, zone, nil)
   local skillTo
-  if x and x.skillLo then skillTo = "~ " .. (x.skillLo == x.skillHi and x.skillLo or (x.skillLo .. " to " .. x.skillHi)) end
+  if x and x.skillLo then skillTo = (x.skillLo == x.skillHi and x.skillLo or (x.skillLo .. " to " .. x.skillHi)) end
   m.infobox = { groups = { { title = "Profession", rows = {
     { "Type", tp },
     { label = W2, value = (x and not srcMissing) and num(#of.sources) or nil, link = (x and not srcMissing) and nodesLink or nil },
@@ -890,7 +883,7 @@ function PF.recipes(D, id, from)
   if not p then return { title = "Not in the database", lead = "Profession " .. tostring(id) .. " is not in the database." } end
   local name = nameOf(id)
   from = from or "all"
-  local m = { title = name .. " recipes", tag = "Recipes", icon = iconOf(id), sections = {}, notes = { PF.MARKS_NOTE } }
+  local m = { title = name .. " recipes", tag = "Recipes", icon = iconOf(id), sections = {} }
   local picker = { name = "from", label = "Learned from", options = PF.SRCS, selected = from }
   if D.missing.crafts then
     m.sub = "recipes in the database, by the skill they turn yellow"
@@ -905,12 +898,430 @@ function PF.recipes(D, id, from)
   local all = D.of[id].recipes
   m.sub = plural(#all, "recipe") .. " in the database, by the skill they turn yellow"
   local rows = filtered(D, id, from)
-  local s = list(nil, rows, PF.RECIPE_COLUMNS, recipeLink, { picker = picker, limit = 50, tip = recipeTip,
+  local s = list(nil, rows, PF.RECIPE_COLUMNS, recipeLink, { picker = picker, limit = 50,
     itemOf = function(r) return r.item end,
     expandText = function(t) return "show all " .. num(t) .. " recipes" end,
-    note = "Sorted by the skill at which a recipe turns yellow. Learn: the skill the trainer asks, else the recipe item's, else the game client's own field. Yellow and grey are the game client's. Makes: the item, or for a recipe that makes none, the enchantment's name (numbers shown as ? are not filled in yet). Vendor marks: G read in the game's own window" .. DOT .. PF.MARKS_NOTE .. "." })
+    note = "Sorted by the skill at which a recipe turns yellow. Learn shows the skill required. Makes shows the item or enchantment. A question mark means a value is missing." })
   if #rows == 0 then s.empty = "No recipe matches." end
   m.sections[1] = s
+  return m
+end
+
+-- Midnight's profession lists. Keep the rank used to learn separate from difficulty
+-- thresholds. A missing rank can never answer a bounded query.
+local function onSide(t, side)
+  return not side or side == "" or t.side == side or t.side == "AH"
+end
+
+function PF.teachers(D, id, spell, side)
+  local out = {}
+  for _, r in ipairs(D.of[id].recipes) do
+    if r.spell == spell then
+      for _, t in ipairs(r.teachers or EMPTY) do
+        if onSide(t, side) then out[#out + 1] = t end
+      end
+      break
+    end
+  end
+  table.sort(out, function(a, b) return a.npc < b.npc end)
+  return out
+end
+
+-- Only show recorded outputs and named effects. A spell with no product
+-- (e.g. Basic Campfire) is still a distinct action, keyed by spell.
+local function creates(r)
+  if not r.item then return r.name end
+  local n = r.madeMin
+  if n and r.madeMax and n ~= r.madeMax then n = n .. "–" .. r.madeMax end
+  local item = PDx().item(r.item)
+  return (n and n .. "× " or "") .. (item and item.name or r.name or itemName(r.item))
+end
+local function product(r)
+  if not r.item then return r.enchant and "Enchant" or "Action" end
+  local i = PDx().item(r.item)
+  local wi = NS.WikiItem
+  if i and wi and wi.SUBCLASS then
+    local sub = wi.SUBCLASS[i.class]
+    return sub and sub[i.subclass] or wi.CLASS[i.class] or "Item"
+  end
+  return "Item"
+end
+local function effect(r)
+  if not r.item then return makes(r) or r.name end
+  if not r.effects then
+    local I = part("Items")
+    local ok, rows = false, nil
+    if I and isFn(I.effects) then ok, rows = pcall(I.effects, r.item) end
+    r.effects = {}
+    for _, e in ipairs(ok and isTable(rows) and rows or EMPTY) do
+      if e.spell then r.effects[#r.effects + 1] = e.spell end
+    end
+  end
+  local names = {}
+  for _, spell in ipairs(r.effects) do
+    local name = W().spellName(spell)
+    if name then names[#names + 1] = name end
+  end
+  -- If the client cannot name a use spell, the item's own category is
+  -- still useful. Do not infer a gameplay effect from its recipe name.
+  return #names > 0 and concat(names, DOT) or product(r)
+end
+local function level(r)
+  local it = r.item and PDx().item(r.item)
+  if it and it.level and it.level > 0 then return it.level end
+end
+-- The source label and the link must resolve a dual-source spell the same way.
+local function showTeachers(r, from)
+  return r.trainers > 0 and not (from == "item" and r.ri)
+end
+local function source(r, side, from)
+  if showTeachers(r, from) then
+    if not side or side == "" then return plural(r.trainers, "trainer") end
+    local n = 0
+    for _, t in ipairs(r.teachers) do if onSide(t, side) then n = n + 1 end end
+    return plural(n, "trainer")
+  end
+  return r.ri and "Recipe item" or nil
+end
+local function recipeTip(r, side)
+  local lines = { { text = r.name or creates(r) } }
+  local use, works, mats = level(r), effect(r), matsText(r)
+  if works then lines[#lines + 1] = { text = works } end
+  if use then lines[#lines + 1] = { text = "Requires level " .. use } end
+  if mats then lines[#lines + 1] = { text = mats } end
+  if r.ri then lines[#lines + 1] = { text = PF.learnText(r) }
+  elseif r.trainers > 0 then lines[#lines + 1] = { text = source(r, side) } end
+  return lines
+end
+
+local function threshold(key, label, field, width, colour)
+  return { key = key, title = label, kind = "number", width = width,
+    value = function(r) return r[field] end, colour = colour }
+end
+local function sourceColumn(side, from)
+  return { key = "from", title = "Learned from", kind = "link", min = 98, flex = 0.15,
+    value = function(r) return source(r, side, from) end }
+end
+local fullColumns = {
+  { key = "makes", title = "Creates / action", kind = "link", min = 155, flex = 1,
+    value = creates, sort = function(r) return r.item and itemName(r.item) or r.name end },
+  threshold("learn", "Learn", "learnAt", 56, function(_, c) return c and c.pgGold or PF.INK.learn end),
+  threshold("yellow", "Yellow", "yellow", 57, PF.RECIPE_COLUMNS[3].colour),
+  threshold("grey", "Grey", "grey", 49, PF.RECIPE_COLUMNS[4].colour),
+  { key = "level", title = "Use Lv", kind = "number", width = 55, drop = 2, value = level },
+  { key = "effect", title = "Effect / type", min = 112, flex = 0.7, drop = 1, value = effect },
+  { key = "mats", title = "Materials", min = 140, flex = 1.4, value = matsText },
+  sourceColumn(),
+}
+
+local fold = NS.Names and NS.Names.fold or string.lower
+local function contains(value, needle)
+  return not needle or (fold(value or "") or ""):find(needle, 1, true)
+end
+local function taught(r, side)
+  if not side or side == "" then return true end
+  for _, t in ipairs(r.teachers or EMPTY) do if onSide(t, side) then return true end end
+end
+local function matchesRecipe(r, q, material, side, kind)
+  if not taught(r, side) or (kind and kind ~= "" and product(r) ~= kind) then return false end
+  if material and material ~= "" then
+    local found = false
+    for _, m in ipairs(r.mats) do if m.item == material then found = true break end end
+    if not found then return false end
+  end
+  if not q then return true end
+  if not r.searchText then
+    r.searchText = fold(concat({ r.name or "", creates(r) or "", matsText(r) or "" }, "\001")) or ""
+  end
+  return r.searchText:find(q, 1, true) or contains(effect(r), q)
+end
+local function filterRows(key, rows, f)
+  local out = {}
+  local q = fold(f.q or "")
+  local lo, hi, issue = PDx().skillBounds(f)
+  if issue then return out, issue end
+  if not (q or lo or hi or f.material or f.side or f.product) then return rows end
+  for _, r in ipairs(rows) do
+    local rank = key == "recipes" and r.learnAt or r.skill
+    if (not lo or rank and rank >= lo) and (not hi or rank and rank <= hi) then
+      local match
+      if key == "recipes" then
+        match = matchesRecipe(r, q, f.material, f.side, f.product)
+      elseif key == "trainers" then
+        match = onSide(r, f.side) and (contains(r.name, q) or contains(zoneList(r.maps, 100), q) or contains(r.title, q))
+      elseif not q then match = true
+      elseif key == "zones" then match = contains(PDx().zoneName(r.map), q) or contains(gives(r.il, #r.il), q)
+      elseif key == "sources" then
+        if not r.searchText then
+          r.searchText = fold(concat({ sourceName(r), gives(r.items, #r.items) or "", zoneList(r.zones, #r.zones) or "" }, "\001")) or ""
+        end
+        match = r.searchText:find(q, 1, true)
+      else match = contains(itemName(r.item), q) or contains(zoneList(r.zl, 100), q) end
+      if match then out[#out + 1] = r end
+    end
+  end
+  return out
+end
+
+local function edit(key, hint, width) return { key = key, kind = "edit", hint = hint, width = width } end
+local function choice(key, width, options)
+  return { key = key, kind = "choice", width = width, options = options }
+end
+local sides = { { key = "", label = "Any trainer" }, { key = "A", label = "Alliance" }, { key = "H", label = "Horde" } }
+local bands = { { key = "", label = "Skill range" }, { key = "1", label = "1–75" }, { key = "76", label = "76–150" },
+  { key = "151", label = "151–225" }, { key = "226", label = "226–300" }, { key = "301", label = "301+" } }
+local function toolbar(key, values, rank, ranged, choices, status)
+  local hints = { recipes = "Product, effect or material", trainers = "Trainer or zone", materials = "Material",
+    zones = "Zone or yield", sources = "Source, zone or yield", yields = "Yield or zone" }
+  local controls = { edit("q", hints[key], 175) }
+  if ranged then
+    controls[#controls + 1] = edit("min", "Min", 46)
+    controls[#controls + 1] = edit("max", "Max", 46)
+    local options = {}
+    for i, band in ipairs(bands) do options[i] = band end
+    if rank then
+      options[#options + 1] = { key = "within", label = "Within skill" }
+      options[#options + 1] = { key = "above", label = "Above skill" }
+    end
+    controls[#controls + 1] = choice("band", 102, options)
+  end
+  if key == "recipes" then
+    controls[#controls + 1] = choice("product", 103, choices.products)
+    controls[#controls + 1] = choice("material", 122, choices.materials)
+    controls[#controls + 1] = choice("from", 97, {
+      { key = "all", label = "Any source" }, PF.SRCS[2], PF.SRCS[3], PF.SRCS[4] })
+  end
+  if key == "trainers" or key == "recipes" then controls[#controls + 1] = choice("side", 95, sides) end
+  controls[#controls + 1] = { key = "reset", kind = "button", label = "Reset", width = 54 }
+  local visit = W().visit()
+  return { controls = controls, values = values, status = status, change = function(field, value)
+    if W().visit() ~= visit then return end
+    local f = {}
+    if field ~= "reset" then
+      for k, v in pairs(values) do f[k] = v end
+      f[field] = value
+      if field == "band" then
+        local n = tonumber(value)
+        f.min, f.max = "", ""
+        if value == "within" and rank then f.max = tostring(rank)
+        elseif value == "above" and rank then f.min = tostring(rank + 1)
+        elseif n then f.min, f.max = value, n == 301 and "" or tostring(n + 74) end
+      elseif field == "min" or field == "max" then f.band = nil end
+    end
+    W().pick(key, f)
+  end }
+end
+
+local function recipeChoices(x, rows)
+  if not x.products then
+    local seen, names = {}, {}
+    for _, r in ipairs(rows) do
+      local name = product(r)
+      if not seen[name] then seen[name] = true names[#names + 1] = name end
+    end
+    table.sort(names)
+    x.products = { { key = "", label = "All products" } }
+    for _, name in ipairs(names) do x.products[#x.products + 1] = { key = name, label = name } end
+    x.materials = {}
+    for _, r in ipairs(x.allMats or EMPTY) do
+      x.materials[#x.materials + 1] = { key = r.item, label = itemName(r.item) }
+    end
+    table.sort(x.materials, function(a, b) return a.label < b.label end)
+    table.insert(x.materials, 1, { key = "", label = "All materials" })
+  end
+  return x
+end
+
+-- A visit scopes the profession to a yield, a source, a zone, or a
+-- combination. Never key a source by name: several nodes share one.
+local function gatherLink(id, kind, key, zone, tab)
+  local base = key and kind .. (zone and key or "@" .. key) or "nodes"
+  return { kind = "profession", id = id, variant = variantOf(base, zone), tab = tab }
+end
+
+local function fromSource(id, row, key, zone)
+  if row.kind == "creature" and key == "name" then return sourceLink(row, key) end
+  local map = zone or (#row.zones == 1 and row.zones[1].map or nil)
+  local tab = key == "gives" and "yields" or map and "map" or #row.zones > 0 and "zones" or "yields"
+  return gatherLink(id, "source", row.src, map, tab)
+end
+
+local function produces(row, item)
+  for _, d in ipairs(row.items) do if d.item == item then return true end end
+  return false
+end
+
+-- Narrow the sources first, so each tab counts the same evidence.
+-- Keep all the matching zones for switching to a different map.
+local function scoped(x, scope)
+  local matching, here = {}, {}
+  for _, row in ipairs(x.sorted) do
+    if (not scope.source or scope.source == row.src) and (not scope.yield or produces(row, scope.yield)) then
+      matching[#matching + 1] = row
+      if scope.zone and has(row.zones, scope.zone) then here[#here + 1] = row end
+    end
+  end
+  local all = (scope.source or scope.yield) and gathering({}, matching) or x
+  if not scope.zone then return all end
+  local selected = gathering({}, here)
+  selected.zones = all.zones
+  return selected
+end
+
+local function gatherMap(id, zone, sources, label, picks)
+  local WM, PD, rows = NS.WikiMap, PDx(), {}
+  local zn = PD.zoneName(zone)
+  if not zn or #sources == 0 then return { { kind = "text", text = "No verified location in this zone." } } end
+  for _, source in ipairs(sources) do
+    local link = source.kind == "creature" and sourceLink(source, "name") or gatherLink(id, "source", source.src)
+    local name, before, seen = sourceName(source), #rows, {}
+    local function add(x, y)
+      rows[#rows+1] = { id = source.src .. ":" .. (#rows-before+1), name = name, link = link, x = x, y = y,
+        where = x and string.format("%.1f, %.1f", x, y) or "Zone only",
+        catch = source.kind == "water" and gives(source.items, #source.items) or nil }
+    end
+    for _, pt in ipairs(PD.sourcePoints(source, zone)) do
+      local x, y = pt[1], pt[2]
+      if WM.validPoint(x, y, 100) then
+        -- Packed spawns can record the same place more than once.
+        seen[x] = seen[x] or {}
+        if not seen[x][y] then seen[x][y] = true add(x, y) end
+      end
+    end
+    if #rows == before then add() end
+  end
+  local spec = { zone = zn, map = zone, label = zn }
+  local sections, selected = WM.embed(spec, rows, picks, label)
+  sections[1].headLink = { text = zn, kind = "place", id = zone }
+  sections[1].title = #spec.marks > 0 and plural(#spec.marks, "mapped spot") or "No exact positions recorded"
+  if selected and selected.catch then
+    sections[#sections+1] = { kind = "text", text = "Catch" .. DOT .. selected.catch }
+  end
+  return sections
+end
+
+-- The full lists share one page. A tab keeps its own filters, position and
+-- sort in the visit. No incomplete phase contributes a count.
+function PF.full(D, id, ctx, env, initial, spell, side, scope)
+  local p, of = PDx().prof(id), D.of[id]
+  local x = D.ready and derived(D, id) or {}
+  local skill = env and env.skill and tonumber(env.skill[id])
+  local rank = skill and skill > 0 and skill or nil
+  local progress = rank and tostring(rank) or nil
+  if not rank and (skill == 0 or env and env.skill and env.skillAll == true) then progress = "Not learned" end
+  local profile = { { "Your skill", progress } }
+  local name = nameOf(id)
+  local m = { title = name, bare = true, tabs = {}, tab = initial,
+    infobox = { title = name, groups = { { rows = profile } } } }
+  local picks = ctx and ctx.picks or EMPTY
+  local recipeFilters = picks.recipes or { from = picks.from }
+  local function add(key, label, rows, cols, link, missing, extra)
+    local f = picks[key] or (key == "trainers" and side and { side = side }) or EMPTY
+    if key == "recipes" then f = recipeFilters end
+    local all = D.ready and not missing and rows or EMPTY
+    local ranged = key == "recipes" or key == "sources" and p.src == "node"
+    local choices = key == "recipes" and recipeChoices(x, all) or nil
+    local base = all
+    if key == "recipes" and D.ready and not missing then
+      local from = f.from or "all"
+      x.byLearn = x.byLearn or {}
+      if not x.byLearn[from] then
+        x.byLearn[from] = NS.WikiList.sorted(filtered(D, id, from), fullColumns[2], false)
+      end
+      base = x.byLearn[from]
+    end
+    local shown, issue = filterRows(key, base, f)
+    local s = list(nil, shown, cols, link, extra)
+    s.key = key
+    local count, status
+    if missing then s.empty = "Data unavailable."
+    elseif not D.ready then s.loading = true
+    else
+      count = #shown
+      status = num(count) .. " / " .. num(#all)
+      if #all == 0 then s.empty = PF.NONE
+      elseif count == 0 then s.empty = "No matches." end
+    end
+    if issue and D.ready and not missing then s.empty = issue end
+    s.toolbar = toolbar(key, f, rank, ranged, choices, status)
+    m.tabs[#m.tabs + 1] = { key = key, label = label, count = count, sections = { s } }
+  end
+
+  if p.src and not spell then
+    local missing = D.missing.compendium
+    local label = cap(words(p)[2])
+    local g = x
+    if scope then
+      m.bare, m.infobox, m.title = false, nil, "Gathering locations"
+      if missing then m.sub = "Gathering data unavailable."
+      elseif not D.ready then m.sub = "Reading gathering locations…"
+      else
+        g = scoped(x, scope)
+        local subject = scope.yield and itemName(scope.yield)
+          or scope.source and g.sorted[1] and sourceName(g.sorted[1])
+        local zn = scope.zone and PDx().zoneName(scope.zone)
+        m.title = subject or zn or "Gathering locations"
+        local detail = zn or (#g.zones > 0 and "Choose a zone to see locations" or "No verified location")
+        m.sub = not subject and zn and name or name .. DOT .. detail
+        if scope.zone then
+          m.tabs[1] = { key = "map", label = "Map",
+            sections = function() return gatherMap(id, scope.zone, g.sorted, label, picks) end }
+        end
+      end
+    end
+    add("sources", label, g.sorted, SOURCE_COLS[p.src], function(r, key)
+      return fromSource(id, r, key, scope and scope.zone)
+    end, missing, { rowKey = function(r) return r.src end })
+    add("zones", "Zones", g.zones, ZONE_COLS[p.src], function(r)
+      return gatherLink(id, scope and scope.source and "source" or "yield",
+        scope and (scope.source or scope.yield), r.map, "map")
+    end, missing, { rowKey = function(r) return r.map end })
+    add("yields", "Yields", g.items, GATHER_COLS[p.src], function(r, key)
+      if key == "name" then return itemLink(r) end
+      return gatherLink(id, "yield", r.item, nil, key == "zones" and #r.zl > 0 and "zones" or nil)
+    end, missing, { itemOf = function(r) return r.item end })
+    if scope then return m end
+  end
+  local missing = D.missing.crafts
+  if not spell then
+    local chosen, from = recipeFilters.side or "", recipeFilters.from
+    local cols = fullColumns
+    if chosen ~= "" or from == "item" then
+      cols = { unpack(fullColumns) }
+      cols[#cols] = sourceColumn(chosen, from)
+    end
+    local function openRecipe(r, key)
+      if (key == "from" or not r.item) and showTeachers(r, from) then
+        return { kind = "profession", id = id, variant = "teachers" .. chosen .. "@" .. r.spell, tab = "trainers" }
+      end
+      if not r.item then key = "from" end
+      return recipeLink(r, key)
+    end
+    add("recipes", "Recipes", of.recipes, cols, openRecipe, missing, {
+      rowKey = function(r) return r.spell end, tip = function(r) return recipeTip(r, chosen) end,
+      spellOf = function(r) return not r.item and r.spell or nil end })
+  end
+  local trainers = of.trainers
+  if spell and D.ready then
+    trainers = PF.teachers(D, id, spell)
+    for _, r in ipairs(of.recipes) do
+      if r.spell == spell then m.bare, m.title, m.sub = false, r.name, name .. " trainers" break end
+    end
+  end
+  add("trainers", "Trainers", trainers, PF.TRAINER_COLUMNS, trainerLink, missing, { rowKey = function(r) return r.npc end })
+  if not spell then add("materials", "Materials", x.allMats, PF.MAT_COLUMNS, itemLink, missing) end
+  if D.ready and not missing and not spell then
+    profile[#profile + 1] = { "Recipes", num(#of.recipes) }
+    if rank then
+      local within, above = 0, 0
+      for _, r in ipairs(of.recipes) do
+        if r.learnAt and r.learnAt <= rank then within = within + 1
+        elseif r.learnAt then above = above + 1 end
+      end
+      profile[#profile + 1] = { "Within skill", num(within) }
+      profile[#profile + 1] = { "Above skill", num(above) }
+    end
+  end
   return m
 end
 
@@ -925,7 +1336,7 @@ function PF.nodes(D, id, zone, env)
   end
   local w = words(p)
   local W1 = cap(w[1])
-  local m = { title = "Every " .. w[1], tag = name, icon = iconOf(id), sections = {}, notes = { PF.MARKS_NOTE } }
+  local m = { title = "Every " .. w[1], tag = name, icon = iconOf(id), sections = {} }
   local picker = zonePicker(id, "nodes", zone, env)
   local cols = SOURCE_COLS[p.src]
   if D.missing.compendium or not D.ready then
@@ -944,8 +1355,7 @@ function PF.nodes(D, id, zone, env)
   local s = list(nil, rows, cols, sourceLink, { picker = picker, limit = 50,
     expandText = function(t) return "show all " .. num(t) .. " " .. w[2] end,
     note = (zone and ("Showing the " .. w[2] .. " in " .. zn .. ". ") or "")
-      .. (p.src == "node" and "The same node list as Places. An unnamed node is one no table names; it shows what it gives. " or "")
-      .. "Chances: " .. PF.MARKS_NOTE .. "." .. (p.src == "node" and (" " .. PF.SKILL_NOTE) or "") }, true)
+      .. (p.src == "node" and "Unnamed nodes list what you can gather." or "") }, true)
   if zone and #rows == 0 then s.empty = "No " .. w[1] .. " found in " .. zn .. "." end
   m.sections[1] = s
   if zone then
@@ -983,11 +1393,62 @@ local function data()
   return D
 end
 
+local directoryColumns = {
+  PF.DOOR_COLUMNS[1],
+  { key = "kind", title = "Type", min = 134, flex = 0.5 },
+  { key = "rank", title = "Your skill", width = 80, kind = "number" },
+  { key = "recipes", title = "Recipes", width = 78, kind = "number" },
+  { key = "trainers", title = "Trainers", width = 78, kind = "number" },
+  { key = "sources", title = "Sources", width = 78, kind = "number", drop = 1 },
+}
+local function directory(D, env)
+  local rows = {}
+  for _, p in ipairs(PDx().PROFS) do
+    local of = D.of[p.id]
+    local rank = env and env.skill and tonumber(env.skill[p.id])
+    local craft = D.ready and not D.missing.crafts
+    rows[#rows + 1] = { id = p.id, name = nameOf(p.id), kind = cap(typeWord(p)),
+      rank = rank and rank > 0 and rank or nil,
+      recipes = craft and #of.recipes or nil, trainers = craft and #of.trainers or nil,
+      sources = D.ready and not D.missing.compendium and of.sources and #of.sources or nil }
+  end
+  local s = list(nil, rows, directoryColumns, function(r) return { kind = "profession", id = r.id } end)
+  s.key = "professions"
+  return { title = "Professions", sub = not D.ready and "Reading profession details…"
+    or (D.missing.crafts or D.missing.compendium) and "Some profession details are unavailable."
+    or "Choose a profession to see its recipes, trainers and materials.", sections = { s } }
+end
+
+local function fullBook()
+  return NS.WikiView and NS.WikiView.registered and NS.Hub and isFn(NS.Hub.on) and NS.Hub.on()
+end
+
 function PF.build(id, variant, ctx)
   local base, zone = PF.variant(variant)
   id = tonumber(id)
   local D = data()
   local env = envOf()
+  if fullBook() and PDx().prof(id) then
+    if PDx().prof(id).src then
+      if base == "nodes" and not zone then return PF.full(D, id, ctx, env, "sources") end
+      local kind, value = base:match("^(%a+)(%d*)$")
+      if zone and (base == "nodes" or base == "" or kind == "source" or kind == "yield") then
+        local scope = { zone = zone }
+        if kind == "source" or kind == "yield" then
+          scope[kind] = tonumber(value) or zone
+          if value == "" then scope.zone = nil end
+        end
+        local initial = scope.source and not scope.zone and "yields" or nil
+        return PF.full(D, id, ctx, env, initial, nil, nil, scope)
+      end
+    end
+    if base:match("^teachers[AH]?$") and zone then
+      return PF.full(D, id, ctx, env, "trainers", zone, base:match("([AH])$"))
+    end
+    if not zone and (base == "" or base == "recipes") then
+      return PF.full(D, id, ctx, env, base == "recipes" and "recipes" or nil)
+    end
+  end
   if base == "recipes" then
     local picks = isTable(ctx) and isTable(ctx.picks) and ctx.picks or EMPTY
     return PF.recipes(D, id, picks.from)
@@ -1004,6 +1465,8 @@ function PF.title(id, variant)
   if not p then return nil end
   local name = nameOf(p.id)
   if base == "recipes" then return name .. " recipes" end
+  if base:match("^teachers[AH]?$") then return "Trainers" end
+  if p.src and (base:match("^source") or base:match("^yield") or base == "nodes" and fullBook()) then return "Gathering locations" end
   if base == "nodes" and p.src then return "Every " .. PF.WORDS[p.src][1] end
   return name
 end
@@ -1011,21 +1474,27 @@ end
 -- the facts are let go a while after the player leaves the professions pages (WikiCreature's list rule)
 local ours = { profs = true, profession = true }
 local shown = false
+-- (M1-189 review) WikiProfData's one rule (PD.left): nothing is let go while a professions page or an item page
+-- that shows its recipes is open, and a later leave starts the wait again.
+local function profsOpen()
+  local Wk = W()
+  local c = isTable(Wk) and isFn(Wk.current) and Wk.current() or nil
+  return c ~= nil and ours[c.kind] == true
+end
 function PF.left(now)
-  local function free()
-    local Wk = W()
-    local c = isTable(Wk) and isFn(Wk.current) and Wk.current() or nil
-    if c and ours[c.kind] then return end
-    local PD = PDx()
-    if PD then PD.reset() end
-  end
-  if now or not isFn(NS.after) then free() else NS.after(PF.LIST_KEEP, free) end
+  local PD = PDx()
+  if not PD then return end
+  PD.showing.profs = profsOpen
+  PD.left(NS.after, PF.LIST_KEEP, now)
 end
 local function onWiki(why)
   if why ~= "page" then return end
   local Wk = W()
   local c = isTable(Wk) and isFn(Wk.current) and Wk.current() or nil
   local here = c and ours[c.kind] or false
+  -- said before any wait can end: another kind's leave (an item page's) must spare an open professions page
+  local PD = PDx()
+  if here and PD and isTable(PD.showing) then PD.showing.profs = profsOpen end
   if shown and not here then PF.left() end
   shown = here and true or false
 end
@@ -1038,12 +1507,15 @@ local function register()
   Wk.register("profession", { section = "profs", title = PF.title,
     crumbs = function(id, variant)
       local base, zone = PF.variant(variant)
-      if base == "" then return nil end
+      if base == "" and not (fullBook() and zone and isGather(PDx().prof(id))) then return nil end
       return { { nameOf(tonumber(id) or 0), "profession", tonumber(id) } }
     end,
     build = function(id, variant, ctx) return PF.build(id, variant, ctx) end,
     children = kids })
-  Wk.register("profs", { build = function() return PF.splash(data(), envOf()) end })
+  Wk.register("profs", { build = function()
+    if fullBook() then return directory(data(), envOf()) end
+    return PF.splash(data(), envOf())
+  end })
   if not PF.listening and isFn(Wk.listen) then PF.listening = true Wk.listen(onWiki) end
   return true
 end

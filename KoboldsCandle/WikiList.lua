@@ -8,7 +8,7 @@
 --
 -- The logic (no game call, tested on its own):
 --   WikiList.fit(columns, width) -> boxes { { key, x, w, align, col } }, dropped { keys }
---   WikiList.cell(column, row) -> text          by the column's kind: text, number, money, link, icon, source
+--   WikiList.cell(column, row) -> text          by the column's kind: text, number, money, link, icon
 --   WikiList.num(n) "2,319"   WikiList.money(copper) "87s 50c"
 --   WikiList.sorted(rows, column, desc) -> a new array: stable, nil last both ways, text without case
 --   WikiList.maxOff(total, visible), WikiList.clamp(off, total, visible), WikiList.thumb(trackH, visible, total, off)
@@ -19,12 +19,13 @@
 --
 -- The widget:
 --   list = WikiList.create(parent, opts)          list.frame is a child of parent
---     opts.columns = { { key, title, kind = "text" | "number" | "money" | "link" | "icon" | "source" | "chip",
+--     opts.columns = { { key, title, kind = "text" | "number" | "money" | "link" | "icon" | "chip",
 --                        width = fixed | min = least, flex = share, align = "LEFT" | "RIGHT", drop = n (highest goes
 --                        first when short of room; none: always stays), sortable = false, value = fn(row),
 --                        text = fn(row) -> string, format = fn(value) -> string, sort = fn(row) -> sort value,
---                        colour = fn(row) -> { r, g, b }, icon = fn(row) -> texture (kind icon),
---                        marks = { [mark] = "what it means" } (kind source: said in the row's tooltip),
+--                        sortGroup = fn(row) -> number (separate units such as prices and percentages),
+--                        tipTitle = longer title for a short heading,
+--                        colour = fn(row [, midnight palette]) -> { r, g, b }, icon = fn(row) -> texture (kind icon),
 --                        (added for the hub's shelf, S04, 2026-12-13; a list that names none of them draws as before:)
 --                        role = a Skin font role for the cell's text (else "line"),
 --                        mark = true | fn(row) -> mark, colourKey (kind icon: Skin's quest mark, from row.mark and
@@ -42,7 +43,10 @@
 --                               (the row's tooltip says text and tail whole). Either only while every other row of
 --                               the list with the same text is still told apart from this one: by a tail that
 --                               differs from what is drawn here, or by another column shown. Else the tail stays
---                               whole and the text is cut, as before. } }
+--                               whole and the text is cut, as before.
+--                        (M1-227) fit = fn(row) -> { text, shorter, shortest } | nil: the same value in fewer words.
+--                               The cell draws the first that fits its width by the client's measure, so no word is
+--                               cut in half; the last when none fits (the game cuts that one). } }
 --     opts.look = "dark" | "parchment" | "hub" (the one window's shelf); opts.rowH (20); opts.header = false;
 --     opts.footer = false; opts.headH (20) the column head's height (S04)
 --     opts.picked(row) -> bool        (S04) the row is the one open at the side: filled and outlined with real
@@ -50,6 +54,9 @@
 --     opts.partial = true             (S04) a list of a given height also draws the part row its body has room
 --                                     for (clipped); the scroll still ends with the last row whole
 --     opts.rowRule = true             (S04) a 1 px rule under each row (the look's rowRule colour)
+--     opts.flush = true               (M1-140) reserve only the scrollbar itself, and only when needed
+--     opts.oneLine = true             (M1-227) every row is opts.rowH high: a "rep" column is one text in its cell,
+--                                     never the stack of factions that makes a row taller
 --     opts.wide(row) -> painter | nil (M1-094) a row the caller draws across the whole width: its cells hidden, a
 --                                     frame of the row's own handed to painter(frame, row, w, h, rec) (L:paintWide);
 --                                     the row keeps the stripe, rule, hover, pick, click and tooltip (opts.tip)
@@ -61,11 +68,15 @@
 --                  opened embedded list shows before it scrolls; opts.expandText = fn(total) -> the link's words
 --     opts.onRow(row, index, button)  a click on a row        opts.onCell(row, key, button)  a click on a link cell
 --     opts.onSort(key, desc)          a title was clicked     opts.tip(row) -> { lines }  more tooltip lines
+--     opts.sortRows(rows, column, desc) -> ordered copy (e.g. the shelf keeps a group together)
+--     opts.sortBack() -> true         a third click on the same title gives the rows' own order back (the instance
+--                                     Drops table: ascending, descending, then its grouped headings again)
 --     opts.tipHead(row) -> text       the tooltip's first line when opts.tip gives lines (a cut cell that repeats it
 --                                     is left out; the other cut cells follow with their titles)
 --     opts.onHeight(h)                the embedded list's height changed (opened, folded, new rows)
 --     opts.spellOf(row) -> spell id   the row is a spell's: the game's own spell tooltip (WikiPage.spellTip; M1-049)
---     opts.itemOf(row) -> item id     the row is an item's: its tooltip is the game's own (QuestSheet.itemTip), the
+--     opts.itemOf(row, key) -> item id, questReward, variant   only reward links opt into Ctrl-left. The item tooltip is
+--                                     the game's own (QuestSheet.itemTip), the
 --                                     row's lines under it (M1-039); without an answer, the list's own tooltip
 --   list:SetRows(rows)   list:Layout(w [, h]) -> the height used (no h: the embedded form's own height)
 --   list:Sort(key, desc)   list:ScrollTo(off)   list:Scroll(rows)   list:Expand([open])
@@ -77,8 +88,8 @@
 -- (L:cellText; SetRows and Sort start afresh), a row frame whose row and index did not change is not repainted, a
 -- cell whose text did not change gets no SetText, and the cells are placed again only after a new layout.
 --
--- Every game call is behind type() and pcall (Skin.call); a click never loses an error (NS.caught). It never acts:
--- a click only calls the caller's function.
+-- Every game call is behind type() and pcall (Skin.call). A click never loses an error (NS.caught).
+-- A click follows the regular handler unless a deliberate item link succeeds.
 
 KoboldsCandleNS = KoboldsCandleNS or {}
 local NS = KoboldsCandleNS
@@ -99,7 +110,10 @@ local function guarded(where, fn, ...)
   return ok
 end
 
-WL.SIZE = { rowH = 20, headH = 20, footH = 20, scrollW = 8, cellPad = 5, gap = 4, icon = 16, iconGap = 4, thumbMin = 16,
+-- (M1-236) cellPad: a cell's text stands this far inside its column, each side. 3, was 5: the small face is wider
+-- than Arial Narrow was, and the 4 pixels a cell keep most of the texts that fitted their column before from being
+-- cut. Two columns' texts are 10 apart (3 + gap + 3), 14 before.
+WL.SIZE = { rowH = 20, headH = 20, footH = 20, scrollW = 8, cellPad = 3, gap = 4, icon = 16, iconGap = 4, thumbMin = 16,
   tailGap = 5,                  -- (S11) the gap between a cell's text and its tail (a column's `tail`)
   tailNameMin = 12 }            -- (SF2, 2026-12-14) the letters a text keeps before its tail gives way
 WL.SIZE.lead = 14                         -- (2026-12-14) a kind symbol at a cell's start (a column's `lead`)
@@ -135,6 +149,7 @@ function WL.money(c)
   c = floor(c)
   local g, s, k = floor(c / 10000), floor(c / 100) % 100, c % 100
   if c == 0 then return "0c" end
+  if NS.Skin and NS.Skin.coins then return NS.Skin.coins(c) end
   -- one concatenation, no table (a list makes this for every money cell it shows)
   local gs = g > 0 and (WL.num(g) .. "g") or ""
   local ss = s > 0 and ((g > 0 and " " or "") .. s .. "s") or ""
@@ -151,16 +166,19 @@ end
 WL.alignOf = alignOf
 
 -- Where each column goes in `width` (Shiny's fitColumns, without its density): a fixed `width` is kept; a column
--- with `flex` takes `min` plus its share of what is left; with no flexible column the spare is shared by all. Short
--- of room, the column with the highest `drop` goes first, then the next; a column without `drop` always stays.
+-- with `flex` takes `min` plus its share of what is left. Without `flex`, only unfixed columns share the spare.
+-- Short of room, the highest `drop` goes first, then the next. A column without `drop` always stays.
 function WL.fit(cols, width)
   local gap = WL.SIZE.gap
   width = tonumber(width) or 0
   local function base(c) return tonumber(c.width) or tonumber(c.min) or 60 end
   local shown, need = {}, 0
   for k, c in ipairs(cols or {}) do
-    shown[k] = true
-    need = need + base(c) + (k > 1 and gap or 0)
+    -- Ignore old provider-only columns. A source link naming a seller or a creature still takes a full cell.
+    if c.kind ~= "source" then
+      shown[k] = true
+      need = need + base(c) + (need > 0 and gap or 0)
+    end
   end
   local dropped = {}
   while need > width do
@@ -176,21 +194,22 @@ function WL.fit(cols, width)
   end
   local flex, allW = 0, 0
   for k, c in ipairs(cols or {}) do
-    if shown[k] then
+    if shown[k] and not tonumber(c.width) then
       allW = allW + base(c)
-      if tonumber(c.flex) and not tonumber(c.width) then flex = flex + tonumber(c.flex) end
+      flex = flex + (tonumber(c.flex) or 0)
     end
   end
-  local spare = max(0, width - need)
-  local boxes, x = {}, 0
+  -- Round the running share, not each width. The last flexible column gets the
+  -- exact remainder, including any fractional unit at the edge of a scaled frame.
+  local spare, total = max(0, width - need), flex > 0 and flex or allW
+  local boxes, x, weight, used = {}, 0, 0, 0
   for k, c in ipairs(cols or {}) do
     if shown[k] then
       local w = base(c)
-      local fl = (not tonumber(c.width)) and tonumber(c.flex) or nil
-      if flex > 0 then
-        if fl then w = w + floor(spare * fl / flex) end
-      elseif allW > 0 and not tonumber(c.width) then
-        w = w + floor(spare * base(c) / allW)
+      if total > 0 and not tonumber(c.width) then
+        weight = weight + (flex > 0 and (tonumber(c.flex) or 0) or w)
+        local through = weight == total and spare or floor(spare * weight / total)
+        w, used = w + through - used, through
       end
       boxes[#boxes + 1] = { key = c.key, x = x, w = w, align = alignOf(c), col = c }
       x = x + w + gap
@@ -212,6 +231,7 @@ WL.valueOf = valueOf
 
 -- the text of a cell, by the column's kind
 function WL.cell(c, row)
+  if c.kind == "source" then return "" end
   if isFn(c.text) then
     local ok, t = pcall(c.text, row)
     return (ok and t ~= nil) and tostring(t) or ""
@@ -237,6 +257,7 @@ end
 function WL.sorted(rows, c, desc)
   local n = #(rows or {})
   local keys, idx = {}, {}
+  local groups = isFn(c.sortGroup) and {} or nil
   for i = 1, n do
     local r = rows[i]
     local k
@@ -249,13 +270,18 @@ function WL.sorted(rows, c, desc)
     if type(k) == "string" then k = k:lower()
     elseif type(k) == "boolean" then k = k and 1 or 0
     elseif type(k) ~= "number" or k ~= k then k = nil end     -- NaN would break table.sort's order: it sorts as nil
+    if groups then
+      local ok, g = pcall(c.sortGroup, r)
+      groups[i] = ok and g == g and tonumber(g) or 0
+    end
     keys[i], idx[i] = k, i
   end
   table.sort(idx, function(a, b)
     local ka, kb = keys[a], keys[b]
-    if ka == kb then return a < b end
-    if ka == nil then return false end
+    if ka == nil then return kb == nil and a < b end
     if kb == nil then return true end
+    if groups and groups[a] ~= groups[b] then ka, kb = groups[a], groups[b] end
+    if ka == kb then return a < b end
     local ta, tb = type(ka), type(kb)
     if ta ~= tb then return ta < tb end
     if desc then return ka > kb end
@@ -299,37 +325,39 @@ end
 
 -- The two looks, as Skin.C token names ({ token, alpha } for a see-through fill). Nothing here is a colour value.
 WL.LOOKS = {
-  dark = { text = "text", head = "dim", sorted = "gold", link = "gold", dim = "dim", source = "faint", rule = "line",
+  dark = { text = "text", head = "dim", sorted = "gold", link = "gold", dim = "dim", rule = "line",
     headBg = { "bar", 1 }, stripe = { "text", 0.04 }, hover = { "gold", 0.10 }, track = "track", thumb = "scroll" },
-  parchment = { text = "ink", head = "inkDim", sorted = "inkTitle", link = "link", dim = "inkDim", source = "inkDim",
+  parchment = { text = "ink", head = "inkDim", sorted = "inkTitle", link = "link", dim = "inkDim",
     rule = "inkRule", headBg = { "inkRule", 0.22 }, stripe = { "inkRule", 0.16 }, hover = { "ink", 0.08 },
     track = "inkRule", thumb = "inkDim" },
   -- the one window's shelf (S04; hub-a-spec.md parts 11 and 15): the head on the window's ground, a faint stripe,
   -- the hover and the picked row --panel2, the picked row's outline and the chain mark gold
-  hub = { text = "hubText", head = "hubDim", sorted = "hubGold", link = "hubText", dim = "hubDim", source = "hubFaint",
+  hub = { text = "hubText", head = "hubDim", sorted = "hubGold", link = "hubText", dim = "hubDim",
     rule = "hubLine", headBg = { "hubWin", 1 }, stripe = { "hubZebra", 0.03 }, hover = { "hubPanel2", 1 },
     track = "hubShade", thumb = "hubLine", chip = "hubGold", pick = { "hubPanel2", 1 }, pickEdge = "hubGold",
     rowRule = "hubLine2" },
 }
 -- (S04 fix round, review MF1) Looks whose hover is a SOLID fill: the game draws HIGHLIGHT above the cell text, so an
 -- opaque highlight would hide the row's text, chain box and outline. Such a look's row gets a BACKGROUND fill (one
--- sublevel over the stripe, under the picked fill) shown on enter and hidden on leave, and its column heads get no
--- highlight at all (the hub's heads sort nothing). The two older looks keep their see-through HIGHLIGHT.
+-- sublevel over the stripe, under the picked fill) shown on enter and hidden on leave. Its headings light up in gold.
+-- The two older looks keep their see-through HIGHLIGHT.
 WL.HOVER_FILL = { hub = true }
 -- the chain mark and the picked row in the two older looks (used only by a list that asks for them, S04)
 WL.LOOKS.dark.chip, WL.LOOKS.dark.pick, WL.LOOKS.dark.pickEdge = "gold", { "cardSel", 1 }, "gold"
 WL.LOOKS.parchment.chip, WL.LOOKS.parchment.pick, WL.LOOKS.parchment.pickEdge = "inkTitle", { "ink", 0.12 }, "inkTitle"
 local palettes = {}
-function WL.palette(look)
+function WL.palette(look, midnight)
   if not WL.LOOKS[look] then look = "dark" end
-  if palettes[look] then return palettes[look] end
-  local C = K().C
+  local key = midnight and "midnight" or look
+  if palettes[key] then return palettes[key] end
+  local C = midnight and K().MIDNIGHT or K().C
   local out = { name = look }
   for k, v in pairs(WL.LOOKS[look]) do
     if isTable(v) then out[k] = { c = C[v[1]] or C.text, a = v[2] }
     else out[k] = C[v] or C.text end
   end
-  palettes[look] = out
+  if midnight then out.link = C.pgLink end
+  palettes[key] = out
   return out
 end
 
@@ -366,7 +394,7 @@ function WL.create(parent, opts)
     gen = 0, dgen = 0, tcache = {}, tcount = {}, viewRows = {}, thumbRec = { y = 0, h = 0 },
     markSize = tonumber(opts.markSize) or Z.markSize, chipH = tonumber(opts.chipH) or Z.chipH }, L)
   o.view.rows = o.viewRows
-  o.pal = WL.palette(o.look)
+  o.pal = WL.palette(o.look, opts.midnight)
   local P = o.pal
   local function frame(kind, par)
     o.frames = o.frames + 1
@@ -392,7 +420,8 @@ function WL.create(parent, opts)
   call(o.body, "EnableMouseWheel", true)
   if isFn(o.body.SetScript) then
     o.body:SetScript("OnMouseWheel", function(_, d)
-      guarded("a list's wheel", o.Scroll, o, -(tonumber(d) or 0) * WL.WHEEL_ROWS)
+      if isFn(o.opts.wheel) then return guarded("a list's wheel", o.opts.wheel, o, d) end
+      guarded("a list's wheel", o.Scroll, o, -(tonumber(d) or 0) * min(WL.WHEEL_ROWS, max(1, o.view.visible or WL.WHEEL_ROWS)))
     end)
   end
   call(o.body, "Show")
@@ -426,12 +455,20 @@ function WL.create(parent, opts)
   end
   call(o.track, "Hide")
   call(f, "Show")
+  -- (M1-236) the small face taken late: every text of the list has other letters now, under boxes, cuts, tails and
+  -- row heights made for the fall back's. A list that was laid out lays ITSELF out again, with the width and height
+  -- it was last given (its rows, sort and scroll kept): a host may place it once and never again. A host that
+  -- places things under it hears opts.onHeight, as at any other change of its height.
+  if isFn(Sk.onSmallFace) then
+    Sk.onSmallFace(function() if o.laid then o:relayout() end end)
+  end
   return o
 end
 
 -- ---- rows and sorting ----------------------------------------------------------------------------------------------
 
 function L:SetRows(rows)
+  if self.keyTip then self:rowLeave() end
   self.src = isTable(rows) and rows or {}
   self:resort()
   self.off = 0
@@ -440,7 +477,7 @@ end
 
 function L:resort()
   local c = self.sortKey ~= nil and colKey(self.cols, self.sortKey) or nil
-  if c then self.rows = WL.sorted(self.src, c, self.desc) else self.rows = self.src end
+  if c then self.rows = (self.opts.sortRows or WL.sorted)(self.src, c, self.desc) else self.rows = self.src end
   -- a new row set: the cell texts kept per row index are stale, and every row frame repaints
   self.tcache, self.tcount = {}, {}
   self.sameIdx = nil
@@ -468,6 +505,9 @@ end
 -- key nil: the order given. fromClick: a title was clicked (the caller hears it through onSort)
 function L:Sort(key, desc, fromClick)
   if key ~= nil and not colKey(self.cols, key) then return false end
+  if self.keyTip then self:rowLeave() end
+  local b = self.opts.bookmark
+  if b then b.index, b.id, b.offset, b.sort, b.desc = nil, nil, 0, key, desc == true end
   self.sortKey, self.desc = key, desc == true
   self:resort()
   self.off = 0
@@ -493,7 +533,12 @@ function L:headPressed(key)
   local c = colKey(self.cols, key)
   if not c or c.sortable == false then return false end
   local desc = false
-  if self.sortKey == key then desc = not self.desc end
+  if self.sortKey == key then
+    -- the third click on one title: the order the rows came in (opts.sortBack; M1-204 review, round 2)
+    local back = isTable(self.opts) and self.opts.sortBack
+    if self.desc and isFn(back) and back() == true then return self:Sort(nil, nil, true) end
+    desc = not self.desc
+  end
   return self:Sort(key, desc, true)
 end
 
@@ -554,13 +599,30 @@ function L:relayout()
   else
     self.bodyH = max(self.rowH, h - self.headH - footH)
   end
+  -- A shelf runs right up to its track. A short shelf list has no track.
+  -- Other fixed-height lists keep a gutter so their columns never jump.
+  local inset = self.opts.flush and 0 or 1
+  self.reserve = self:reach() > self.visible or (not self.opts.flush and not self:embedded())
+  -- The gutter can itself narrow or drop reputation, so fit once more if tall
+  -- reward rows make the list scrollable.
+  for pass = 1, 2 do
+    self.inner = max(1, self.w - (self.reserve and (Z.scrollW + 2 * inset) or 0))
+    self.boxes, self.dropped = WL.fit(self.cols, self.inner)
+    self.hasFactions, self.wrapped = nil, nil
+    for _, box in ipairs(self.boxes) do
+      if box.key == "rep" and not self.opts.oneLine then self.hasFactions = K().factionMeasure(self, box.w - 2 * Z.cellPad) end
+      if box.col.wrap then self.wrapped = self.wrapped or {} end
+    end
+    self.variable = self.wrapped or self.hasFactions
+    if self.reserve or not self.variable or self:reach() <= self:tailFit() then break end
+    self.reserve = true
+  end
+  if self.hasFactions and self:embedded() and #self.rows == 1 then
+    self.bodyH = K().rewardRowHeight(self.rows[1], self.rowH, math.huge, self.hasFactions)
+    h = self.headH + self.bodyH + footH
+  end
   self.h = h
   call(f, "SetSize", self.w, h)
-  -- the scroll bar's room: always for a list of a given height (its columns never jump); an embedded one only when
-  -- its rows do not all show
-  self.reserve = (not self:embedded()) or self:reach() > self.visible
-  self.inner = max(1, self.w - (self.reserve and (Z.scrollW + 2) or 0))
-  self.boxes, self.dropped = WL.fit(self.cols, self.inner)
   self.droppedSet = {}
   for _, k in ipairs(self.dropped or {}) do self.droppedSet[k] = true end
   self.gen = self.gen + 1                     -- new boxes: every row frame places its cells again
@@ -571,7 +633,7 @@ function L:relayout()
   call(self.body, "SetPoint", "TOPLEFT", f, "TOPLEFT", 0, -self.headH)
   call(self.body, "SetSize", self.inner, self.bodyH)
   call(self.track, "ClearAllPoints")
-  call(self.track, "SetPoint", "TOPRIGHT", f, "TOPRIGHT", -1, -self.headH)
+  call(self.track, "SetPoint", "TOPRIGHT", f, "TOPRIGHT", -inset, -self.headH)
   call(self.track, "SetSize", Z.scrollW, self.bodyH)
   call(self.foot, "ClearAllPoints")
   call(self.foot, "SetPoint", "TOPLEFT", f, "TOPLEFT", 0, -(self.headH + self.bodyH))
@@ -618,8 +680,17 @@ function L:headWidget(i)
   local b = self.make("Button", self.head)
   p = { b = b }
   p.fs = Sk.text(b, "small", P.head)
-  p.markFs = Sk.text(b, "small", P.sorted)
-  if not WL.HOVER_FILL[self.look] then              -- (S04) a solid-hover look's heads light up not at all
+  p.markFs = Sk.text(b, "mark", P.sorted)   -- the sort triangle: a sign the small face has no letter for (Skin.FACES.mark)
+  if self.look == "hub" then
+    -- A small triangle of our own fits even the 22 px status column with the player's wider font.
+    Sk.font(p.fs, "small", 11)
+    p.arrow = {}
+    for j = 1, 4 do
+      local tick = Sk.rect(b, P.sorted, "ARTWORK")
+      call(tick, "SetSize", 2 * j - 1, 1)
+      p.arrow[j] = tick
+    end
+  elseif not WL.HOVER_FILL[self.look] then
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     call(hl, "SetAllPoints", b)
     Sk.fill(hl, P.hover.c, P.hover.a)
@@ -630,9 +701,14 @@ function L:headWidget(i)
     b:SetScript("OnClick", function() if p.key then guarded("a list's column title", self.headPressed, self, p.key) end end)
     -- a cut title shows whole in the tooltip, as a cut cell does
     b:SetScript("OnEnter", function(me)
-      if p.titleCut and p.title ~= "" then guarded("a list's column title", K().tipShow, me or b, { p.title }) end
+      if p.arrow then K().ink(p.fs, P.sorted) end
+      local tip = p.tipTitle or (p.titleCut and p.title)
+      if tip and tip ~= "" then guarded("a list's column title", K().tipShow, me or b, { tip }) end
     end)
-    b:SetScript("OnLeave", function() pcall(K().tipHide) end)
+    b:SetScript("OnLeave", function()
+      if p.arrow then K().ink(p.fs, self.sortKey == p.key and P.sorted or P.head) end
+      pcall(K().tipHide)
+    end)
   end
   self.headPool[i] = p
   return p
@@ -641,54 +717,55 @@ end
 function L:paintHead()
   local Z, P = WL.SIZE, self.pal
   local heads = {}
-  -- (M1-088) opts.headClear: px at the head's right end kept clear (the shelf's search box sits there). A title that
-  -- would reach into it is drawn in a narrower box when it is left aligned and keeps WL.SIZE.headKeep, else not drawn
-  local clear = self.opts.headClear
-  if isFn(clear) then local okC, v = pcall(clear) clear = okC and v or 0 end
-  clear = tonumber(clear) or 0
-  local limit = clear > 0 and ((self.inner or 0) - clear) or nil
   if self.headH > 0 then
     for i, box in ipairs(self.boxes) do
       local p = self:headWidget(i)
-      local c = box.col
-      p.key = box.key
+      local c = box.col or box
+      p.key, p.tipTitle = box.key, c.tipTitle
       local bw = box.w
-      local gone = false
-      if limit and box.x + box.w > limit then
-        if box.align ~= "RIGHT" and limit - box.x >= (Z.headKeep or 40) then bw = limit - box.x else gone = true end
-      end
       call(p.b, "ClearAllPoints")
-      call(p.b, "SetPoint", "TOPLEFT", self.head, "TOPLEFT", box.x, 0)
+      call(p.b, "SetPoint", "TOPLEFT", self.head, "TOPLEFT", box.x, -(self.headY or 0))
       call(p.b, "SetSize", max(1, bw), self.headH)
-      if gone then
-        call(p.b, "Hide")
-        heads[#heads + 1] = { key = box.key, title = tostring(c.title or ""), x = box.x, w = box.w, align = box.align,
-          hidden = true }
-      else
       call(p.b, "Show")
       local title = tostring(c.title or "")
       if self.look == "parchment" then title = title:upper() end     -- the prototype's small capitals
       call(p.fs, "ClearAllPoints")
       call(p.fs, "SetJustifyH", box.align == "RIGHT" and "RIGHT" or "LEFT")
-      if box.align == "RIGHT" then call(p.fs, "SetPoint", "RIGHT", p.b, "RIGHT", -Z.cellPad, 0)
-      else call(p.fs, "SetPoint", "LEFT", p.b, "LEFT", Z.cellPad, 0) end
+      local pad = p.arrow and bw <= 46 and 1 or Z.cellPad
+      if c.mark and self.sortKey ~= box.key then call(p.fs, "SetPoint", "CENTER", p.b, "CENTER", 0, 0)
+      elseif box.align == "RIGHT" then call(p.fs, "SetPoint", "RIGHT", p.b, "RIGHT", -pad, 0)
+      else call(p.fs, "SetPoint", "LEFT", p.b, "LEFT", pad, 0) end
       local sorted = self.sortKey ~= nil and box.key == self.sortKey
       K().ink(p.fs, sorted and P.sorted or P.head)
       call(p.fs, "Show")
       call(p.markFs, "ClearAllPoints")
       local mark = nil
       -- the title's room: the column less its padding, less the mark's own width (the client's measure) when sorted
-      local room = max(1, bw - Z.cellPad * 2)
+      local room = max(1, bw - pad * 2)
       if sorted then
         -- read at paint time, so TableView.SORT_MARK set to another table later still switches both
         local M = (isTable(NS.TableView) and isTable(NS.TableView.SORT_MARK)) and NS.TableView.SORT_MARK or WL.SORT_MARK
         mark = self.desc and M.desc or M.asc
+      end
+      if p.arrow then
+        call(p.markFs, "Hide")
+        for j, tick in ipairs(p.arrow) do
+          call(tick, "ClearAllPoints")
+          if sorted then
+            local right = box.align == "RIGHT"
+            call(tick, "SetPoint", "CENTER", p.fs, right and "LEFT" or "RIGHT", right and -5 or 5,
+              self.desc and j - 2.5 or 2.5 - j)
+          end
+          call(tick, sorted and "Show" or "Hide")
+        end
+        if sorted then room = max(1, room - 9) end
+      elseif sorted then
         call(p.markFs, "SetText", mark)
         -- beside the title, anchored to it (never by an estimated width)
         if box.align == "RIGHT" then call(p.markFs, "SetPoint", "RIGHT", p.fs, "LEFT", -3, 0)
         else call(p.markFs, "SetPoint", "LEFT", p.fs, "RIGHT", 3, 0) end
         call(p.markFs, "Show")
-        room = max(1, room - (K().textWidth(p.markFs, "small")) - 3)
+        room = max(1, room - (K().textWidth(p.markFs, "mark")) - 3)
       else
         call(p.markFs, "Hide")
       end
@@ -704,15 +781,48 @@ function L:paintHead()
       p.title = title
       p.titleCut = title ~= "" and WL.isCut(p.fs, title, w, "small") or false
       heads[#heads + 1] = { key = box.key, title = title, x = box.x, w = box.w, align = box.align, sorted = sorted or nil,
-        mark = mark, textW = w, cut = p.titleCut or nil, clipped = (bw ~= box.w) or nil }
-      end
+        mark = mark, textW = w, cut = p.titleCut or nil }
     end
   end
   for i = #heads + 1, #self.headPool do call(self.headPool[i].b, "Hide") end
   self.view.heads = heads
 end
 
+-- A tab that draws its own rows can use the same buttons, marks and sort as a list. Its column records include x
+-- and w from the row layout. The cached order belongs to this one strip, never to the shared zone job.
+local Strip = { headWidget = L.headWidget, paintHead = L.paintHead, headPressed = L.headPressed }
+Strip.__index = Strip
+function WL.headingStrip(parent, onSort)
+  return setmetatable({ head = parent, headPool = {}, view = {}, look = "hub", pal = WL.palette("hub"),
+    make = function(kind, par) return CreateFrame(kind, nil, par) end, onSort = onSort }, Strip)
+end
+function Strip:Layout(columns, y, height)
+  self.cols, self.boxes, self.headY, self.headH = columns, columns, y, height
+  self:paintHead()
+end
+function Strip:Sort(key, desc)
+  self.sortKey, self.desc, self.src = key, desc, nil
+  self.selected = colKey(self.cols, key)
+  self.onSort()
+  return true
+end
+function Strip:ordered(rows)
+  if not self.selected then return rows end
+  if rows ~= self.src or #rows ~= self.n then
+    self.rows = WL.sorted(rows, self.selected, self.desc)
+    self.src, self.n = rows, #rows
+  end
+  return self.rows
+end
+
 -- a row of the pool: its own button, a stripe, a highlight, per column a text (and an icon, a link button)
+local function itemAt(self, p, key)
+  if p.row and isFn(self.opts.itemOf) then
+    local ok, id, questReward, variant = pcall(self.opts.itemOf, p.row, key)
+    if ok then return tonumber(id), questReward, variant end
+  end
+end
+
 function L:rowWidget(i)
   local p = self.rowPool[i]
   if p then return p end
@@ -745,7 +855,10 @@ function L:rowWidget(i)
   call(b, "EnableMouse", true)
   if isFn(b.RegisterForClicks) then pcall(b.RegisterForClicks, b, "LeftButtonUp", "RightButtonUp") end
   if isFn(b.SetScript) then
-    b:SetScript("OnClick", function(_, button) guarded("a list's row", self.rowPressed, self, p, button) end)
+    b:SetScript("OnClick", function(_, button)
+      if K().itemPress(button, itemAt(self, p)) then return end
+      guarded("a list's row", self.rowPressed, self, p, button)
+    end)
     b:SetScript("OnEnter", function(me) guarded("a list's row", self.rowEnter, self, p, me) end)
     b:SetScript("OnLeave", function() self:rowLeave() end)
   end
@@ -842,8 +955,11 @@ function L:cellLink(p, key)
   call(lb, "EnableMouse", true)
   if isFn(lb.RegisterForClicks) then pcall(lb.RegisterForClicks, lb, "LeftButtonUp", "RightButtonUp") end
   if isFn(lb.SetScript) then
-    lb:SetScript("OnClick", function(_, button) guarded("a list's link", self.linkPressed, self, p, key, button) end)
-    lb:SetScript("OnEnter", function(me) guarded("a list's link", self.rowEnter, self, p, me or lb) end)
+    lb:SetScript("OnClick", function(_, button)
+      if K().itemPress(button, itemAt(self, p, key)) then return end
+      guarded("a list's link", self.linkPressed, self, p, key, button)
+    end)
+    lb:SetScript("OnEnter", function(me) guarded("a list's link", self.rowEnter, self, p, me or lb, key) end)
     lb:SetScript("OnLeave", function() self:rowLeave() end)
   end
   p.links[key] = lb
@@ -917,6 +1033,7 @@ end
 -- handed to painter(frame, row, width, height, rec), rec a table kept with the row frame for the painter's own
 -- widgets. A row frame that drew a wide row and gets an ordinary row again places its cells afresh.
 function L:hideCells(p)
+  K().hideFactions(p)
   for ci, fs in pairs(p.cells) do call(fs, "Hide") p.txt[ci] = nil p.cutc[ci] = nil end
   for ci, tf in pairs(p.tails) do call(tf, "Hide") p.tailTxt[ci] = nil p.tailShown[ci] = nil p.full[ci] = nil end
   for _, t in pairs(p.icons) do call(t, "Hide") end
@@ -951,13 +1068,15 @@ function L:paintWide(p, i, idx, r, painter)
   rec.index, rec.id, rec.icon, rec.wide = idx, isTable(r) and r.id or nil, nil, true
 end
 
-function L:paintRow(p, i, idx, r)
+function L:paintRow(p, i, idx, r, y, height)
   if isFn(self.opts.wide) then
     local okW, painter = pcall(self.opts.wide, r)
     if okW and isFn(painter) then return self:paintWide(p, i, idx, r, painter) end
   end
   local Z, Sk, P = WL.SIZE, K(), self.pal
-  local relaid = p.gen ~= self.gen or p.wideOn == true
+  Sk.hideFactions(p)
+  local relaid = p.gen ~= self.gen or p.wideOn == true or p.rowY ~= y or p.rowHeight ~= height
+  p.rowY, p.rowHeight = y, height
   if p.wideOn then
     call(p.wideF, "Hide")
     p.wideOn = false
@@ -965,8 +1084,8 @@ function L:paintRow(p, i, idx, r)
   end
   if relaid then
     call(p.b, "ClearAllPoints")
-    call(p.b, "SetPoint", "TOPLEFT", self.body, "TOPLEFT", 0, -(i - 1) * self.rowH)
-    call(p.b, "SetSize", self.inner, self.rowH)
+    call(p.b, "SetPoint", "TOPLEFT", self.body, "TOPLEFT", 0, -y)
+    call(p.b, "SetSize", self.inner, height)
     for key in pairs(p.texts) do p.texts[key] = nil end
     for key, lb in pairs(p.links) do call(lb, "Hide") p.linkOn[key] = false end
   end
@@ -981,7 +1100,8 @@ function L:paintRow(p, i, idx, r)
     local fs = self:cellFs(p, ci)
     local x0, cw = box.x + Z.cellPad, max(1, box.w - Z.cellPad * 2)
     local it = p.icons[ci]
-    local role = c.role or "line"
+    local reward = c.reward or (c.key == "xp" and "xp") or (c.key == "skill" and "skill") or (c.key == "standing" and "rep")
+    local role = reward and "body" or c.role or "line"
     if c.kind == "icon" and c.mark then
       -- (S04) Skin's quest mark: row.mark and row.colour (mark = true), else what the column's function answers
       local mk, ck
@@ -1011,10 +1131,15 @@ function L:paintRow(p, i, idx, r)
       local tex = nil
       if isFn(c.icon) then local ok, v = pcall(c.icon, r) tex = ok and v or nil end
       it = self:cellIcon(p, ci)
+      local size = c.iconSize or Z.icon
       if relaid then
         call(it, "ClearAllPoints")
         call(it, "SetPoint", "LEFT", p.b, "LEFT", x0, 0)
-        call(it, "SetSize", Z.icon, Z.icon)
+        local tint = c.iconTint
+        call(it, "SetSize", size, size)
+        -- A pooled cell may previously have held a tinted chain symbol.
+        if tint then call(it, "SetVertexColor", tint[1], tint[2], tint[3])
+        else call(it, "SetVertexColor", 1, 1, 1) end
       end
       if tex ~= nil then
         if p.tex[ci] ~= tex then call(it, "SetTexture", tex) p.tex[ci] = tex end
@@ -1023,7 +1148,7 @@ function L:paintRow(p, i, idx, r)
         call(it, "Hide")
       end
       icon = icon or tex
-      x0, cw = x0 + Z.icon + Z.iconGap, max(1, cw - Z.icon - Z.iconGap)
+      x0, cw = x0 + size + Z.iconGap, max(1, cw - size - Z.iconGap)
     elseif it and relaid then
       call(it, "Hide")
     end
@@ -1059,13 +1184,15 @@ function L:paintRow(p, i, idx, r)
       call(fs, "ClearAllPoints")
       call(fs, "SetPoint", "LEFT", p.b, "LEFT", x0, 0)
       call(fs, "SetWidth", cw)            -- the game cuts a longer text and draws the ellipsis itself
-      call(fs, "SetHeight", self.rowH)
+      call(fs, "SetWordWrap", c.wrap == true)
+      call(fs, "SetHeight", height)
       call(fs, "SetJustifyH", box.align)
       call(fs, "Show")
       p.txt[ci] = nil                     -- a new width: set the text and measure the cut again
       if p.chips[ci] and c.kind ~= "chip" then chipShow(p.chips[ci], "Hide") end
     end
     local text = self:cellText(c, idx, r)
+    if isFn(c.fit) then text = self:fitText(c, r, text, cw, role) end
     local changed = text ~= p.txt[ci]
     if changed then
       call(fs, "SetText", text)
@@ -1079,9 +1206,9 @@ function L:paintRow(p, i, idx, r)
           chipShow(e, "Hide")
         else
           local bw = min(cw, floor(Sk.textWidth(fs, role) + 0.5) + 8)
-          local bh = min(self.rowH, self.chipH)
+          local bh = min(height, self.chipH)
           local bx = box.align == "RIGHT" and (x0 + cw - bw) or (box.align == "CENTER" and (x0 + floor((cw - bw) / 2)) or x0)
-          local top = -floor((self.rowH - bh) / 2)
+          local top = -floor((height - bh) / 2)
           call(fs, "ClearAllPoints")
           call(fs, "SetPoint", "LEFT", p.b, "LEFT", bx, 0)
           call(fs, "SetWidth", bw)
@@ -1101,10 +1228,26 @@ function L:paintRow(p, i, idx, r)
       end
     end
     local col = nil
-    if isFn(c.colour) then local ok, v = pcall(c.colour, r) col = ok and isTable(v) and v or nil end
-    col = col or (c.kind == "link" and P.link) or (c.kind == "source" and P.source) or (c.kind == "chip" and P.chip)
+    if isFn(c.colour) then
+      local ok, v = pcall(c.colour, r, self.opts.midnight and Sk.MIDNIGHT or nil)
+      col = ok and isTable(v) and v or nil
+    end
+    col = col or (c.kind == "link" and P.link) or (c.kind == "chip" and P.chip)
       or P.text
+    if reward and text:find("%d") then
+      -- a column may say what a row's amount is (`rewardOf`: an XP cell that holds a reputation amount, M1-227 S7)
+      if isFn(c.rewardOf) then
+        local okR, kind = pcall(c.rewardOf, r, text)
+        if okR and type(kind) == "string" then reward = kind end
+      end
+      col = Sk.rewardColour(reward == "rep" and text:sub(1,1) == "-" and "loss" or reward, self.look == "parchment")
+    end
     Sk.ink(fs, col)
+    if c.key == "rep" then
+      local stack = Sk.factionCell(p, r, x0, height, self.look == "parchment", self.hasFactions)
+      call(fs, stack and "Hide" or "Show")
+      if stack then p.cutc[ci] = nil end
+    end
     -- (S11 review MF2, second round) a tail: right after the text, never cut; the text is cut before it.
     -- The tail has NO width of ours (SetWidth(0): the game sizes it by its own text, so nothing can cut it) and
     -- stands WL.SIZE.tailGap past the text's own box: one gap from an anchor, the same on every row (any typed
@@ -1120,7 +1263,7 @@ function L:paintRow(p, i, idx, r)
           if p.tailRole[ci] ~= role then K().font(tf, role) p.tailRole[ci] = role end
           call(tf, "SetText", tail)
           call(tf, "SetWidth", 0)
-          call(tf, "SetHeight", self.rowH)
+          call(tf, "SetHeight", height)
           call(tf, "SetJustifyH", "LEFT")
           p.tailTxt[ci], p.tailGen[ci] = tail, self.dgen
           local gap = Z.tailGap
@@ -1184,7 +1327,10 @@ function L:paintRow(p, i, idx, r)
     end
     p.texts[box.key] = p.full[ci] or text
     p.cut[box.key] = p.cutc[ci] or nil
-    if c.kind == "link" then
+    -- A caller-drawn button shares the link pool's hide rules on narrower and full-width rows.
+    if isFn(c.control) then
+      p.links[box.key] = c.control(p, r, box)
+    elseif c.kind == "link" then
       local key = box.key
       if text ~= "" then
         local lb = self:cellLink(p, key)
@@ -1194,7 +1340,7 @@ function L:paintRow(p, i, idx, r)
           call(lb, "ClearAllPoints")
           if box.align == "RIGHT" then call(lb, "SetPoint", "RIGHT", p.b, "LEFT", x0 + cw + 2, 0)
           else call(lb, "SetPoint", "LEFT", p.b, "LEFT", x0 - 2, 0) end
-          call(lb, "SetSize", max(4, tw + 4), self.rowH)
+          call(lb, "SetSize", max(4, tw + 4), height)
         end
         if not p.linkOn[key] then call(lb, "Show") p.linkOn[key] = true end
       elseif p.linkOn[key] then
@@ -1215,11 +1361,96 @@ function L:paintRow(p, i, idx, r)
   rec.index, rec.id, rec.icon = idx, isTable(r) and r.id or nil, icon
 end
 
+-- (M1-227) A column's `fit`: the first of its forms that fits `width`, measured by the client on a font string of
+-- the list's own with no width (so nothing is cut while it is measured), once per text and font role. The last form
+-- when none fits. `text` (the cell's own) when the column gives no forms for this row. The column is told which
+-- columns the list dropped ({ [key] = true }, as `tail` is): a cell may say more when its neighbour is gone.
+function L:fitText(c, r, text, width, role)
+  local ok, forms = pcall(c.fit, r, self.droppedSet or {})
+  if not (ok and isTable(forms) and #forms > 0) then return text end
+  -- (M1-236) the small face taken late (Skin.faceEpoch): the widths kept were measured in the fall back's letters
+  local e = K().faceEpoch
+  if self.fitEpoch ~= e then self.fitEpoch, self.fitW = e, nil end
+  local seen = self.fitW
+  if not seen then seen = {} self.fitW = seen end
+  local byRole = seen[role]
+  if not byRole then byRole = {} seen[role] = byRole end
+  local fs = self.fitFs
+  for i = 1, #forms do
+    local t = tostring(forms[i])
+    local w = byRole[t]
+    if not w then
+      if not fs then
+        fs = K().text(self.frame, role)
+        call(fs, "SetWordWrap", false)
+        call(fs, "Hide")
+        self.fitFs = fs
+      end
+      if self.fitRole ~= role then K().font(fs, role) self.fitRole = role end
+      call(fs, "SetText", t)
+      w = K().textWidth(fs, role)
+      byRole[t] = w
+    end
+    if w <= width + 0.5 then return t end
+  end
+  return tostring(forms[#forms])
+end
+
+-- A list of alternative stacks can take several lines. Measure the visible
+-- cells with the same font and width as the row, once per layout.
+function L:rowHeight(r)
+  if not self.wrapped then
+    return self.hasFactions and K().rewardRowHeight(r, self.rowH, self.bodyH, self.hasFactions) or self.rowH
+  end
+  if self.wrapped[r] then return self.wrapped[r] end
+  local fs = self.wrapMeasure
+  if not fs then
+    fs = K().text(self.frame, "line")
+    call(fs, "SetWordWrap", true)
+    call(fs, "Hide")
+    self.wrapMeasure = fs
+  end
+  local h = self.rowH
+  for _, box in ipairs(self.boxes) do
+    if box.col.wrap then
+      -- Leave a little room for fractional glyph widths on scaled frames.
+      call(fs, "SetWidth", max(1, floor((box.w - 2 * WL.SIZE.cellPad) * 0.94)))
+      call(fs, "SetText", WL.cell(box.col, r))
+      h = max(h, K().textHeight(fs, "line") + 5)
+    end
+  end
+  self.wrapped[r] = min(self.bodyH, math.ceil(h))
+  return self.wrapped[r]
+end
+
+function L:fitVisible(first, step, count)
+  if not self.wrapped then
+    return K().fitRewards(self.rows, first, step, count, self.rowH, self.bodyH, self.hasFactions)
+  end
+  local used = 0
+  for i = 1, count do
+    local row = self.rows[first + step * (i - 1)]
+    if not row then return max(1, i - 1) end
+    used = used + self:rowHeight(row)
+    if used > self.bodyH then return max(1, i - 1) end
+  end
+  return count
+end
+
+function L:tailFit()
+  if not self.variable then return self.visible end
+  return self:fitVisible(self:reach(), -1, self.visible)
+end
+
 function L:paintRows()
   local rows = self.rows
   local total = #rows
   local n = self.visible
-  self.off = WL.clamp(self.off, self:reach(), n)
+  self.off = WL.clamp(self.off, self:reach(), self:tailFit())
+  local y = 0
+  if self.variable then
+    n = self:fitVisible(self.off + 1, 1, min(n, self:reach() - self.off))
+  end
   if self.part then n = n + self.part end           -- (S04) opts.partial: the part row under the whole ones
   local gen, dgen = self.gen, self.dgen
   local picked = isFn(self.opts.picked) and self.opts.picked or nil
@@ -1234,10 +1465,19 @@ function L:paintRows()
     else
       local p = self:rowWidget(i)
       -- the same row at the same index after no new layout and no new row set: nothing to repaint
-      if p.row ~= r or p.index ~= idx or p.gen ~= gen or p.dgen ~= dgen then self:paintRow(p, i, idx, r) end
+      local h = self.variable and self:rowHeight(r) or self.rowH
+      if p.row ~= r or p.index ~= idx or p.gen ~= gen or p.dgen ~= dgen or p.rowY ~= y then
+        self:paintRow(p, i, idx, r, y, h)
+        if p.wideOn then
+          call(p.b, "ClearAllPoints")
+          call(p.b, "SetPoint", "TOPLEFT", self.body, "TOPLEFT", 0, -y)
+          p.rowY = y
+        end
+      end
+      y = y + h
       -- (S04) the picked row is asked on every paint: what is open at the side changes without new rows
       if picked then
-        local okP, on = pcall(picked, r)
+        local okP, on = pcall(picked, r, idx)
         self:pickRow(p, okP and on == true)
       end
       k = k + 1
@@ -1264,7 +1504,7 @@ end
 
 function L:paintScroll()
   local Z = WL.SIZE
-  local y, h = WL.thumb(self.bodyH, self.visible, self:reach(), self.off)
+  local y, h = WL.thumb(self.bodyH, self:tailFit(), self:reach(), self.off)
   if not y then
     call(self.thumb, "Hide")
     call(self.track, self.reserve and #self.rows > 0 and not self:embedded() and "Show" or "Hide")
@@ -1283,7 +1523,7 @@ end
 
 function L:paintFoot()
   local total = #self.rows
-  local shownN = min(self.visible, max(0, total - self.off))
+  local shownN = min(self.view.visible or self.visible, max(0, total - self.off))
   local pager = ""
   local link = nil
   if self:embedded() then
@@ -1312,15 +1552,23 @@ function L:ScrollTo(off)
     self.off = max(0, floor(tonumber(off) or 0))
     return false
   end
-  local o = WL.clamp(off, self:reach(), self.visible)
+  local o = WL.clamp(off, self:reach(), self:tailFit())
   if o == self.off and self.view.first == o then return false end
   self.off = o
+  if self.opts.rememberOffset then self.opts.bookmark.offset = o end
   self:paintRows()
   self:paintFoot()
   self:refreshTip()
   return true
 end
-function L:Scroll(rows) return self:ScrollTo(self.off + (tonumber(rows) or 0)) end
+function L:Scroll(rows)
+  local step = tonumber(rows) or 0
+  -- Above the viewport a single tall quest can fill the space of several short ones.
+  if step < 0 and self.variable and self.off > 0 then
+    step = -self:fitVisible(self.off, -1, min(self.off, -step))
+  end
+  return self:ScrollTo(self.off + step)
+end
 
 local function cursorY(frame)
   local fn = rawget(_G, "GetCursorPosition")
@@ -1333,7 +1581,7 @@ local function cursorY(frame)
 end
 
 function L:trackPressed()
-  local page = max(1, (self.visible or 1) - 1)
+  local page = max(1, (self.view.visible or self.visible or 1) - 1)
   local y = cursorY(self.track)
   local okT, top = call(self.track, "GetTop")
   local t = self.view.thumb
@@ -1358,29 +1606,107 @@ function L:dragMove()
   local t = self.view.thumb
   local room = isTable(t) and (self.bodyH - t.h) or 0
   if room <= 0 then return end
-  self:ScrollTo(d.off + (d.y - y) / room * WL.maxOff(self:reach(), self.visible))
+  self:ScrollTo(d.off + (d.y - y) / room * WL.maxOff(self:reach(), self:tailFit()))
+end
+
+-- Keyboard selection lives on the page, never on a reused button. Only a
+-- focused search field invokes these commands. Never enable global keyboard input.
+function L:selected()
+  for i, rec in ipairs(self.view.rows) do
+    if rec.picked then return self.rowPool[i] end
+  end
+end
+
+-- Pages can supply a compound key for distinct sources of the same item.
+function WL.identity(section, row)
+  if section and isFn(section.rowKey) then
+    local ok, id = pcall(section.rowKey, row)
+    if ok and (type(id) == "number" or type(id) == "string") then return id end
+  end
+  return row.id or row.item or row.quest or row.key
+end
+
+function L:choose(idx)
+  local b = self.opts.bookmark
+  local row = self.rows[idx]
+  if b and row then
+    if self.opts.choose then self.opts.choose() end
+    b.index = idx
+    local id = WL.identity(self.opts.section, row)
+    b.id = (type(id) == "number" or type(id) == "string") and id or nil
+  end
+end
+
+function L:navigate(key)
+  local n = #self.rows
+  if n == 0 or not self.opts.bookmark then return end
+  local p = self:selected()
+  local idx = p and p.index or self.off + 1
+  local step = max(1, #self.view.rows)
+  if key == "HOME" then idx = 1
+  elseif key == "END" then idx = n
+  elseif key == "PAGEUP" then idx = idx - step
+  elseif key == "PAGEDOWN" then idx = idx + step
+  elseif key == "UP" then idx = idx - (p and 1 or 0)
+  elseif key == "DOWN" then idx = idx + (p and 1 or 0)
+  else return end
+  idx = max(1, min(n, idx))
+  -- (M1-204 review) opts.inert(row) -> bool: a row that is not a choice (a heading among the rows). The keys step
+  -- over it, in the direction of the move and, at an end, back to the nearest row that is a choice.
+  local inert = isFn(self.opts.inert) and self.opts.inert or nil
+  if inert and inert(self.rows[idx]) then
+    local dir = (key == "UP" or key == "PAGEUP" or key == "END") and -1 or 1
+    local j = idx
+    while self.rows[j] and inert(self.rows[j]) do j = j + dir end
+    if not self.rows[j] then
+      j = idx
+      while self.rows[j] and inert(self.rows[j]) do j = j - dir end
+    end
+    if not self.rows[j] then return end
+    idx = j
+  end
+  self:choose(idx)
+  if key == "PAGEUP" then self:Scroll(-step)
+  elseif key == "PAGEDOWN" then self:Scroll(step) end
+  if idx <= self.off then self:ScrollTo(idx - 1)
+  elseif idx > self.off + #self.view.rows then
+    local fit = self.visible
+    if self.variable then
+      fit = self:fitVisible(idx, -1, min(idx, fit))
+    end
+    self:ScrollTo(idx - fit)
+  end
+  self:paintRows()
+  p = self:selected()
+  if p then
+    self:rowEnter(p)
+    self.keyTip = true
+  end
 end
 
 -- ---- the mouse on a row ------------------------------------------------------------------------------------------
 
 function L:rowPressed(p, button)
   if not p.row or not isFn(self.opts.onRow) then return end
+  if isFn(self.opts.inert) and self.opts.inert(p.row) then return end   -- a heading is not a choice
+  self:choose(p.index)
   self.opts.onRow(p.row, p.index, button or "LeftButton")
 end
 
 function L:linkPressed(p, key, button)
   if not p.row then return end
+  if isFn(self.opts.inert) and self.opts.inert(p.row) then return end
+  self:choose(p.index)
   if isFn(self.opts.onCell) then self.opts.onCell(p.row, key, button or "LeftButton")
   elseif isFn(self.opts.onRow) then self.opts.onRow(p.row, p.index, button or "LeftButton") end
 end
 
--- the row's tooltip: each cut text whole, what a source mark means, then the caller's lines. Nothing to say: none.
+-- the row's tooltip: each cut text whole, then the caller's lines. Nothing to say: none.
 -- (2026-12-15) opts.tipHead(row) -> text: when the caller's opts.tip has lines for the row, that text is the first line
 -- (the row's name), and a cut cell that only repeats it (the name's own cell, whole with its tail) is left out; the
 -- other cut cells follow with their titles.
 function L:tipLines(p)
   local lines = {}
-  local P = K().C
   local head = nil
   if isFn(self.opts.tipHead) and isFn(self.opts.tip) then
     local okM, more = pcall(self.opts.tip, p.row)
@@ -1401,17 +1727,6 @@ function L:tipLines(p)
       end
     end
   end
-  for _, box in ipairs(self.boxes or {}) do
-    local c = box.col
-    if c.kind == "source" and isTable(c.marks) then
-      local m = valueOf(c, p.row)
-      local said = m ~= nil and c.marks[m] or nil
-      if type(said) == "string" then
-        if #lines == 0 then lines[1] = WL.cell(colKey(self.cols, self.cols[1] and self.cols[1].key) or c, p.row) end
-        lines[#lines + 1] = { text = tostring(m) .. ": " .. said, colour = P.dim }
-      end
-    end
-  end
   if isFn(self.opts.tip) then
     local ok, more = pcall(self.opts.tip, p.row)
     if ok and isTable(more) then
@@ -1421,7 +1736,12 @@ function L:tipLines(p)
   return lines
 end
 
-function L:rowEnter(p, owner)
+function L:rowEnter(p, owner, key)
+  self.hoverKey, self.keyTip = key, nil
+  if self.view.gameTip then
+    call(rawget(_G, "GameTooltip"), "Hide")
+    self.view.gameTip = nil
+  end
   -- remembered, so a repaint under a still pointer (the wheel) can say the new row's tooltip (refreshTip)
   local was = self.hoverP
   if was and was ~= p and was.hoverFill then call(was.hoverFill, "Hide") end
@@ -1431,11 +1751,21 @@ function L:rowEnter(p, owner)
   local lines = self:tipLines(p)
   -- an item's row: the game's own tooltip of the item, with the row's lines under it (M1-039; QuestSheet.itemTip)
   if isFn(self.opts.itemOf) then
-    local okI, item = pcall(self.opts.itemOf, p.row)
+    local item, _, variant = itemAt(self, p, key)
     local QS = NS.QuestSheet
-    if okI and type(item) == "number" and isTable(QS) and isFn(QS.itemTip) then
-      local okT, drew = pcall(QS.itemTip, owner or p.b, item, lines)
+    if item and isTable(QS) and isFn(QS.itemTip) then
+      -- Unlike a named item button, a list can start with any detail (for instance price).
+      local extra = { {} }
+      for _, line in ipairs(lines) do extra[#extra + 1] = type(line) == "string" and { text = line } or line end
+      local okT, drew = pcall(QS.itemTip, owner or p.b, item, extra, variant)
       if okT and drew then self.view.gameTip = item return end
+    end
+    if item then
+      local info = K().item(item)
+      local title = info.name or (key and p.texts[key]) or p.row.name or ("Item " .. item)
+      local colour = { K().qualityColour(info.quality or p.row.quality) }
+      if lines[1] ~= title then table.insert(lines, 1, { text = title, colour = colour }) end
+      return K().tipShow(owner or p.b, lines)
     end
   end
   -- a spell's row: the game's own spell tooltip (M1-049; WikiPage.spellTip: SetOwner, SetSpellByID)
@@ -1452,6 +1782,7 @@ function L:rowEnter(p, owner)
 end
 
 function L:rowLeave()
+  self.keyTip = nil
   local was = self.hoverP
   if was and was.hoverFill then call(was.hoverFill, "Hide") end
   self.hoverP, self.hoverOwner, self.hoverRow, self.hoverIndex = nil, nil, nil, nil
@@ -1474,9 +1805,10 @@ function L:refreshTip()
   local p, owner = self.hoverP, self.hoverOwner
   if not p then return end
   if p.row == self.hoverRow and p.index == self.hoverIndex then return end
+  if self.keyTip then return self:rowLeave() end
   local ok, over = call(owner, "IsMouseOver")
   if ok and over == false then return self:rowLeave() end
   local okS, shown = call(owner, "IsShown")
   if not p.row or (okS and shown == false) then return self:rowLeave() end
-  guarded("a list's row", self.rowEnter, self, p, owner)
+  guarded("a list's row", self.rowEnter, self, p, owner, self.hoverKey)
 end

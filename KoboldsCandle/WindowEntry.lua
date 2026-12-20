@@ -1,12 +1,11 @@
 -- Kobold's Candle: the ways into the window (notes/window.md section 11): /candle and /candle look ..., /candle marks,
--- the minimap button, the key binding and the addon compartment. Moved out of Window.lua on 2026-11-19 (W1, the
+-- the key binding and the addon compartment. Moved out of Window.lua on 2026-11-19 (W1, the
 -- review's seam 5); the behaviour is unchanged. The game's map and quest log keys are a way in too when the player
 -- switches them on: Keys.lua (/candle keys). The icon sheet (/candle icons) and /candle look parts were removed on
 -- 2026-12-13 (M1-055).
 --
 --   NS.Window.command(rest)         /candle look ...
 --   NS.Window.marksCommand(rest)    /candle marks art | glyph
---   NS.Window.minimapButton(), NS.Window.setMinimap(on)
 
 KoboldsCandleNS = KoboldsCandleNS or {}
 local NS = KoboldsCandleNS
@@ -14,15 +13,11 @@ local Win = NS.Window or {}
 NS.Window = Win
 
 local type, pairs, ipairs, pcall, tostring, tonumber = type, pairs, ipairs, pcall, tostring, tonumber
-local floor = math.floor
 
 local function isTable(x) return type(x) == "table" end
 local function isFn(x) return type(x) == "function" end
 local function Skin() return NS.Skin end
-local function call(o, m, ...) return NS.Skin.call(o, m, ...) end
 local function say(text) if isFn(NS.print) then NS.print(text) end end
-local function tip(owner, lines) pcall(Skin().tipShow, owner, lines) end
-local function untip() pcall(Skin().tipHide) end
 local function windowShown() local f = Win.frame() return f ~= nil and f:IsShown() == true end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -73,7 +68,7 @@ function Win.command(rest)
   else
     say("/candle or /candle look (open or close), look zone <name>, look quest <id>, look find <text>, look more [on | off],"
       .. " look view <key>, look print. /candle marks art | glyph,"
-      .. " /candle minimap on | off, /candle keys quest | map | both | off, /candle view (the window's views).")
+      .. " /candle keys quest | map | both | off, /candle view (the window's views).")
     return
   end
   if windowShown() then Win.paint() else Win.toggle(true) end   -- (look more: a setting; the open is fresh)
@@ -90,8 +85,7 @@ end
 ---------------------------------------------------------------------------------------------------------------
 -- The ways in: /candle (Core.lua calls NS.toggleWindow), the key binding (Bindings.xml), the game's map and quest
 -- log keys when switched on (Keys.lua: Window.openHere to open, NS.toggleWindow to close), the addon compartment
--- (the .toc's AddonCompartmentFunc) and a minimap button (left click opens or closes, drag moves it round the
--- minimap). The game looks the globals below up by name.
+-- (the .toc's AddonCompartmentFunc). The game looks the globals below up by name.
 ---------------------------------------------------------------------------------------------------------------
 
 NS.toggleWindow = function() return Win.toggle() end
@@ -100,98 +94,9 @@ BINDING_NAME_KOBOLDSCANDLE_TOGGLE = "Open or close Candle"
 function KoboldsCandle_Toggle() Win.toggle() end
 function KoboldsCandle_OnCompartmentClick() Win.toggle() end
 
--- The minimap button's picture: the Holy Candle's icon (an item of the original game). NOT seen on Forever: a
--- missing texture file draws as a green square (/candle minimap off hides the button).
-Win.MINIMAP_ICON = "Interface\\Icons\\INV_Misc_Candle_03"
-local function minimapSettings()
-  local s = Skin().settings()
-  local m
-  if isFn(NS.rdObj) then m = NS.rdObj(s, "minimap") else
-    if not isTable(s.minimap) then s.minimap = {} end
-    m = s.minimap
-  end
-  local angle = isFn(NS.rdNum) and NS.rdNum(m, "angle", 215, -720, 720) or (type(m.angle) == "number" and m.angle or 215)
-  local hide = isFn(NS.rdBool) and NS.rdBool(m, "hide", false) or m.hide == true
-  return m, angle, hide
-end
-local mm
-local function placeMinimap()
-  local _, angle = minimapSettings()
-  local okW, mw = call(Minimap, "GetWidth")
-  local radius = ((okW and tonumber(mw)) or 140) / 2 + 6
-  if radius < 40 then radius = 76 end
-  local a = math.rad(angle)
-  call(mm, "ClearAllPoints")
-  call(mm, "SetPoint", "CENTER", Minimap, "CENTER", math.cos(a) * radius, math.sin(a) * radius)
-end
-function Win.minimapButton()
-  if mm or not isTable(rawget(_G, "Minimap")) or not isFn(CreateFrame) then return mm end
-  local ok, b = pcall(CreateFrame, "Button", "KoboldsCandleMinimapButton", Minimap)
-  if not ok or not isTable(b) then return nil end
-  mm = b
-  call(mm, "SetSize", 31, 31)
-  call(mm, "SetFrameStrata", "MEDIUM")
-  call(mm, "SetFrameLevel", 8)
-  call(mm, "RegisterForClicks", "LeftButtonUp")
-  call(mm, "RegisterForDrag", "LeftButton")
-  local icon = mm:CreateTexture(nil, "BACKGROUND")
-  call(icon, "SetTexture", Win.MINIMAP_ICON)
-  call(icon, "SetSize", 20, 20)
-  call(icon, "SetPoint", "TOPLEFT", mm, "TOPLEFT", 7, -5)
-  local border = mm:CreateTexture(nil, "OVERLAY")
-  call(border, "SetTexture", "Interface\\Minimap\\MiniMap-TrackingBorder")
-  call(border, "SetSize", 53, 53)
-  call(border, "SetPoint", "TOPLEFT", mm, "TOPLEFT", 0, 0)
-  call(mm, "SetHighlightTexture", "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-  if isFn(mm.SetScript) then
-    mm:SetScript("OnClick", function() Win.toggle() end)
-    mm:SetScript("OnDragStart", function(me)
-      me:SetScript("OnUpdate", function()
-        -- both of GetCenter's values (Skin.call gives back only one: review WN4, the angle was read against y = 0)
-        local MM = rawget(_G, "Minimap")
-        if not (isTable(MM) and isFn(MM.GetCenter)) then return end
-        local okC, mx, my = pcall(MM.GetCenter, MM)
-        local cur = rawget(_G, "GetCursorPosition")
-        if not (okC and tonumber(mx) and tonumber(my) and isFn(cur)) then return end
-        local okP, px, py = pcall(cur)
-        if not (okP and tonumber(px) and tonumber(py)) then return end
-        local scale = 1
-        if isFn(MM.GetEffectiveScale) then
-          local okS, sc = pcall(MM.GetEffectiveScale, MM)
-          if okS and tonumber(sc) and tonumber(sc) > 0 then scale = tonumber(sc) end
-        end
-        local m = minimapSettings()
-        m.angle = math.deg(math.atan2(tonumber(py) / scale - tonumber(my), tonumber(px) / scale - tonumber(mx))) % 360
-        placeMinimap()
-      end)
-    end)
-    mm:SetScript("OnDragStop", function(me) me:SetScript("OnUpdate", nil) end)
-    mm:SetScript("OnEnter", function(me)
-      tip(me, { { text = "Kobold's Candle" }, { text = "Click: open or close. Drag: move round the minimap.", colour = { 0.7, 0.7, 0.7 } } })
-    end)
-    mm:SetScript("OnLeave", function() untip() end)
-  end
-  placeMinimap()
-  return mm
-end
--- Shows (true) or hides (false) the minimap button and saves the choice.
-function Win.setMinimap(on)
-  local m = minimapSettings()
-  m.hide = (not on) or nil
-  if on then Win.minimapButton() end
-  if mm then call(mm, on and "Show" or "Hide") end
-  return on and true or false
-end
-if isFn(NS.on) then
-  pcall(NS.on, "PLAYER_LOGIN", function()
-    local _, _, hide = minimapSettings()
-    if not hide then pcall(Win.minimapButton) end
-  end)
-end
-
 -- /candle hub on | off (slice S01a, 2026-12-13; notes/hub-seams.md): the one window's new layout, switched at run time,
--- also with the window open (Hub.set tells "where"; the window re-applies its layout). Off is the default and today's
--- window. NOT SEEN IN GAME.
+-- also with the window open (Hub.set tells "where"; the window re-applies its layout). On is the default since M1-081
+-- (2026-12-20: nothing saved is on); off saves the old layout, which stays in the code until M1-082.
 function Win.hubCommand(rest)
   -- /candle hub figures on | off: the monsters' figures on the Monsters tab under the map (HubTabMonsters.lua)
   local fw, frest = (type(rest) == "string" and rest or ""):match("^%s*(%a+)%s*(.-)%s*$")
@@ -236,25 +141,10 @@ function Win.hubCommand(rest)
 end
 
 if isFn(NS.command) then
-  NS.command("hub", function(rest) Win.hubCommand(rest) end, "hub on | off: the one window's new layout (not finished); hub figures on | off: monster figures under the map")
+  NS.command("hub", function(rest) Win.hubCommand(rest) end, "hub on | off: the window's new layout (on, the default) or the old one (off); hub figures on | off: monster figures under the map")
   NS.command("look", function(rest) return Win.command(rest) end,
     "look zone <name> | quest <id> | find <text> | view <key> | more [on|off] | print: the window (/candle alone opens it)")
   NS.command("marks", function(rest) Win.marksCommand(rest) end, "marks art | glyph: the game's art or glyphs of ours")
-  NS.command("minimap", function(rest)
-    -- /candle minimap marks ... is the minimap MARKS' command (MiniMarks.lua, also /candle mini)
-    if tostring(rest):lower():match("^%s*marks") and type(NS.MiniMarks) == "table" and type(NS.MiniMarks.command) == "function" then
-      NS.MiniMarks.command(rest)
-      return
-    end
-    local v = (type(rest) == "string" and rest or ""):lower():match("^%s*(%a*)")
-    if v ~= "on" and v ~= "off" then
-      local _, _, hide = minimapSettings()
-      say("minimap button: " .. (hide and "off" or "on") .. " (/candle minimap on | off).")
-      return
-    end
-    Win.setMinimap(v == "on")
-    say("minimap button: " .. v .. ".")
-  end, "minimap on | off: the minimap button")
   -- /candle fade: the window see-through while the character moves (Window.lua, "The fade"; notes/window.md)
   NS.command("fade", function(rest) Win.fadeCommand(rest) end,
     "fade on | off | 10..90 | marks on | off: the window fades to that much of full while you move, its marks kept bright")

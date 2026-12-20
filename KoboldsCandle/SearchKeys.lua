@@ -1,6 +1,5 @@
 -- Kobold's Candle: the Compendium search's filter keys (ticket M1-050, notes/searchview.md "M1-050: filter keys").
--- LOGIC ONLY: no game call, no frame. Read by SearchView.lua when the search is the Compendium's (SV.host()); Candle's
--- own Search view never parses a key.
+-- LOGIC ONLY: no game call, no frame. Shared by the map and book. Local list filters stay independent.
 --
 -- The grammar is the prototype's (docs/work/kobolds-compendium/prototype/sections/search.js, parse()), followed
 -- exactly: plain words look in names, in any order; a key and a colon takes values (`zone:"western plaguelands"`);
@@ -21,11 +20,11 @@
 -- ctx = { side = "A" | "H", fold = fn(text) -> folded, npcRoles = { [npc] = roles }, reward = { [item] = quests } }
 --
 -- The facts each key reads (Kobold DB's packed records are read field by field into reused buffers: nothing decoded,
--- nothing cached here, so a search over every name leaves no table behind):
+-- item acquisitions are kept for the filtered rows):
 --   kind    the search list's kind; an item of class 9 is a Recipe; a zone by its kind (Place, Dungeon, Raid,
 --           Battleground); Faction, Class, Race, Profession (the Compendium's own kinds)
 --   zone    a quest's zone; where a creature stands (the Quests part's spawns, else the Compendium part's map); a
---           place itself, a dungeon its entrance's zone too. Items, factions, classes, races, professions: none
+--           place itself, a dungeon its entrance's zone too. Items use verified acquisition locations.
 --   level   a quest's level; a creature's listed levels; an item's required level (above 0); a place's levels
 --           (the prototype's: its hostile creatures' 15th to 85th percentile, WikiPlaceData's level index)
 --   armor / dps   the Compendium part's itemNumbers (worked out by the workshop, not seen in Forever)
@@ -66,7 +65,7 @@ local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "
 
 SK.KEYS = {
   { k = "kind", label = "Kind", al = { "kind", "k", "is" }, hint = "creature, item, recipe, quest, place, dungeon, raid, battleground, faction, class, race, profession" },
-  { k = "zone", label = "Zone", al = { "zone", "z", "in" }, hint = "where it stands or where the quest is" },
+  { k = "zone", label = "Zone", al = { "zone", "z", "in" }, hint = "where it stands, the quest takes place or the item is obtained" },
   { k = "level", label = "Level", al = { "level", "lvl", "l" }, num = true, hint = "a number, a range or a comparison; for items, the level needed" },
   { k = "armor", label = "Armor", al = { "armor", "armour", "ar" }, num = true, hint = "an item's armour" },
   { k = "dps", label = "DPS", al = { "dps" }, num = true, hint = "a weapon's damage per second" },
@@ -74,12 +73,12 @@ SK.KEYS = {
   { k = "quality", label = "Quality", al = { "quality", "q", "rarity" }, hint = "poor, common, uncommon, rare, epic" },
   { k = "slot", label = "Slot", al = { "slot", "s" }, hint = "the gear slot it goes in" },
   { k = "type", label = "Type", al = { "type", "t", "sub" }, hint = "cloth, sword, potions; for a recipe, its profession; for a creature, beast, humanoid, undead (where known)" },
-  { k = "class", label = "Class", al = { "class", "c", "for" }, hint = "items and quests only some classes can use or take" },
+  { k = "class", label = "Class", al = { "class", "c", "for" }, hint = "class abilities and class-specific items and quests" },
   { k = "source", label = "From", al = { "from", "source", "src" }, hint = "how an item is got" },
   { k = "role", label = "Role", al = { "role", "r", "does" }, hint = "vendor, trainer, quest giver, flight master, battlemaster" },
   { k = "side", label = "Side", al = { "side", "friendly", "faction" }, hint = "who it is friendly to; for a quest, who can take it" },
   { k = "rank", label = "Rank", al = { "rank", "elite" }, hint = "elite, rare, rare elite, boss" },
-  { k = "measured", label = "Measured", al = { "measured", "m", "counted" }, hint = "creatures with numbers counted in WoW Forever: health, casts" },
+  { k = "measured", label = "Measured", al = { "measured", "m", "counted" }, hint = "creatures with health or spell data" },
   { k = "drops", label = "Drops", al = { "drops", "sells", "d", "dropsell" }, drops = true, hint = "creatures and vendors that give this item" },
 }
 local KBY, KEYOF = {}, {}
@@ -89,10 +88,10 @@ for _, K in ipairs(SK.KEYS) do
 end
 SK.KBY, SK.KEYOF = KBY, KEYOF
 
-SK.KINDS = { "Creature", "Item", "Recipe", "Quest", "Place", "Dungeon", "Raid", "Battleground", "Faction", "Class",
+SK.KINDS = { "Creature", "Gear", "Item", "Recipe", "Quest", "Place", "Dungeon", "Raid", "Battleground", "Faction", "Class",
   "Race", "Profession" }
 SK.KSYN = { monster = "Creature", monsters = "Creature", mob = "Creature", npc = "Creature", npcs = "Creature",
-  creature = "Creature", creatures = "Creature", person = "Creature", item = "Item", items = "Item", gear = "Item",
+  creature = "Creature", creatures = "Creature", person = "Creature", item = "Item", items = "Item", gear = "Gear",
   recipe = "Recipe", recipes = "Recipe", pattern = "Recipe", formula = "Recipe", plans = "Recipe", schematic = "Recipe",
   quest = "Quest", quests = "Quest", place = "Place", places = "Place", zone = "Place", zones = "Place", city = "Place",
   dungeon = "Dungeon", dungeons = "Dungeon", instance = "Dungeon", raid = "Raid", raids = "Raid",
@@ -100,7 +99,46 @@ SK.KSYN = { monster = "Creature", monsters = "Creature", mob = "Creature", npc =
   reputation = "Faction", rep = "Faction",
   -- the Compendium's own kinds (classes, races, professions have pages since M1-045 / M1-049)
   class = "Class", classes = "Class", race = "Race", races = "Race", profession = "Profession",
-  professions = "Profession", prof = "Profession", profs = "Profession" }
+  spell = "Spell", spells = "Spell", professions = "Profession", prof = "Profession", profs = "Profession" }
+-- The map shares its groups with full results. Its one selector narrows them before the result caps.
+-- Items includes recipes. Gear needs a known character slot.
+SK.SCOPES = {
+  { label = "All types" },
+  { label = "Gear", key = "Gear", kinds = { "Gear" } },
+  { label = "Items", key = "Item", kinds = { "Item", "Recipe" } },
+  { label = "NPCs", key = "NPC", kinds = { "NPC" } },
+  { label = "Monsters", key = "Monster", kinds = { "Monster" } },
+  { label = "Quests", key = "Quest", kinds = { "Quest" } },
+  { label = "Places", key = "Place", kinds = { "Place" } },
+  { label = "Dungeons", key = "Dungeon", kinds = { "Dungeon" } },
+  { label = "Raids", key = "Raid", kinds = { "Raid" } },
+  { label = "Battlegrounds", key = "Battleground", kinds = { "Battleground" } },
+  { label = "Factions", key = "Faction", kinds = { "Faction" } },
+  { label = "Classes", key = "Class", kinds = { "Class" } },
+  { label = "Races", key = "Race", kinds = { "Race" } },
+  { label = "Professions", key = "Profession", kinds = { "Profession" } },
+  { label = "Spells", key = "Spell", kinds = { "Spell" } },
+}
+-- The combined creature heading drills into both halves. Keep the menu itself to the specific kinds.
+local both = { label = "Creatures", key = "Creature", kinds = { "Creature" } }
+function SK.scope(key)
+  if key == "Instances" then return { label = "Instances", key = key, kinds = { "Dungeon", "Raid" } } end
+  if key == both.key then return both end
+  for _, s in ipairs(SK.SCOPES) do if s.key == key then return s end end
+end
+-- What the menus narrow a search to, in the menus' own words (M1-197: a search that found nothing names them):
+-- "Items · Teldrassil · Level 51-60"; "" when nothing narrows it. filters = { zone, level } (the results' menus).
+function SK.narrowText(scopeKey, filters)
+  local parts = {}
+  local s = scopeKey and SK.scope(scopeKey) or nil
+  if s then parts[#parts + 1] = s.label end
+  if isTable(filters) then
+    if filters.zone then parts[#parts + 1] = tostring(filters.zone) end
+    if filters.level then parts[#parts + 1] = "Level " .. tostring(filters.level) end
+  end
+  return table.concat(parts, " \194\183 ")
+end
+
 SK.QUAL = { [0] = "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Artifact" }
 SK.SLOT = { [1] = "Head", [2] = "Neck", [3] = "Shoulder", [4] = "Shirt", [5] = "Chest", [6] = "Waist", [7] = "Legs",
   [8] = "Feet", [9] = "Wrist", [10] = "Hands", [11] = "Finger", [12] = "Trinket", [13] = "One hand", [14] = "Shield",
@@ -135,7 +173,8 @@ local function zoneValues()
   local keys = K and isFn(K.zones) and select(2, pcall(K.zones)) or nil
   for _, key in ipairs(isTable(keys) and keys or {}) do
     local ok, z = pcall(K.zone, key)
-    if ok and isTable(z) and type(z.name) == "string" and not seen[z.name] then
+    if ok and isTable(z) and z.kind ~= "category" and type(z.name) == "string" and not seen[z.name]
+      and not (NS.WikiPlaceData and NS.WikiPlaceData.hidden and NS.WikiPlaceData.hidden(key)) then
       seen[z.name] = true
       out[#out + 1] = z.name
     end
@@ -160,6 +199,12 @@ local function listOf(t)
   return out
 end
 function SK.values(k)
+  if k == "kind" and SK.scopeAvailable("Spell") then
+    local kinds = {}
+    for i, kind in ipairs(SK.KINDS) do kinds[i] = kind end
+    kinds[#kinds + 1] = "Spell"
+    return kinds
+  end
   if valuesOf[k] then return valuesOf[k] end
   local v
   if k == "kind" then v = SK.KINDS
@@ -197,7 +242,33 @@ end
 -- Parsing (the prototype's parse(), line for line)
 ---------------------------------------------------------------------------------------------------------------
 
--- a typed number for a numeric key: money takes 1g, 50s, 25c (a bare number is gold); NaN-free: nil when not one
+-- Only translate whole unquoted phrases. No fuzzy slot or zone guesses.
+function SK.gearPhrase(text)
+  local first, tail = lc(text):match("^(%a+)%s+(.+)$")
+  if not first then return end
+  if first == "gear" then
+    local match
+    for _, zone in ipairs(SK.values("zone")) do
+      local name = lc(zone)
+      if tail == name or tail == name:gsub("^the ", "") then
+        if match then return end
+        match = zone
+      end
+    end
+    if match then return 'kind:gear zone:"' .. match .. '"' end
+  else
+    if tail == "cloak" then tail = "back" end
+    for _, quality in ipairs(SK.values("quality")) do
+      if lc(quality) == first then
+        for _, slot in ipairs(SK.values("slot")) do
+          if lc(slot) == tail then return 'kind:gear quality:' .. quality .. ' slot:"' .. slot .. '"' end
+        end
+      end
+    end
+  end
+end
+
+-- A bare price means gold. A numeric key must be a number.
 local function pnum(K, s)
   local n, unit = tostring(s or ""):match("^(%d+%.?%d*)([gscGSC]?)$")
   if not n then n, unit = tostring(s or ""):match("^(%.%d+)([gscGSC]?)$") end
@@ -232,6 +303,7 @@ function SK.parse(str)
   while true do
     skip()
     if i > n then break end
+    local start, before = i, #out
     local neg, name, stop = str:match("^(%-?)([%w_]+)()", i)
     local K = name and KBY[lc(name)] or nil
     local op
@@ -275,6 +347,7 @@ function SK.parse(str)
       rest[#rest + 1] = sub(str, a, b)
       i = b + 1
     end
+    if #out > before then out[#out].first, out[#out].last = start, i - 1 end
   end
   return { toks = out, text = table.concat(rest, " ") }
 end
@@ -434,6 +507,27 @@ local function itemIdx()
   return IDX
 end
 
+-- The quest index still supplies item names without the optional equipment records.
+-- Check at menu time so a part registered after the window opened is picked up.
+function SK.scopeAvailable(key)
+  if key == "Class" or key == "Race" or key == "Faction" or key == "Profession"
+      or key == "Dungeon" or key == "Raid" or key == "Battleground" then
+    local S = NS.SearchView
+    return S and S.hasType and S.hasType(key) or false
+  end
+  if key == "Spell" then
+    local cd = NS.WikiClassData
+    local headers = cd and cd.abilityHeaders and cd.abilityHeaders()
+    if headers then
+      for id in headers do if cd.ability(id) then return true end end
+    end
+    return false
+  end
+  if key ~= "Gear" then return true end
+  local items = part("Items") and itemIdx()
+  return items and items.at and items.slot ~= nil or false
+end
+
 -- the packed tables the From key reads (looked up once per data: a part loaded or rebuilt is seen by identity)
 local SRC = { drops = {} }
 local function sourceTables()
@@ -457,6 +551,7 @@ end
 local function begin(kind, id, rk, ctx)
   E.kind, E.id, E.rk, E.ctx = kind, id, rk, ctx
   E.item, E.npc, E.quest, E.zone, E.ckind = nil, nil, nil, nil, nil
+  E.localWays, E.preferred = nil, nil
 end
 
 local function itemHead()
@@ -563,6 +658,7 @@ function SK.kindName(kind, id, rk)
   if kind == 6 then return "Class" end
   if kind == 7 then return "Race" end
   if kind == 8 then return "Profession" end
+  if kind == 11 then return "Spell" end
   return nil
 end
 
@@ -628,8 +724,8 @@ end
 -- which kinds a token can ever match (a test that cannot pass for a kind skips it: cheap rejects first)
 local ONLY = { armor = { [3] = true }, dps = { [3] = true }, sell = { [3] = true }, quality = { [3] = true },
   slot = { [3] = true }, source = { [3] = true }, rank = { [2] = true }, measured = { [2] = true }, role = { [2] = true },
-  drops = { [2] = true }, type = { [2] = true, [3] = true }, class = { [1] = true, [3] = true },
-  zone = { [1] = true, [2] = true, [4] = true }, level = { [1] = true, [2] = true, [3] = true, [4] = true },
+  drops = { [2] = true }, type = { [2] = true, [3] = true }, class = { [1] = true, [3] = true, [11] = true },
+  zone = { [1] = true, [2] = true, [3] = true, [4] = true }, level = { [1] = true, [2] = true, [3] = true, [4] = true, [11] = true },
   side = { [1] = true, [2] = true, [5] = true } }
 SK.ONLY = ONLY
 
@@ -649,18 +745,22 @@ function SK.compile(toks, ctx)
     else
       p.o = {}
       for _, v in ipairs(t.v) do p.o[v] = true end
-      if t.k == "zone" then p.nums, p.keys = zoneSets(t.v) end
+      if t.k == "zone" then
+        p.nums, p.keys = zoneSets(t.v)
+        F.zones = true
+      end
       if t.k == "kind" then
         p.kinds = {}
         for _, v in ipairs(t.v) do
           if v == "Quest" then p.kinds[1] = true
-          elseif v == "Creature" then p.kinds[2] = true
-          elseif v == "Item" or v == "Recipe" then p.kinds[3] = true
+          elseif v == "Creature" or v == "NPC" or v == "Monster" then p.kinds[2] = true
+          elseif v == "Item" or v == "Recipe" or v == "Gear" then p.kinds[3] = true
           elseif v == "Place" or v == "Dungeon" or v == "Raid" or v == "Battleground" then p.kinds[4] = true
           elseif v == "Faction" then p.kinds[5] = true
           elseif v == "Class" then p.kinds[6] = true
           elseif v == "Race" then p.kinds[7] = true
-          elseif v == "Profession" then p.kinds[8] = true end
+          elseif v == "Profession" then p.kinds[8] = true
+          elseif v == "Spell" then p.kinds[11] = true end
         end
       end
     end
@@ -675,6 +775,54 @@ function SK.compile(toks, ctx)
   for i, p in ipairs(F.toks) do ordered[i] = { p = p, c = cost[p.k] or 5, i = i } end
   table.sort(ordered, function(a, b) if a.c ~= b.c then return a.c < b.c end return a.i < b.i end)
   for i, x in ipairs(ordered) do F.toks[i] = x.p end
+  -- Intersect positive bounds first. Two ranks (or two ends of a
+  -- creature range) must not each satisfy half of a single request.
+  if F.levels then
+    local lo, hi = 0, math.huge
+    for _, p in ipairs(F.toks) do
+      if p.k == "level" and not p.neg then
+        if p.op ~= "<=" then lo = math.max(lo, p.a) end
+        if p.op ~= ">=" then hi = math.min(hi, p.op == "-" and p.b or p.a) end
+      end
+    end
+    for _, p in ipairs(F.toks) do
+      if p.k == "level" and not p.neg then p.op, p.a, p.b = "-", lo, hi end
+    end
+  end
+  if F.zones then
+    for _, p in ipairs(F.toks) do
+      if p.k == "kind" and not p.neg and not p.kinds[3] then F.zones = false end
+    end
+    if F.zones then
+      F.ctx.acquired = {}
+      for _, p in ipairs(F.toks) do
+        if p.k == "zone" and not p.neg then
+          if not F.keys then
+            F.keys = {}
+            for key in pairs(p.keys) do F.keys[key] = true end
+          else
+            for key in pairs(F.keys) do if not p.keys[key] then F.keys[key] = nil end end
+          end
+        end
+      end
+      -- Keep each clause intact. A positive zone scopes every source
+      -- alternative and exclusion to actual ways of getting the item.
+      if F.keys then
+        local positive
+        for _, p in ipairs(F.toks) do
+          if p.k == "source" then
+            F.sources = F.sources or {}
+            for kind in pairs(p.o) do F.sources[kind] = true end
+            if not p.neg then positive = true end
+          end
+        end
+        -- Exclusions on their own still need a local acquisition to show.
+        if F.sources and not positive then
+          for _, kind in ipairs(SK.FROM) do F.sources[kind] = true end
+        end
+      end
+    end
+  end
   F.sig = table.concat(F.sig, "\1")
   return F
 end
@@ -687,7 +835,7 @@ local function numMatch(p, lo, hi)
   local a, b = p.a, p.b
   if p.op == ">=" then return hi >= a end
   if p.op == "<=" then return lo <= a end
-  if p.op == "-" then return hi >= a and lo <= b end
+  if p.op == "-" then return a <= b and hi >= a and lo <= b end
   return lo <= a and hi >= a
 end
 
@@ -715,6 +863,8 @@ local function valuesFor(k)
   elseif k == "type" and kind == 2 then
     local t = creatureKindField("type")
     if type(t) == "string" then L[1] = t end
+  elseif k == "class" and kind == 11 then
+    L[1] = SK.CLASS[E.rk]
   elseif k == "class" and kind == 1 then
     -- a quest's classes: DB.lua gives a set ({ [9] = true }); a list or a Questie bit mask read too
     local q = questRec()
@@ -829,6 +979,11 @@ local function zoneMatch(p)
       return ok and isTable(c) and p.nums[tonumber(c.map) or -1] == true or false
     end
     return false
+  elseif kind == 3 then
+    if not p.lookup then return false end
+    local source, ways = p.lookup(E.id)
+    if source and not p.neg then E.ctx.acquired[E.id], E.localWays = source, ways end
+    return source ~= nil
   elseif kind == 4 then
     if p.keys[E.id] then return true end
     local z = zoneRec()
@@ -885,6 +1040,25 @@ local function itemNumbers()
   return ok and isTable(r) and r or nil
 end
 
+local function isGear()
+  local h = part("Items") and itemHead()
+  local slot = h and h.slot
+  return slot ~= nil and SK.SLOT[slot] ~= nil and slot ~= 18 and slot ~= 24 -- bags and ammo
+end
+
+-- Use the same side and reaction as the Monsters tab. People of the other side,
+-- display mounts and unclassified creatures stay accessible through NPCs.
+local function isMonster()
+  local PD = NS.WikiPlaceData
+  local r = PD and isFn(PD.rowFor) and PD.rowFor(E.id)
+  if r and isFn(PD.standing) then
+    return not r.critter and PD.standing(r, E.ctx.side) == "foe"
+  end
+  -- Without the optional Compendium only a known creature record can establish hostility.
+  local h = npcHead()
+  return h and h.s and not h.side
+end
+
 local function testOne(p, f)
   local kind = E.kind
   local m
@@ -892,13 +1066,24 @@ local function testOne(p, f)
     m = type(f) == "string" and find(f, p.w, 1, true) ~= nil
   elseif p.k == "kind" then
     m = p.kinds[kind] == true
-    if m and (kind == 3 or kind == 4) then m = p.o[SK.kindName(kind, E.id, E.rk)] == true end
+    if m and kind == 2 and not p.o.Creature then
+      m = p.o[isMonster() and "Monster" or "NPC"] == true
+    elseif m and (kind == 3 or kind == 4) then
+      m = (kind == 3 and p.o.Gear and isGear()) or p.o[SK.kindName(kind, E.id, E.rk)] == true
+    end
   elseif ONLY[p.k] and not ONLY[p.k][kind] then
     m = false
   elseif p.num then
-    if p.k == "level" then
+    if p.k == "level" and kind == 11 then
+      local a = NS.WikiClassData.ability(E.id)
+      m = false
+      for _, member in ipairs(a and a.members or {}) do
+        local lv = member.level
+        if lv and lv > 0 and numMatch(p, lv, lv) then m = true break end
+      end
+    elseif p.k == "level" then
       local lo, hi = levelOf()
-      m = numMatch(p, lo, hi)
+      m = lo ~= nil and lo > 0 and numMatch(p, lo, hi)
     elseif p.k == "sell" then
       local h = itemHead()
       local s = h and tonumber(h.sell)
@@ -912,6 +1097,19 @@ local function testOne(p, f)
     m = p.set[E.id] == true
   elseif p.k == "zone" then
     m = zoneMatch(p)
+  elseif p.k == "source" and E.localWays then
+    -- Repeated clauses may match different local ways. Choose a stable
+    -- example from a positive clause regardless of the order typed.
+    m = false
+    for i, kind in ipairs(SK.FROM) do
+      if p.o[kind] and E.localWays[kind] then
+        m = true
+        if not p.neg and (not E.preferred or i < E.preferred) then
+          E.ctx.acquired[E.id], E.preferred = E.localWays[kind], i
+        end
+        break
+      end
+    end
   else
     m = inList(p.o, valuesFor(p.k))
   end
@@ -922,7 +1120,19 @@ end
 -- Before the first entry is tested: a Level key needs the places' level index (WikiPlaceData, built in slices). One
 -- slice after another until `late()` says the step's time is up. -> true when nothing is left to prepare
 function SK.prepare(F, late)
-  if not (isTable(F) and F.levels) then return true end
+  if not isTable(F) then return true end
+  if F.zones and NS.GearSources then
+    for _, p in ipairs(F.toks) do
+      if p.k == "zone" and not p.ready then
+        if not p.step then
+          p.step, p.lookup = NS.GearSources.searchZone(p.neg and p.keys or F.keys, F.ctx, not p.neg and F.sources)
+        end
+        if not p.step(late) then return false end
+        p.ready, p.step = true, nil
+      end
+    end
+  end
+  if not F.levels then return true end
   local PD = NS.WikiPlaceData
   if not (isTable(PD) and isFn(PD.levelIndex)) then return true end
   local okI, LI = pcall(PD.levelIndex)

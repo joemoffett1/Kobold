@@ -2,21 +2,18 @@
 ## Title: Kobold's Shiny
 ## Notes: Leveling route from live prices (/kobold), auction house price ladders (/koboldscan, also per profession), and a collector of what the game shows about professions.
 ## Version: 0.4
+## OptionalDeps: KoboldDB, KoboldDB_Items, KoboldDB_Crafts
 ## X-License: GPL-3.0-or-later
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## AddonCompartmentFunc: KoboldsShiny_OnCompartmentClick
 ## SavedVariables: KoboldsShinyDB, KeboldsShinyDB
 
 Moved.lua
-Items.lua
+Engine.lua
+SharedData.lua
 KoboldsShiny.lua
 Collect.lua
 Sales.lua
-Data.lua
-Places.lua
-Crates.lua
-Writs.lua
-Engine.lua
 LedgerUI.lua
 Ledger.lua
 LedgerLevel.lua

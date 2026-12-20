@@ -30,6 +30,7 @@
 -- settings, and deleting a profile deletes its plans. The table S.plan itself is never replaced here.
 
 local NS = KoboldsShinyNS
+if not NS then return end
 local UI = KoboldsShinyUI
 local E = NS.E
 local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, math.abs
@@ -1337,10 +1338,13 @@ function NS.addPlanToShopping()
   local safe = settings().routeSafe == true
   local P = cur.started
   local pr = P and NS.planProgress(P, cur.st) or nil
-  local want = {}
+  local want, blocked = {}, {}
   for _, x in ipairs(stepsLeft(cur.ctx, cur.route, pr, safe)) do
+    if x.r.requiresKnown and not cur.ctx.eligible(x.r) then blocked[x.r.id] = x.r.name end
     want[#want + 1] = { kind = "step", prof = cur.prof, id = x.r.id, n = x.n, from = x.from, to = x.to, stock = x.stock, plan = cur.prof }
   end
+  -- Replacing the previous steps must not erase any that still need learning.
+  if next(blocked) then return 0, safe, NS.shopLearnWarning(blocked) end
   -- Every step this button put on the list for the profession goes first (they carry plan = the profession), so
   -- steps finished since, or moved by other counts, leave no entry behind. A step entry without the mark (added
   -- one by one from a step, or by this button before the mark existed: the two cannot be told apart) stays,

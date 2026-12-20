@@ -14,12 +14,12 @@
 --     facts = { kind = "creature", id, ready, progress 0..1, wait = { [block] = true }, why = { [block] = reason },
 --       name, title, minLevel, maxLevel, rank (0..4), rankName, side, type (nil: not shipped, why.type),
 --       places   { { map, zone, count, points = { { x, y }, ... } } }      most spawns first
---       drops    { { item, name, quality, how, spell, chance, n, mark, label, source, shared } }
+--       drops    { { item, name, quality, class, world, how, spell, chance, n, mark, label, source, shared } }
 --                how "kill" | "skin" | "pick" | "mine" | "herb" | "spell" (gathered from the corpse: lines filed under a
 --                gathering spell, `spell` set; WD.GATHER); chance high first (unknown rate last), then item id
 --       dropBlocks { { how, title ("Drops" | "Skinning" | "Pickpocketing" | "Mining" | ...), rows } } the same rows,
 --                one block a way of getting them, in WD.DROP_BLOCKS order, empty blocks left out
---       sells    { { item, name, quality, price, buyCount, stock, limited, standing, faction, factionName, mark,
+--       sells    { { item, name, quality, price, buyCount, stack, sell, stock, limited, standing, faction, factionName, mark,
 --                    label, source } }   by name
 --       trainer  { kind, mark, label, source } | nil
 --       teaches  { { spell, name, skill, level, fee, mark, label, source } }   by skill, then level, then spell
@@ -116,7 +116,8 @@ WD.MARKS = {
   ["~"] = "The original game's, not seen in WoW Forever",
 }
 
-WD.RANK = { [0] = "normal", [1] = "elite", [2] = "rare elite", [3] = "boss", [4] = "rare" }
+local ref = KoboldDB and type(KoboldDB.reference) == "function" and KoboldDB.reference() or {}
+WD.RANK = ref.rank or {}
 
 function WD.markOf(label, n)
   if label == "open-old" then return "~" end
@@ -210,7 +211,7 @@ function WD.craftHidden(spell, C)
   if not spell or type(C) ~= "table" or type(C.recipe) ~= "function" then return false end
   local k = K()
   if not (k and type(k.hidden) == "function") then return false end
-  local rc = C.recipe(spell)
+  local rc = k.recipe(spell)
   if type(rc) ~= "table" then return false end
   if rc.item and WD.hidden("item", rc.item) then return true end
   for _, m in ipairs(type(rc.materials) == "table" and rc.materials or {}) do
@@ -295,11 +296,11 @@ local function partCreature(id)
   return type(r) == "table" and r or nil
 end
 -- A creature's English name: the Quests part's, else the Compendium part's; nil when neither names it (M1-050 fix
--- round: the search showed "npc 15185" for a creature only the part names). Defined after npcHead (below).
-function WD.creatureName(id)
+-- round: the search showed "npc 15185" for a creature only the part names). The directory already has the header.
+function WD.creatureName(id, header)
   id = tonumber(id)
   if not id then return nil end
-  local name = WD.npcHead and WD.npcHead(id)[1] or nil
+  local name = (header or WD.npcHead(id))[1]
   if type(name) ~= "string" or name == "" then
     local pc = partCreature(id)
     name = pc and pc.name
@@ -353,6 +354,53 @@ local function npcHead(id)
   return head(s, 5)   -- name, title, minLevel, maxLevel, rank
 end
 WD.npcHead = npcHead
+
+-- Home and Browse walk the same candidates, one per call. False spends a
+-- slice slot on a duplicate, hidden or unnamed ID. Nil ends the walk.
+-- Home only needs the ID. Browse also asks for the faction's short record.
+function WD.creatureDirectory(side)
+  local base, horde = raw("quests", "npcs"), raw("quests", "npcsH")
+  local ids = cp("creatureIds")
+  if type(ids) ~= "table" then ids = nil end
+  if not (base or horde or ids) then return nil end
+  local sources, seen = { base or {}, horde or {}, ids or {} }, {}
+  local index, key = 1, nil
+  local hidden = NS.Wiki and NS.Wiki.hidden or WD.hidden
+  -- Search falls back to its placeholder-name check without the optional exclusions.
+  local junkName = not WD.compendium() and NS.SearchView and NS.SearchView.junkName
+  return function()
+    local id
+    while sources[index] do
+      key = next(sources[index], key)
+      if key then
+        if sources[index] == ids then id = ids[key] else id = key end
+        break
+      end
+      index = index + 1
+    end
+    if not sources[index] then return nil end
+    if type(id) ~= "number" or id <= 0 or seen[id] then return false end
+    seen[id] = true
+    if hidden("creature", id) then return false end
+    local packed = (side == "H" and horde and horde[id]) or (base and base[id]) or (horde and horde[id])
+    local h = head(packed, side and 5 or 1)
+    local name = WD.creatureName(id, h)
+    if not name or (junkName and junkName(name)) then return false end
+    if not side then return id end
+    local map = type(packed) == "string" and tonumber(packed:match(",{(%d+):")) or nil
+    if not h[1] or h[1] == "" then
+      local extra, service = partCreature(id), WD.serviceInfo(id)
+      map = extra and tonumber(extra.map)
+      if service then h[2], h[3], h[4] = service.title, service.level_lo, service.level_hi or service.level_lo end
+      if not h[3] then
+        local kind = cp("kind", id)
+        if type(kind) == "table" then h[3], h[4] = kind.lv_lo, kind.lv_hi end
+      end
+    end
+    return { id = id, name = name, title = h[2], minLevel = h[3], maxLevel = h[4], rank = h[5], map = map }
+  end
+end
+
 local function objectName(id)
   local s = raw("quests", "objects")
   s = s and s[id] or nil
@@ -383,9 +431,18 @@ local function holderName(holder, id)
   return holder .. " " .. tostring(id), false
 end
 
+-- Keep the selector's conditions on both directions before merging methods.
+-- Current packed lines omit them. Never apply a conditional count to a plain row.
+function WD.resolveDrop(item, npc, row, evidence)
+  row.quest, row.group, row.difficulty = evidence.quest, evidence.group, evidence.difficulty
+  if NS.DB and NS.DB.dropRate then
+    row.chance = NS.DB.dropRate(item, npc, row.how, row, evidence)
+  end
+end
+
 local function itemHead(id)
   local s = raw("items", "item")
-  return head(s and s[id] or nil, 3)   -- name, description, quality
+  return head(s and s[id] or nil, 4)   -- name, description, quality, class
 end
 local function questHead(id)
   local s = raw("quests", "quests")
@@ -445,23 +502,14 @@ end
 
 -- Gathering lines. EG Link files skinning, mining, herb gathering, opening ... under the SPELL cast ("x8613_113...":
 -- Skinning on creature 113), with no letter saying whether the id after it is a creature or an object (the two id
--- ranges overlap: 119 is Longsnout and Abercrombie's Crate). The shipped data names no spell of these (Crafts holds
--- crafting spells only), so the kind is by spell id (kobold-db snapshot 2026-12-13: every spell id in the drops
--- table is below, except the one-off quest spells, which take the "spell" rule).
+-- ranges overlap: 119 is Longsnout and Abercrombie's Crate). The core groups these spells using the same
+-- client spell names as the Compendium drop index.
 --   skin, pick: the id is a creature (a corpse is skinned, a pocket picked)
 --   mine, herb: an object (a node) when the id is a shipped object, else a creature (a corpse gathered) when it is a
 --               shipped creature, else an object whose name is not known
 --   open:       an object (a chest, a crate, a box) always
 --   spell:      any other spell: object if shipped as one, else creature if shipped as one, else object
-WD.GATHER = {
-  [8613] = "skin", [8617] = "skin", [8618] = "skin", [10768] = "skin", [32678] = "skin", [50305] = "skin",
-  [921] = "pick",
-  [2575] = "mine", [2576] = "mine", [3564] = "mine", [10248] = "mine", [29354] = "mine", [50310] = "mine",
-  [2366] = "herb", [2368] = "herb", [3570] = "herb", [11993] = "herb", [28695] = "herb", [50300] = "herb",
-  [3365] = "open", [6477] = "open", [6478] = "open", [6247] = "open", [6802] = "open", [5107] = "open",
-  [6529] = "open", [11437] = "open", [21651] = "open", [22810] = "open", [1236393] = "open", [1277271] = "open",
-  [1282662] = "open", [1308379] = "open", [1309310] = "open", [1309978] = "open", [1310491] = "open",
-}
+WD.GATHER = ref.gather or {}
 -- the title of each drop block on a creature page, in page order
 WD.DROP_BLOCKS = {
   { how = "kill", title = "Drops" }, { how = "skin", title = "Skinning" }, { how = "pick", title = "Pickpocketing" },
@@ -541,8 +589,11 @@ function WD.objectDrops(object)
   for _, r in ipairs(list) do
     if type(r) == "table" and r.item and not WD.hidden("item", r.item) then
       local ih = itemHead(r.item)
-      out[#out + 1] = { item = r.item, name = ih[1], quality = ih[3], how = "object", chance = tonumber(r.chance),
+      local row = { item = r.item, name = ih[1], quality = ih[3], how = "object", chance = tonumber(r.chance),
         n = tonumber(r.n), label = r.label, source = r.source, mark = WD.markOf(r.label, r.n), shared = r.shared }
+      -- M1-224: the chance shown is DB.dropRate's (too few samples: none), the same on every page that lists the chest
+      WD.resolveDrop(r.item, object, row, r)
+      out[#out + 1] = row
     end
   end
   sort(out, byChance)
@@ -1045,6 +1096,34 @@ function WD.gatherSpells()
   return l
 end
 
+-- The local Items and Skinning lists read the reverse index directly. Include the same spell records
+-- as the wiki before choosing a rate for skinning or picking pockets. Never edit the part's cached rows.
+local function byItem(r) return r.item end
+function WD.gatheredDrops(npc, how, base)
+  if #base == 0 then return base end
+  local d = raw("compendium", "dropsBy")
+  if not (d and NS.Wiki and NS.Wiki.mergeLines and readyMade()) then return base end
+  local rows, listed
+  for _, spell in ipairs(WD.gatherSpells()) do
+    local t = d["x" .. spell]
+    if t and t[npc] and gatherOf(spell, npc) == how then
+      if not rows then
+        rows, listed = {}, {}
+        for _, r in ipairs(base) do rows[#rows + 1] = r listed[r.item] = true end
+      end
+      for _, r in ipairs(cp("dropsBy", "spell", npc, spell) or {}) do
+        -- A spell record may also contain ordinary loot. Only resolve items the method lists.
+        if listed[r.item] then
+          rows[#rows + 1] = { item = r.item, chance = r.chance, label = r.label, source = r.source,
+            mark = WD.markOf(r.label, r.n), n = r.n }
+        end
+      end
+    end
+  end
+  if rows then return NS.Wiki.mergeLines(rows, byItem) end
+  return base
+end
+
 -- The forever-db vendor lines of one npc (the part's sellsBy has none: they ship in KoboldDB_Crafts only, and only
 -- for recipe items): Crafts' sellers of each recipe item, a plain find for the npc, decode only the hits. Appended to
 -- `hits` as { item, code = "f", stock, limited }. About 2,000 lookups, no reverse list kept.
@@ -1099,8 +1178,14 @@ function WD.stale(kept) return type(kept) == "table" and kept.of ~= WD.dataOf() 
 
 -- what a page's facts were read from. A page read before the part loaded lacks its facts; it is not handed out again
 -- once the part is there (wiring round, 2026-12-13)
+local function questKey(opts)
+  local M = NS.Model
+  return M and type(M.questVisibilityKey) == "function" and M.questVisibilityKey(opts and opts.env) or nil
+end
+
 local function open(key, facts, phases, opts)
   facts.of = WD.dataOf()
+  facts.questKey, facts.hiddenFn = questKey(opts), WD.hidden
   local job = { key = key, facts = facts, phases = phases, phase = 1 }
   for _, ph in ipairs(phases) do facts.wait[ph.block] = true end
   if opts and opts.now then
@@ -1129,7 +1214,7 @@ end
 local function cached(key, opts)
   local f = pages[key]
   if not f then return nil end
-  if WD.stale(f) then
+  if WD.stale(f) or f.questKey ~= questKey(opts) or f.hiddenFn ~= WD.hidden then
     -- read from other parts: forgotten (a waiting job of it is cancelled: it fills nothing late)
     for i, j in ipairs(queue) do if j.facts == f then remove(queue, i) break end end
     f.cancelled = true
@@ -1184,12 +1269,14 @@ local function plainHas(s, digits)
 end
 
 -- the quests one npc / object / item is in: rows { quest, role, side } into out, by scan or by index
-local function questPhases(kind, id, out, block)
+local function questPhases(kind, id, out, block, env)
   local phases = {}
   local found = {}
   local function put(quest, role, side)
-    -- a quest the Compendium part leaves out is not listed (its ready-made lists hold none either; M1-053)
-    if WD.hidden("quest", quest) then return end
+    local wiki = NS.Wiki
+    if wiki and type(wiki.hidden) == "function" then
+      if wiki.hidden("quest", quest, env) then return end
+    elseif WD.hidden("quest", quest) then return end
     local key = quest .. ":" .. role
     local r = found[key]
     if r then
@@ -1200,13 +1287,32 @@ local function questPhases(kind, id, out, block)
     found[key] = r
     out[#out + 1] = r
   end
-  local scan
+  local scan, supplement
   phases[#phases + 1] = { block = block, fn = function(job)
+    if supplement then return supplement() end
     local Cr = readyMade()
     if Cr and type(Cr.questsOf) == "function" then
       -- the part's ready-made list (M1-053): one decode
       for _, r in ipairs(Cr.questsOf(kind, id) or {}) do put(r.quest, r.role, r.side or "AH") end
-      return true, 1
+      -- Packed lists omit most marked quests. Check only those records, a slice
+      -- at a time, and use the fallback's exact role and faction decoding.
+      local d = NS.DB
+      local marked = d and type(d.notInGameIds) == "function" and d.notInGameIds()
+      if not marked or #marked == 0 then return true, 1 end
+      local qa, qh = raw("quests", "quests"), raw("quests", "questsH")
+      local digits, decode = tostring(id), K().decode
+      supplement = rowPhase(function() return #marked end, function(i)
+        local quest = marked[i]
+        local function inspect(s, side)
+          if not s or not plainHas(s, digits) then return end
+          questRoles(decode(s), function(k2, id2, role)
+            if k2 == kind and id2 == id then put(quest, role, side) end
+          end)
+        end
+        inspect(qa and qa[quest], (qh and qh[quest]) and "A" or "AH")
+        inspect(qh and qh[quest], "H")
+      end)
+      return supplement()
     end
     local x = index("quests")
     if x then
@@ -1241,9 +1347,18 @@ local function questPhases(kind, id, out, block)
   return phases
 end
 
+-- Only the selected drop needs a fallback scan without the optional index.
+-- The caller owns the continuation, so a new selection drops the old scan.
+function WD.itemQuestReader(id, env)
+  local rows = {}
+  local scan = questPhases("item", id, rows, "quests", env)[1]
+  return function()
+    if scan.fn() then return rows end
+  end
+end
+
 -- a spell school mask as names, lowest bit first (the part's casts give the mask; KoboldDB's notes name the bits)
-WD.SCHOOLS = { { 1, "physical" }, { 2, "holy" }, { 4, "fire" }, { 8, "nature" }, { 16, "frost" }, { 32, "shadow" },
-  { 64, "arcane" } }
+WD.SCHOOLS = ref.schools or {}
 function WD.schoolNames(mask)
   mask = tonumber(mask)
   if not mask or mask <= 0 then return nil end
@@ -1450,7 +1565,7 @@ function WD.creature(id, opts)
   elseif not Q then
     f.why.basic = WHY.Quests
   else guard(f, { "basic", "places" }, function()
-    local n = Q.npc(id, side)
+    local n = (k.npc or Q.npc)(id, side)
     if not n then
       f.why.basic = "this creature is not in the data"
     else
@@ -1468,7 +1583,7 @@ function WD.creature(id, opts)
   end) end
   local T = part("Text")
   if T and type(T.npc) == "function" then
-    if guard(f, { "dialogue" }, function() f.dialogue = T.npc(id) end) and not f.dialogue then
+    if guard(f, { "dialogue" }, function() f.dialogue = k.npcText(id) end) and not f.dialogue then
       f.why.dialogue = "no dialogue recorded for this creature"
     end
   else
@@ -1551,7 +1666,8 @@ function WD.creature(id, opts)
       local ih = itemHead(h.item)
       f.drops[i] = { item = h.item, name = ih[1], quality = ih[3], how = h.how, spell = h.spell, chance = h.chance,
         n = h.n, label = label, source = h.source or (s and s[1]) or h.code, mark = WD.markOf(label, h.n),
-        shared = h.shared }
+        shared = h.shared, class = tonumber(ih[4]), world = h.how == "kill" and cp("worldDrop", h.item) ~= nil }
+      WD.resolveDrop(h.item, id, f.drops[i], h)
     end, function()
       -- an item the Compendium part leaves out is not listed (the World part's own lines still hold some: the scan
       -- and built paths, and Drop Tables' lines read beside the ready-made list; review of M1-053)
@@ -1613,11 +1729,17 @@ function WD.creature(id, opts)
       local h = hits[i]
       local s = h.code and C.SELL_SOURCE and C.SELL_SOURCE[h.code] or nil
       local label = h.label or (s and s[2]) or nil
-      local it = I and I.item(h.item) or nil
+      -- Missing item details must not discard this seller's other listings.
+      local it
+      if I and type(k.item) == "function" then
+        local ok, details = pcall(k.item, h.item)
+        if ok and type(details) == "table" then it = details end
+      end
       local row = { item = h.item, stock = h.stock, limited = h.limited, label = label,
         source = h.source or (s and s[1]) or h.code, mark = WD.markOf(label) }
       if it then
         row.name, row.quality, row.price, row.buyCount = it.name, it.quality, it.buy, it.buy_count
+        row.stack, row.sell = it.stack, it.sell
         row.faction, row.standing = it.rep_faction, it.rep_standing
         row.factionName = it.rep_faction and k.faction and k.faction(it.rep_faction) or nil
       else
@@ -1638,8 +1760,11 @@ function WD.creature(id, opts)
     if lessons then f.teaches = {} end
     if lessons then phases[#phases + 1] = { block = "teaches", fn = rowPhase(function() return #lessons end, function(i)
       local l = lessons[i]
-      local sp = C.spell(l.spell)
-      local rc = C.recipe(l.spell)
+      local named, sp = pcall(C.spell, l.spell)
+      if not named or type(sp) ~= "table" then sp = nil end
+      -- A missing recipe reader must not discard the teacher's own fees and requirements.
+      local ok, rc = pcall(k.recipe, l.spell)
+      if not ok or type(rc) ~= "table" then rc = nil end
       f.teaches[i] = { spell = l.spell, name = sp and sp.name or nil, skill = l.skill, level = l.level, fee = l.fee,
         skillLine = rc and rc.skill_line or nil, label = l.label, source = l.source, mark = WD.markOf(l.label) }
     end, function()
@@ -1654,7 +1779,7 @@ function WD.creature(id, opts)
   -- quests it starts, ends or is an objective of (reverse of the Quests part)
   if Q then
     f.quests = {}
-    for _, ph in ipairs(questPhases("npc", id, f.quests, "quests")) do phases[#phases + 1] = ph end
+    for _, ph in ipairs(questPhases("npc", id, f.quests, "quests", opts and opts.env)) do phases[#phases + 1] = ph end
   else
     f.why.quests = WHY.Quests
   end
@@ -1664,6 +1789,57 @@ end
 ---------------------------------------------------------------------------------------------------------------
 -- An item's page
 ---------------------------------------------------------------------------------------------------------------
+
+-- One example link for a directory row. Prefer a seller, then a direct
+-- drop. Stop at the first visible, named destination. A whole WD.item
+-- would also build the quest and craft lists for every item in the book.
+local function directoryNPC(id, prefix)
+  if not id or NS.Wiki.hidden("creature", id) then return end
+  local name, known = holderName("creature", id)
+  if known then return prefix .. name, "creature", id end
+end
+
+local function directoryDrop(lines)
+  if type(lines) ~= "string" then return end
+  for line in lines:gmatch("[^,]+") do
+    local how, id, spell = dropLine(line)
+    if how == "spell" then
+      local method, holder = gatherOf(spell, id)
+      how = holder == "creature" and method or nil
+    end
+    if how == "kill" or how == "skin" or how == "pick" then
+      local prefix = how == "kill" and "Drop · " or how == "skin" and "Skin · " or "Pocket · "
+      local text, kind = directoryNPC(id, prefix)
+      if text then return text, kind, id end
+    elseif how == "item" and not NS.Wiki.hidden("item", id) then
+      local name = itemHead(id)[1]
+      if name then return "Open · " .. name, "item", id end
+    elseif how == "fish" and not NS.Wiki.hidden("place", id) then
+      local name = zoneName(id)
+      if name then return "Fish · " .. name, "place", id end
+    end
+  end
+end
+
+function WD.itemAcquisition(id)
+  local vendors = raw("crafts", "sellers")
+  if vendors and vendors[id] and part("Crafts") then
+    local ok, rows = pcall(K().sellers, id)
+    if ok and type(rows) == "table" then
+      for _, r in ipairs(rows) do
+        local text, kind = directoryNPC(r.npc, "Vendor · ")
+        if text then return text, kind, r.npc end
+      end
+    end
+  end
+  if part("World") then
+    local drops = raw("world", "drops")
+    local text, kind, target = directoryDrop(drops and drops[id])
+    if text then return text, kind, target end
+    local shared = raw("world", "dropsShared")
+    return directoryDrop(shared and shared[id])
+  end
+end
 
 function WD.item(id, opts)
   id = tonumber(id)
@@ -1681,11 +1857,11 @@ function WD.item(id, opts)
     f.why.basic = WHY.Items
     -- the quest part knows a quest item's name
     local qi
-    if Q then guard(f, { "basic" }, function() qi = Q.item(id) end) end
+    if Q then guard(f, { "basic" }, function() qi = (k.questItem or Q.item)(id) end) end
     if qi then f.name = qi.name end
   else
     local it
-    guard(f, { "basic" }, function() it = I.item(id) end)
+    guard(f, { "basic" }, function() it = k.item(id) end)
     if not it then
       -- seen in WoW Forever in a profession window, no record in the client (the Compendium part's seenItem, fifth
       -- round): the page opens with what is known, its name (nil for a material) and the craft, mark "F"
@@ -1773,6 +1949,13 @@ function WD.item(id, opts)
         holder = "zone"
       end
       row.holder, row.holderGuessed = holder, guessed or nil
+      if holder == "creature" then
+        row.world = row.how == "kill" and cp("worldDrop", id) ~= nil
+        WD.resolveDrop(id, p.id, row, p)
+      elseif holder == "object" then
+        -- M1-224: a chest's or a node's chance is DB.dropRate's, as on the dungeon pages (WD.objectDrops)
+        WD.resolveDrop(id, p.id, row, p)
+      end
       local name
       if holder == "creature" then
         local h = npcHead(p.id)
@@ -1807,7 +1990,7 @@ function WD.item(id, opts)
     f.why.soldBy, f.why.madeBy, f.why.usedIn, f.why.teaches = WHY.Crafts, WHY.Crafts, WHY.Crafts, WHY.Crafts
   else
     local sellers
-    if guard(f, { "soldBy" }, function() sellers = C.sellers(id) end) and type(sellers) ~= "table" then
+    if guard(f, { "soldBy" }, function() sellers = k.sellers(id) end) and type(sellers) ~= "table" then
       sellers = nil
       f.why.soldBy = "could not be read: no list"
     end
@@ -1823,7 +2006,7 @@ function WD.item(id, opts)
     guard(f, { "teaches" }, function()
       local ri = C.recipeItem(id)
       if ri and ri.spell then
-        local sp, rc = C.spell(ri.spell), C.recipe(ri.spell)
+        local sp, rc = C.spell(ri.spell), k.recipe(ri.spell)
         f.teaches = { spell = ri.spell, name = sp and sp.name or nil, skill = ri.skill_line, rank = ri.skill_rank,
           skillName = ri.skill_line and k.skillName and k.skillName(ri.skill_line) or nil, item = rc and rc.item or nil }
         if f.teaches.item then f.teaches.itemName = itemHead(f.teaches.item)[1] end
@@ -1868,7 +2051,7 @@ function WD.item(id, opts)
     end }
     phases[#phases + 1] = { block = "madeBy", fn = rowPhase(function() return #makes end, function(i)
       local spell = makes[i]
-      local rc, sp = C.recipe(spell), C.spell(spell)
+      local rc, sp = k.recipe(spell), C.spell(spell)
       f.madeBy[i] = { spell = spell, name = sp and sp.name or nil, skill = rc and rc.skill_line or nil,
         skillName = rc and rc.skill_line and k.skillName and k.skillName(rc.skill_line) or nil,
         minRank = rc and rc.min_rank or nil, yellow = rc and rc.yellow or nil, grey = rc and rc.grey or nil,
@@ -1884,7 +2067,7 @@ function WD.item(id, opts)
     end) }
     phases[#phases + 1] = { block = "usedIn", fn = rowPhase(function() return #uses end, function(i)
       local u = uses[i]
-      local rc = C.recipe(u.spell)
+      local rc = k.recipe(u.spell)
       local product = rc and rc.item or nil
       local h = product and itemHead(product) or {}
       local sp = C.spell(u.spell)

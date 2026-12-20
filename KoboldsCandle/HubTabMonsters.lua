@@ -2,7 +2,7 @@
 -- docs/work/kobolds-compendium/prototype/tools/shots/shelf_monsters_A_*.png). DRAWING: the tab's own body under the
 -- map (notes/hub-shelf.md "Bodies"); the logic is HubTabMonstersData.lua. notes/hub-tab-monsters.md. NOT SEEN IN GAME.
 --
---   a bar: three sort chips at the left ("Your quests first", "By level", "By kind"), a one-line key at the right
+--   a bar: four sort chips at the left (quests, level, kind and gold per kill), a one-line key at the right
 --   a grid of tiles, whole rows only, scrolled by the wheel a row a notch: the monster's FIGURE (a model frame of ours,
 --     only when the game has that creature loaded) or the ICON OF ITS KIND; its level range top left in the game's
 --     difficulty colour for the character, "x45" (its places on this map) top right, a yellow badge "4/15" when a held
@@ -60,9 +60,10 @@ end
 -- perFrame: SetCreature calls a frame; chipPadX / chipPadY: a chip's room around its label; gap: between chips
 -- figMax (review SM2): the most model frames ever made, the default size's 21 tiles, whatever the window's size (many
 -- model frames at once is NOT known): the tiles past it in a larger window keep their kind icon.
-T.SIZE = { name = 16, icon = 30, wait = 1, perFrame = 1, figMax = 21, chipPadX = 6, chipPadY = 3, chipGap = 5, keyPad = 8,
+T.SIZE = { name = 16, icon = 30, wait = 1, perFrame = 1, figMax = 21, chipPadX = 6, chipPadY = 3, chipGap = 5, markGap = 4, markW = 5, keyPad = 8,
   thumb = 2 }
 T.WAIT_KIND = "Sorting by kind..."
+T.WAIT_GOLD = "Estimating gold per kill..."
 T.NO_FIGURE = "No figure: the game has not loaded this monster (its kind's icon instead)."
 T.FIGURES_OFF = "Figures are off (/candle hub figures on)."
 T.KEY_LONG = { "your quest needs it", "gold edge", "elite", "silver edge", "rare" }
@@ -146,7 +147,14 @@ local function chip(o, parent, key, text)
       guard("the Monsters tab: a sort chip", T.setOrder, o.frame, key)
     end)
   end
-  local c = { key = key, b = b, fs = fs }
+  local c = { key = key, b = b, fs = fs, room = 0 }
+  -- the sort triangle of the chosen chip: three rects of ours after its words (M1-236: it was the sign U+25B2 /
+  -- U+25BC written into the label, which the small face has no letter for)
+  c.arrow = {}
+  for i = 1, 3 do
+    c.arrow[i] = rect(b, C.hubOnAccent, "ARTWORK")
+    call(c.arrow[i], "Hide")
+  end
   function c.paint(on)
     Sk.fill(bg, on and C.hubAccent or C.hubChip)
     Sk.edgeColour(edge, on and C.hubAccent or C.hubLine)
@@ -201,6 +209,9 @@ local function newTile(o, i)
   s.count = Sk.text(s.over, "num", C.hubLegendText)
   call(s.count, "SetPoint", "TOPRIGHT", s.pic, "TOPRIGHT", -3, -2)
   call(s.count, "SetJustifyH", "RIGHT")
+  s.gold = pill(s.over, "badge", C.hubLegend, Sk.HUB_ALPHA.hubLegend)
+  Sk.ink(s.gold.fs, C.hubGold)
+  call(s.gold.fs, "SetPoint", "TOP", s.pic, "TOP", 0, -2)
   s.badge = pill(s.over, "badge", C.hubYellow)
   call(s.badge.fs, "SetPoint", "BOTTOMLEFT", s.pic, "BOTTOMLEFT", 5, 3)
   s.rank = pill(s.over, "badge", C.hubLegend, Sk.HUB_ALPHA.hubLegend)
@@ -446,7 +457,7 @@ function T.setFigures(on)
       sl.want = nil
       if on and sl.shown then assignFigure(o, sl, id) end
     end
-    if not on then stopPump(o) end
+    if not on and not (o.gold and o.gold.pos) then stopPump(o) end
   end
   return on
 end
@@ -523,7 +534,7 @@ local function placeKey(o, info)
   local right = o.L.w - d.SIZE.padX - (o.findW or 0)   -- (M1-088) the shelf's search box at the bar's right end
   local chipsEnd = d.SIZE.padX
   for i, c in ipairs(o.chips) do
-    chipsEnd = chipsEnd + Sk.textWidth(c.fs, "chip") + Z.chipPadX * 2 + (i > 1 and Z.chipGap or 0)
+    chipsEnd = chipsEnd + Sk.textWidth(c.fs, "chip") + Z.chipPadX * 2 + (i > 1 and Z.chipGap or 0) + (c.room or 0)
   end
   local room = right - chipsEnd - Z.keyPad
   call(o.keyFs, "ClearAllPoints")
@@ -584,7 +595,7 @@ local function hideTiles(o, from)
   end
 end
 
--- the tiles from o.first, the note, the thumb: what the last paint read (o.list, o.info), nothing read again
+-- The tiles from o.first, the note and the thumb. Price visible tiles unless sorted by gold.
 local function place(o)
   local d, Sk, C, Z = D(), Skin(), Skin().C, T.SIZE
   local L = o.L
@@ -592,7 +603,36 @@ local function place(o)
   v.tiles, v.message, v.note = {}, nil, nil
   call(o.noteBox, "Hide")
   call(o.thumb, "Hide")
-  for _, c in ipairs(o.chips) do c.paint(c.key == d.order()) end
+  v.desc = d.descending()
+  v.mark = v.desc and NS.WikiList.SORT_MARK.desc or NS.WikiList.SORT_MARK.asc
+  local before = nil
+  for _, c in ipairs(o.chips) do
+    local on = c.key == d.order()
+    local label = on and v.desc and c.key == "quest" and "Your quests last" or d.ORDER_LABEL[c.key]
+    call(c.fs, "SetText", label)
+    c.paint(on)
+    -- the chosen chip is longer by its triangle's room; every chip stands against the one before it (anchors)
+    c.room = on and (Z.markGap + Z.markW) or 0
+    call(c.fs, "ClearAllPoints")
+    if before then call(c.fs, "SetPoint", "LEFT", before.fs, "RIGHT", Z.chipPadX * 2 + Z.chipGap + before.room, 0)
+    else call(c.fs, "SetPoint", "LEFT", o.bar, "LEFT", d.SIZE.padX + Z.chipPadX, 0) end
+    call(c.b, "ClearAllPoints")
+    call(c.b, "SetPoint", "TOPLEFT", c.fs, "TOPLEFT", -Z.chipPadX, Z.chipPadY)
+    call(c.b, "SetPoint", "BOTTOMRIGHT", c.fs, "BOTTOMRIGHT", Z.chipPadX + c.room, -Z.chipPadY)
+    for i, t in ipairs(c.arrow) do
+      call(t, "ClearAllPoints")
+      if on then
+        -- 5, 3, 1 long from the top: it points down (the order reversed); 1, 3, 5: up
+        local wd = v.desc and (Z.markW - 2 * (i - 1)) or (2 * i - 1)
+        call(t, "SetSize", wd, 1)
+        call(t, "SetPoint", "TOPLEFT", c.fs, "RIGHT", Z.markGap + (Z.markW - wd) / 2, 2 - i)
+        call(t, "Show")
+      else
+        call(t, "Hide")
+      end
+    end
+    before = c
+  end
   placeKey(o, o.info)
   if o.wait then message(o, o.wait) hideTiles(o, 1) return end
   local list = o.list or {}
@@ -602,6 +642,7 @@ local function place(o)
   v.first, v.rows, v.totalRows, v.cols = W.first, W.shownRows, W.totalRows, L.cols
   local n = 0
   local kinds0 = d.stats.kindReads
+  local quotes = not o.gold and {} or nil
   for r = 0, W.shownRows - 1 do
     for c = 0, L.cols - 1 do
       local t = list[(W.first + r) * L.cols + c + 1]
@@ -620,6 +661,9 @@ local function place(o)
         call(s.level, "SetText", t.level or "")
         Sk.ink(s.level, t.colour and Sk.colour(t.colour) or C.hubText)
         call(s.count, "SetText", t.countText or "")
+        local estimate = d.goldText(t, quotes)
+        call(s.gold.fs, "SetText", estimate)
+        call(s.gold.f, estimate ~= "" and "Show" or "Hide")
         if t.need then
           call(s.badge.fs, "SetText", t.need.text or "!")
           Sk.fill(s.badge.bg, t.need.done and C.hubGreen or C.hubYellow)
@@ -642,7 +686,7 @@ local function place(o)
         call(s.b, "Show")
         assignFigure(o, s, t.id)
         if s.fig ~= "shown" then showIcon(s, true) end
-        v.tiles[n] = { key = t.key, id = t.id, name = t.name, level = t.level, colour = t.colour, count = t.countText,
+        v.tiles[n] = { key = t.key, id = t.id, name = t.name, level = t.level, colour = t.colour, count = t.countText, gold = estimate,
           badge = t.need and (t.need.text or "!") or nil, done = t.need and t.need.done or nil,
           rank = t.rank and t.rank.word or nil, picked = s.picked, icon = key, slot = n }
       end
@@ -684,12 +728,26 @@ function T.layout(f, w, h)
   if o.painted then place(o) end
 end
 
+-- (M1-236) the small face taken late: the bar's key (its long or short words, by measure) and the chips were placed
+-- with the fall back's widths. Every body that was painted places ITSELF again, with the tiles it last drew: its
+-- host may never paint it again. Once for the file, over its bodies.
+do
+  local Sk = Skin()
+  if isTable(Sk) and isFn(Sk.onSmallFace) then
+    Sk.onSmallFace(function()
+      for _, o in pairs(bodies) do if o.painted then place(o) end end
+    end)
+  end
+end
+
 -- the shelf's model for the Monsters tab (the rows as they are: notes/hub-shelf-data.md), read with the shelf's state
 local function readModel(o, ctx)
   local H = NS.HubShelfData
   local host = isTable(ctx) and isTable(ctx.host) and ctx.host or o.host
   if not (isTable(H) and isFn(H.model)) then return nil end
   T.stats.modelReads = T.stats.modelReads + 1
+  -- (M1-226) the shelf's repaint hands over the model it just built for this tab: not built a second time
+  if isTable(ctx) and isTable(ctx.model) and ctx.model.tab == "mob" then return ctx.model end
   local ok, m = pcall(H.model, isTable(host) and host.state or nil, isTable(ctx) and ctx.env or nil, "mob")
   if not ok then caught("the Monsters tab (the shelf's model)", m) return nil end
   return isTable(m) and m or nil
@@ -729,6 +787,12 @@ local function rebuild(o)
   end
   o.kindRows = nil
   o.list, o.info = d.tilesFor(m, o.env)
+  if d.order() == "gold" then
+    if not o.gold or o.gold.list ~= o.list then o.gold = { list = o.list, pos = 1, quotes = {} } end
+    if o.gold.pos then o.wait = T.WAIT_GOLD startPump(o) end
+  else
+    o.gold = nil
+  end
   o.empty = m.empty
   if o.found and o.found.n == 0 then o.empty = "" end   -- the shelf's own "nothing matches" line stands there
   o.foot = d.foot(m, o.list, o.L, o.env)
@@ -760,7 +824,7 @@ function T.hide(f)
   local o = bodies[f]
   if not o then return end
   stopPump(o)
-  o.shownOnce = false
+  o.shownOnce, o.gold = false, nil
   for _, s in ipairs(o.slots) do
     -- an ask not answered yet is dropped (asked again when shown); a figure shown stays known as drawn
     if s.fig == "asked" then modelOff(s) showIcon(s, true) end
@@ -783,7 +847,7 @@ T.pump = function(frameArg)
       local HS = NS.HubShelf
       if isTable(HS) and isFn(HS.bodyChanged) then pcall(HS.bodyChanged, o.frame) end
     end
-    if o.findRows then return end
+    if o.findRows or (o.gold and o.gold.pos) then return end
     if not figuresWork(o) then stopPump(o) return end
   end
   if o and o.kindRows then
@@ -796,6 +860,10 @@ T.pump = function(frameArg)
     if o.kindRows then return end
     if not figuresWork(o) then stopPump(o) return end
   end
+  if o and o.gold and o.gold.pos then
+    if D().goldStep(o.gold, D().descending()) then return end
+    if o.wait == T.WAIT_GOLD then o.wait = nil place(o) end
+  end
   return basePump(frameArg)
 end
 
@@ -806,7 +874,11 @@ end
 function T.setOrder(f, key)
   local o = bodies[f]
   if not o then return false end
-  if not D().setOrder(key) then return false end
+  local d = D()
+  local desc = key == "gold"
+  if key == d.order() then desc = not d.descending() end
+  if not d.setOrder(key, desc) then return false end
+  NS.HubShelf.dropEvery("a monster sort")
   o.first = 0
   rebuild(o)
   place(o)
@@ -882,6 +954,8 @@ function T.view(f)
   return v
 end
 function T.slots(f) local o = bodies[f] return o and o.slots or nil end
+-- the sort chips, in order: each { key, b (its box), fs (its words), arrow (three rects), room } (tests and scenes)
+function T.chips(f) local o = bodies[f] return o and o.chips or nil end
 
 ---------------------------------------------------------------------------------------------------------------
 -- The registration (a plain table; the shelf reads it when the Monsters tab shows)

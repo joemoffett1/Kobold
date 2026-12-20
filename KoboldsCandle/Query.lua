@@ -56,6 +56,9 @@ end
 local function DB() return NS.DB end
 local function sideOf(env) return (env and env.side == "H") and "H" or "A" end
 local function num(n) return NS.Xp and NS.Xp.num(n) or tostring(n) end
+local function threshold(kind, n)
+  return NS.Skin and NS.Skin.rewardText and NS.Skin.rewardText(kind, num(n)) or num(n)
+end
 
 local function npcName(id, side)
   local d = DB(); local r = d and type(d.npc) == "function" and d.npc(id, side)
@@ -265,7 +268,7 @@ def({ key = "xpNow", title = "XP at your level, at least", kind = "number",
     local xp = NS.Xp.at(q, c.level or x.env.level)
     return type(xp) == "number" and xp >= c.min
   end,
-  describe = function(c) return "XP at least " .. num(c.min) .. (c.level and (" at level " .. c.level) or "") end })
+  describe = function(c) return "XP at least " .. threshold("xp", c.min) .. (c.level and (" at level " .. c.level) or "") end })
 
 def({ key = "xpFull", title = "Full XP, at least", kind = "number", value = "a number",
   tip = "The full XP (before the falloff for higher levels).",
@@ -274,7 +277,7 @@ def({ key = "xpFull", title = "Full XP, at least", kind = "number", value = "a n
     local xp = NS.Xp.full(q)
     return type(xp) == "number" and xp >= c.min
   end,
-  describe = function(c) return "Full XP at least " .. num(c.min) end })
+  describe = function(c) return "Full XP at least " .. threshold("xp", c.min) end })
 
 def({ key = "state", title = "State", kind = "set", from = "states", value = 'state key or list ("open", "soon", ...)',
   tip = "Can take, soon, locked, locked out, done, in your log... as the quest box says.",
@@ -432,7 +435,7 @@ def({ key = "rep", title = "Reputation", kind = "set", from = "factions (job:val
     if c.any then return "Gives reputation" end
     local names = {}
     for _, f in ipairs(c.list) do names[#names + 1] = NS.Rules and NS.Rules.factionName(f) or tostring(f) end
-    return "Reputation: " .. joinNames(names, "or") .. (c.min and (", at least " .. num(c.min)) or "")
+    return "Reputation: " .. joinNames(names, "or") .. (c.min and (", at least " .. threshold("rep", c.min)) or "")
   end })
 
 def({ key = "chain", title = "Chain", kind = "set", from = "Chains (Chains.of(id).key, Chains.find)",
@@ -479,9 +482,9 @@ end
 Query.unseen = unseen   -- (q [, all]) -> bool
 
 def({ key = "unseen", title = "Not yet seen in Forever", kind = "flag",
-  value = 'true = only quests showing a ~ value (name, level, level needed, XP), false = hide them; '
-    .. '"all" / { all = true } = a ~ in any field of the record',
-  tip = "A value of the quest comes from the original game and has not been seen in Forever (marked ~).",
+  value = 'true = only quests with an original-game value (name, level, level needed, XP), false = hide them; '
+    .. '"all" / { all = true } = an original-game value in any field of the record',
+  tip = "A value of the quest comes from the original game and has not been seen in Forever.",
   norm = function(v)
     if v == "all" then return { on = true, all = true } end
     if type(v) == "table" and (v.on == true or v.on == false or v.on == nil) and v.all ~= nil then
@@ -491,7 +494,7 @@ def({ key = "unseen", title = "Not yet seen in Forever", kind = "flag",
   end, stage = "q",
   test = function(c, q) return unseen(q, c.all) == c.on end,
   describe = function(c)
-    local t = c.on and "Not yet seen in Forever (~)" or "Without ~ values"
+    local t = c.on and "Not yet seen in Forever" or "Without original-game values"
     return t .. (c.all and ", any field" or "")
   end })
 
@@ -587,7 +590,8 @@ local function chanceOf(q, side)
       items = items + 1
       local it = d and type(d.item) == "function" and d.item(o.id, side) or nil
       local best
-      for _, v in pairs(it and type(it.chance) == "table" and it.chance or {}) do
+      local chances = it and (d.questChances and d.questChances(it) or it.chance)
+      for _, v in pairs(type(chances) == "table" and chances or {}) do
         if type(v) == "number" and (not best or v > best) then best = v end
       end
       if best then
@@ -619,7 +623,7 @@ local function augment(row, q, env, side)
   local keys, typ, other = {}, {}, {}
   for _, l in ipairs(row.labels or {}) do
     keys[l.key] = true
-    local t = (l.estimate and "~" or "") .. l.text
+    local t = l.text
     if l.group == "objective" then typ[#typ + 1] = t else other[#other + 1] = t end
   end
   row.labelKeys, row.typeText, row.otherText = keys, table.concat(typ, ", "), table.concat(other, ", ")
@@ -630,8 +634,8 @@ local function augment(row, q, env, side)
   row.choices = row.rewardKnown and list(r.choices) or {}
   local rep = {}
   for _, rr in ipairs(list(q.repReward)) do
-    if type(rr) == "table" and rr[1] then
-      rep[#rep + 1] = { faction = rr[1], amount = rr[2] or 0, name = NS.Rules.factionName(rr[1]) }
+    if type(rr) == "table" and rr[1] and tonumber(rr[2]) then
+      rep[#rep + 1] = { faction = rr[1], amount = tonumber(rr[2]), name = NS.Rules.factionName(rr[1]) }
     end
   end
   table.sort(rep, function(a, b)
@@ -657,7 +661,7 @@ local function augment(row, q, env, side)
   end
   row.opens = #list(q.opens)
   row.chance, row.chanceKnown, row.chanceItems = chanceOf(q, side)
-  row.unseen = unseen(q)            -- the table's own ~ (Query.UNSEEN_FIELDS)
+  row.unseen = unseen(q)            -- diagnostic only (Query.UNSEEN_FIELDS)
   row.sideKey = q.side or "both"
   return row
 end
@@ -717,7 +721,7 @@ col({ key = "xpNow", title = "XP", align = "right", default = true,
   cell = function(r)
     if r.xpNote == "max" then return NONE end
     if r.xp == nil then return UNKNOWN end
-    return (r.xpEst and "~" or "") .. num(r.xp)
+    return num(r.xp)
   end,
   sort = function(r) return r.xp end,
   tip = function(r) return { "XP at your level", NS.Xp.line(r.q) } end })
@@ -775,7 +779,7 @@ col({ key = "labels", title = "Labels", default = false,
   sort = function(r) return r.otherText ~= "" and lower(r.otherText) or nil end,
   tip = function(r)
     local t = {}
-    for _, l in ipairs(r.labels or {}) do t[#t + 1] = (l.estimate and "~" or "") .. l.text .. ": " .. (l.tip or "") end
+    for _, l in ipairs(r.labels or {}) do t[#t + 1] = l.text .. ": " .. (l.tip or "") end
     return #t > 0 and t or nil
   end })
 col({ key = "chain", title = "Chain", default = false,
@@ -786,7 +790,7 @@ col({ key = "chain", title = "Chain", default = false,
     local c = r.chain
     return c and (lower(c.sortName or c.name or "") .. "\1" .. tostring(c.key) .. "\1" .. format("%04d", c.index)) or nil
   end,
-  tip = function(r) return r.chain and { (r.chain.estimate and "~" or "") .. r.chain.name } or nil end })
+  tip = function(r) return r.chain and { r.chain.name } or nil end })
 col({ key = "state", title = "State", default = true,
   cell = function(r) return stateText(r.state) end,
   sort = function(r) return NS.Model.STATE_ORDER[r.state] or 99 end,
@@ -801,12 +805,12 @@ col({ key = "chance", title = "Drop chance", align = "right", default = false,
   cell = function(r)
     if not r.chance then return r.chanceItems > 0 and UNKNOWN or NONE end
     local t = NS.Model.chanceText(r.chance) or UNKNOWN
-    return "~" .. t .. (r.chanceKnown < r.chanceItems and " ?" or "")
+    return t .. (r.chanceKnown < r.chanceItems and " ?" or "")
   end,
   sort = function(r) return r.chance end,
   tip = function(r)
     if r.chanceItems == 0 then return nil end
-    return { "The likeliest drop of the hardest item to find, from the original game (~).",
+    return { "The likeliest drop of the hardest item to find.",
       r.chanceKnown .. " of " .. r.chanceItems .. " items to collect have a drop chance recorded." }
   end })
 col({ key = "side", title = "Side", default = false,

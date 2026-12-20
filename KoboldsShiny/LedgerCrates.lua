@@ -1,15 +1,14 @@
--- Kobold's Shiny: Waylaid Crates (the model, the Crates page and its pane; the data is Crates.lua)
+-- Kobold's Shiny: Waylaid Crates (the model, the Crates page and its pane; the data is Kobold DB's, read by
+-- SharedData.lua into KoboldsShinyCrates, P1-047)
 -- What each crate costs to fill, how much Merchant's Favor it gives, and so what one point of Favor costs: which
 -- crate and which of its options is the cheapest way to points.
 --
 -- It only COUNTS. It never fills a crate, never hands one in, never buys or posts anything: the scan only looks
 -- prices up, "Add to Shopping" only writes a line on Kobold's own shopping list.
 --
--- ALMOST EVERYTHING ABOUT THE CRATES IS FROM GUIDE SITES OF THE BETA AND HAS NOT BEEN SEEN IN GAME (see Crates.lua):
--- the options and their quantities, the Favor and silver per crate, the level needed, where they are handed in,
--- the crate item ids. Expert Favor is one site's figure (an estimate, ~). The Artisan reward (20 / 40 Favor, 10s /
--- 20s) was seen in game on 2026-11-15 (tier.seen). A tier whose reward the data lacks is shown with ?: its silver
--- counts as 0 and it has no per point figure.
+-- The crates, their options and quantities, the level needed and the Favor and silver per crate are Kobold DB's. A
+-- payout Kobold DB does not have is not known: shown with ?, its silver counts as 0 and without Favor there is no
+-- per point figure. The Artisan reward (20 / 40 Favor, 10s / 20s) is the one the owner saw in game on 2026-11-15.
 --
 -- ---- how a crate is costed -------------------------------------------------------------------------------------------
 -- N = the "Crates" stepper (how many of EACH crate are priced, 1 by default). For every option of a crate:
@@ -34,8 +33,8 @@
 -- an unknown silver reward counts as 0; the 50 Favor of the first hand-in ever is not counted.
 --
 -- ---- API ---------------------------------------------------------------------------------------------------------------
--- NS.crateList() -> the crates (Crates.lua's list)      NS.crateLabel(crate) -> "Apprentice Ingots"
--- NS.crateReward(crate) -> favor (nil: not known), silver (nil: not known), est, seen (seen in game)
+-- NS.crateList() -> the crates (KoboldsShinyCrates.list)      NS.crateLabel(crate) -> "Apprentice Ingots"
+-- NS.crateReward(crate) -> favor (nil: not known), silver (nil: not known), false, false
 -- NS.cratePerf() -> the Performance Bonus rank counted, and whether it was typed in
 -- NS.crateFigures(crate [, n]) -> { n, options = { { i, item, qty, units, bags, buy, short, got, listed, scanned,
 --     make, makeProf, known, canMake, pick, cost, how = "buy"|"make"|"have", top, vend, pp, doubt, guess }, ... },
@@ -120,20 +119,14 @@ function NS.cratePerf()
   return max(0, min(C.perfMax, NS.legacyRank("Performance Bonus") or 0)), false
 end
 
--- Favor and silver of one sealed crate: favor (nil when not known), silver in copper (nil when not known),
--- est (one site's beta figure), seen (the tier's reward was seen in game).
+-- Favor and silver of one sealed crate: favor (nil when not known), silver in copper (nil when not known). The
+-- third and fourth values (once an estimate mark and a seen-in-game mark) are always false: no value carries where
+-- it came from.
 function NS.crateReward(c)
   local t = tierOf(c)
   local k = c.goods and t.goods or t.raw
   if type(k) ~= "table" then k = {} end
-  return k.favor, k.silver, t.est == true, t.seen == true
-end
-
--- Where a crate's reward figures come from, as a sentence for tooltips and the pane.
-local SRC_SITES = "From guide sites of the beta; not seen in game."
-local function sourceNote(f)
-  if f.seen then return "The Favor and the silver back were seen in game; the rest is from guide sites of the beta." end
-  return SRC_SITES
+  return k.favor, k.silver, false, false
 end
 
 -- The one setting, for the Settings page and its model. Each: key, label, hint, tip, min, max, get() -> the
@@ -380,7 +373,7 @@ end
 local function searchCrate(id)
   local name = liveName(id)
   if not name then
-    NS.notice("The game has not given this crate's name yet (its item id is a guide site's and may be wrong). Search for Waylaid Crate by hand.")
+    NS.notice("The game has not given this crate's name yet. Search for Waylaid Crate by hand.")
     return false
   end
   return NS.searchAH(id)
@@ -392,7 +385,10 @@ local function handIn()
   for _, k in ipairs({ "H", "A" }) do
     if side == nil or side == k then
       local t = C.turnIn[k]
-      out[#out + 1] = { side = k, npc = t.npc, text = t.npc .. ", " .. t.zone, where = t.place .. " (about " .. string.format("%.1f, %.1f", t.x, t.y) .. ")" }
+      if t then
+        out[#out + 1] = { side = k, npc = t.npc, text = t.npc .. ((t.zone and t.zone ~= "") and (", " .. t.zone) or ""),
+          where = t.x and string.format("%.1f, %.1f", t.x, t.y) or nil }
+      end
     end
   end
   return out
@@ -574,7 +570,7 @@ function NS.crateRows()
     lastStatus = DIM .. "0 of " .. #C.list .. " crates shown.|r"
     return { { left = "No crate matches (" .. table.concat(why, ", ") .. ").",
       empty = { icon = "Interface\\Icons\\INV_Misc_Spyglass_02", title = "No crate matches",
-        text = "No crate fits " .. table.concat(why, ", ") .. "." .. (st.held and " Only crates I hold lists the crates in your bags and bank (by the item ids of the guide sites)." or ""),
+        text = "No crate fits " .. table.concat(why, ", ") .. "." .. (st.held and " Only crates I hold lists the crates in your bags and bank." or ""),
         button = "Show all", onClick = resetFilters } } }, "Crates"
   end
 
@@ -626,7 +622,6 @@ function NS.crateRows()
       else
         tip[#tip + 1] = RED .. "The Favor of this crate is not known|r: no per point figure."
       end
-      if f.est then tip[#tip + 1] = DIM .. "~ Expert Favor is one guide site's figure from the beta: an estimate.|r" end
       if n > 1 then tip[#tip + 1] = "Priced for " .. n .. " of this crate: the cost is of all " .. n .. ", and thin listings raise it." end
       if f.crateEach then
         tip[#tip + 1] = "The crate itself: " .. NS.plain(money(f.crateEach)) .. (n > 1 and " each on average" or "") .. " at the auction house, " .. (f.crateListed or 0) .. " listed. It is counted in Per point."
@@ -639,7 +634,6 @@ function NS.crateRows()
           .. ". Fill only" .. of .. " (fill - silver back, a crate you already hold): " .. NS.plain(amountText(f.totalFill, f.est)) .. "."
       end
       if f.held > 0 then tip[#tip + 1] = GREEN .. "You hold " .. f.held .. " of this crate.|r" end
-      tip[#tip + 1] = DIM .. sourceNote(f) .. "|r"
       tip[#tip + 1] = "Click for every option. " .. GOLD .. "Right-click|r for the menu."
     end
     out[#out + 1] = { cols = {
@@ -673,7 +667,7 @@ function NS.crateRows()
   if missing > 0 then notes[#notes + 1] = "+? " .. missing .. " without a price for the crate itself (scan the crate materials)." end
   local unknown = 0
   for _, x in ipairs(list) do if x.f.favor1 == nil then unknown = unknown + 1 end end
-  notes[#notes + 1] = "~ Expert Favor is an estimate" .. (unknown > 0 and ("; ? the Favor of " .. unknown .. " is not known") or "") .. "; the Artisan reward was seen in game, the rest is from guide sites."
+  if unknown > 0 then notes[#notes + 1] = "? the Favor of " .. unknown .. " is not known: no per point figure." end
   lastStatus = string.format("%d of %d crates shown, %d priced%s. ", #list, #C.list, lastCounts.priced, n > 1 and (", " .. n .. " of each") or "") .. table.concat(notes, " ")
   return out, "Crates"
 end
@@ -743,8 +737,7 @@ function NS.crateDetail(id)
   add({ key = "favor", left = "Merchant's Favor", right = f.favor1 and (favorText(f) .. ((f.rank > 0) and (DIM .. "  (" .. numText(f.base) .. " x " .. numText(1 + C.perfStep * f.rank) .. ")|r") or "")) or (RED .. "? not known|r"),
     tip = { f.favor1 and ((c.goods and "A goods crate (Fabrics, Ingots, Parts): double Favor." or "A raw crate (Herbs, Ore, Textiles, Curiosities).")
         .. (f.rank > 0 and (" Performance Bonus rank " .. f.rank .. ": a " .. 5 * f.rank .. "% chance of double Favor, so " .. numText(f.favor1) .. " on average.") or ""))
-        or "What this crate gives is not known: it has no per point figure.",
-      f.est and "~ one guide site's figure from the beta: an estimate." or (f.seen and "Seen in game." or SRC_SITES) } })
+        or "What this crate gives is not known: it has no per point figure." } })
   add({ key = "silver", left = "Reward (silver back)", right = f.silverKnown and rewardText(f) or (RED .. "?|r" .. DIM .. " counted as 0|r") })
   add({ key = "level", left = "Needs level", right = tostring(t.level) })
   add({ key = "first", left = DIM .. "Your first hand-in ever: +" .. C.firstFavor .. " Favor once (Shipping Label).|r" })
@@ -788,13 +781,11 @@ function NS.crateDetail(id)
   add({ left = GOLD .. "Hand in|r", band = true })
   for _, h in ipairs(handIn()) do
     add({ key = "handin", left = h.text, right = DIM .. (h.side == "H" and "Horde" or "Alliance") .. "|r", side = h.side })
-    add({ key = "where", left = DIM .. "   " .. h.where .. "|r", side = h.side })
+    if h.where then add({ key = "where", left = DIM .. "   " .. h.where .. "|r", side = h.side }) end
   end
   for _, e in ipairs(f.options) do
     if e.doubt then add({ key = "doubt", left = RED .. "? |r" .. DIM .. e.doubt .. "|r", item = e.item, tip = { e.doubt } }) end
   end
-  if f.est then add({ key = "note", left = DIM .. "~ Expert Favor and reward: one site's beta figures.|r", est = true }) end
-  add({ key = "note", left = DIM .. (f.seen and "Favor and reward: seen in game. The rest: guide sites of the beta." or SRC_SITES) .. "|r", seen = f.seen })
   add({ key = "note", left = DIM .. "Kobold only counts: it never fills or hands in a crate.|r" })
   return out
 end
@@ -828,7 +819,7 @@ local function crateFacts(id)
     out[#out + 1] = { label = "Cheapest fill", value = best and (optName(best) .. ", " .. money(f.cost)) or (DIM .. "not priced|r"),
       text = best and ("Cheapest fill: " .. optName(best) .. " for " .. money(f.cost)) or "Cheapest fill: not priced (scan the crate materials)" }
     out[#out + 1] = { label = "Favor", value = favorText(f) .. DIM .. " (" .. NS.crateLabel(c) .. ")|r",
-      text = "Favor: " .. (f.favor1 and ((f.est and "~" or "") .. numText(f.favor1)) or "? (not known)") .. " (" .. NS.crateLabel(c) .. (f.seen and ", seen in game)" or ", from guide sites)") }
+      text = "Favor: " .. (f.favor1 and numText(f.favor1) or "? (not known)") .. " (" .. NS.crateLabel(c) .. ")" }
     if f.favor1 then
       out[#out + 1] = { label = "A point costs", value = ppText(f.pp, f.est, f.noCrate), text = f.pp ~= nil and ("A point costs " .. NS.plain(ppText(f.pp, f.est, f.noCrate))) or nil }
     end
@@ -876,12 +867,12 @@ NS.CR = CR
 -- rows (the kit scales them).
 local COLUMNS = {
   { key = KEYS[1], title = HEADS[1], flex = 1, min = 100, sortable = true,
-    tip = { "Crate", "The 30 Waylaid Crates by tier and kind (the game's own names are not known yet). Sorted by this column they are in the guide's order.", "(2): you hold two of this crate (bags and bank)." } },
+    tip = { "Crate", "The 30 Waylaid Crates by tier and kind (the game's own names are not known yet). Sorted by this column they are in tier and kind order.", "(2): you hold two of this crate (bags and bank)." } },
   { key = KEYS[2], title = HEADS[2], width = 48, sortable = true, drop = 9 },
   { key = KEYS[3], title = HEADS[3], width = 34, align = "RIGHT", sortable = true, drop = 7,
-    tip = { "Favor", "Merchant's Favor of one sealed crate, with your Performance Bonus counted in.", "~ an estimate (Expert: one site's beta figure). ? not known. Artisan: seen in game." } },
+    tip = { "Favor", "Merchant's Favor of one sealed crate, with your Performance Bonus counted in.", "? not known." } },
   { key = KEYS[4], title = HEADS[4], width = 44, align = "RIGHT", sortable = true, drop = 8,
-    tip = { "Reward", "The silver the hand-in of one sealed crate pays back.", "~ an estimate (Expert: one site's beta figure). ? not known: counted as 0. Artisan: seen in game." } },
+    tip = { "Reward", "The silver the hand-in of one sealed crate pays back.", "? not known: counted as 0." } },
   { key = KEYS[5], title = HEADS[5], flex = 1, min = 78, sortable = true, drop = 1,
     tip = { "Fill with", "The cheapest of the crate's options: the quantity and the item to put in. made: cheaper made than bought. A gold * marks your own choice for that item." } },
   { key = KEYS[6], title = HEADS[6], width = 60, align = "RIGHT", sortable = true, drop = 4,
@@ -1092,7 +1083,7 @@ NS.FV = FV
 
 page = NS.page({ key = "crates", title = "Merchant's Favor", order = 2.75, icon = ICON,
   tip = { "Merchant's Favor", "Waylaid Crates: what a point of Merchant's Favor costs. Craftsman's Writs: what a point of reputation costs." },
-  bars = 2, detail = true, columns = COLUMNS, marks = { "~", "*", "?" },
+  bars = 2, detail = true, columns = COLUMNS, marks = { "*", "?" },
   barKey = function() return viewKey() end,   -- the second row's controls are the showing view's: placed again when it changes
   empty = { icon = ICON, title = "Nothing to show", text = "Nothing matches." },
   rows = function() return viewNow().rows() end,

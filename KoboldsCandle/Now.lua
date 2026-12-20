@@ -7,6 +7,7 @@
 --       rows = { { zoneKey, name, n, minLevel, maxLevel, xp, estimate, xpUnknown, ids, kind, category }, ... } sorted
 --       by n; kind = the zone's kind ("zone" | "dungeon" | "raid" | "category"), category = true for a category
 --       (s0 "No zone recorded", class, profession, seasonal ...): the page lists real places first
+--   NS.ZoneOffer.start(zoneKey, env) -> job              "At my level" including follow-ons, stepped by the caller
 --   Now.search(text, env [, opts]) -> { quests, npcs, items, zones, hidden, total = {...} }
 --   Now.index(side [, start, budget]) -> next             the reverse index person / item -> quests
 --   Now.opened(envBefore, envAfter [, start, budget, acc]) -> n, next, acc
@@ -130,6 +131,29 @@ function Now.here(env, start, budget, acc)
 end
 
 -- ---------------------------------------------------------------- At your level
+local function bucket()
+  return { n = 0, ids = {}, xp = 0, xpUnknown = 0, estimate = false }
+end
+
+local function addQuest(t, q, env)
+  t.n = t.n + 1
+  t.ids[t.n] = q.id
+  local xp, estimate
+  if NS.Xp and NS.Xp.at then xp, estimate = NS.Xp.at(q, env.level) end
+  if xp then t.xp = t.xp + xp else t.xpUnknown = t.xpUnknown + 1 end
+  if estimate then t.estimate = true end
+end
+
+-- a quest at or near the character's level: within (range or 3); a scaling quest (level below 0) is at any level
+function Now.isNear(q, L, range)
+  if type(L) ~= "number" or not q then return false end
+  local ql = q.level
+  if type(ql) ~= "number" then return false end
+  if ql < 0 then return true end
+  if ql == 0 then return false end
+  return math.abs(ql - L) <= (range or 3)
+end
+
 -- Every zone with quests the character can take (state open) that are not grey. Grey = Rules.isGrey == true; when
 -- the game gave no grey answer nothing is taken as grey. opts (in acc on the first call, or Now.atLevel's 5th
 -- argument): hideIgnored = true leaves out quests the player marked "ignore".
@@ -138,7 +162,7 @@ function Now.atLevel(env, start, budget, acc, opts)
   opts = opts or (acc and acc.opts) or {}
   acc = acc or { byZone = {}, order = {}, judged = 0, opts = opts }
   local pairsList = Now.zoneQuests(env.side)
-  local R, X = NS.Rules, NS.Xp
+  local R = NS.Rules
   local marks = type(env.mark) == "table" and env.mark or {}
   local nxt = walk(#pairsList, start, budget, function(i)
     local key, id = pairsList[i][1], pairsList[i][2]
@@ -153,24 +177,15 @@ function Now.atLevel(env, start, budget, acc, opts)
     if not row then
       local z = Z(key)
       local kind = z and z.kind or "zone"
-      row = { zoneKey = key, n = 0, xp = 0, estimate = false, xpUnknown = 0, ids = {}, kind = kind,
-              category = kind == "category" }
+      row = bucket()
+      row.zoneKey, row.kind, row.category = key, kind, kind == "category"
       acc.byZone[key] = row
       acc.order[#acc.order + 1] = key
     end
-    row.n = row.n + 1
-    row.ids[#row.ids + 1] = id
+    addQuest(row, q, env)
     if type(q.level) == "number" and q.level > 0 then
       if not row.minLevel or q.level < row.minLevel then row.minLevel = q.level end
       if not row.maxLevel or q.level > row.maxLevel then row.maxLevel = q.level end
-    end
-    local xp, est = nil, false
-    if X and type(X.at) == "function" then xp, est = X.at(q, env.level) end
-    if type(xp) == "number" then
-      row.xp = row.xp + xp
-      if est then row.estimate = true end
-    else
-      row.xpUnknown = row.xpUnknown + 1
     end
   end)
   if nxt then return acc, nxt end
@@ -187,6 +202,317 @@ function Now.atLevel(env, start, budget, acc, opts)
   end)
   rows.judged = acc.judged
   return rows, nil
+end
+
+-- ---------------------------------------------------------------- A zone's offers (M1-129)
+-- At my level, by home zone. Logic only. ZoneOffer.start(zoneKey, env) -> job.
+-- Call job:step([budget]) once a frame -> more, operations. Discard on character change.
+-- When ready, now, near, reachable and shut each have n, ids, xp,
+-- xpUnknown and estimate, at today's level. Each quest is considered independently:
+-- alternatives can both appear, so this is not a prediction of XP from one playthrough.
+-- routes[id] lists the steps to open it (empty for now). A step has id, zoneKey,
+-- action ("take", "complete" or "turnIn" for one held) and turnIn zone when applicable.
+-- lines groups shut quests by their outside work, with the shortest entry steps.
+local ZoneOffer = { BUDGET = 32 }
+NS.ZoneOffer = ZoneOffer
+
+-- The giver and destination can both differ from the journal's filing zone.
+local function stepFor(job, q, action)
+  local _, _, _, map = NS.Model.starterOf(q, job.zone.map)
+  local start = map and ("m" .. map) or q.home
+  local receiver = q.endsIn
+  if not receiver and job.targets and q.ends then
+    local _, _, _, mapID = NS.Model.starterOf({ starts = q.ends }, job.zone.map)
+    receiver = mapID
+  end
+  local finish = receiver and ("m" .. receiver) or start
+  local step = { id = q.id, action = action, zoneKey = action == "turnIn" and finish or start }
+  if action ~= "take" then
+    step.turnIn = finish
+    if job.targets then step.knownFinish = receiver ~= nil end
+  end
+  step.away = step.zoneKey ~= job.zoneKey or (step.turnIn ~= nil and step.turnIn ~= job.zoneKey)
+  return step
+end
+
+-- Only quest work can remove these failures. Never assume a level-up, an unknown
+-- requirement, a changed profession or abandoning an exclusive quest.
+local needs = { preAll = "complete", preAny = "complete", startingWith = "take",
+  parent = "take", breadcrumbActive = "turnIn", disabledBy = "turnIn" }
+
+local function choices(q, reasons, side)
+  if #reasons.unknowns > 0 then return end
+  for _, r in ipairs(reasons.fails) do if not needs[r.kind] then return end end
+  local r = reasons.fails[1]
+  if r.kind ~= "preAll" then return r.quests or { r.quest }, needs[r.kind] end
+  -- A positive preAll accepts a completed exclusive alternative (Rules.reasons).
+  local ids = { r.quest }
+  for _, raw in ipairs(list(q.preAll)) do
+    if raw == r.quest then
+      local p = Q(raw, side)
+      for _, id in ipairs(list(p and p.exclusive)) do ids[#ids + 1] = id end
+    end
+  end
+  return ids, "complete"
+end
+
+-- A branch plays its quest steps on private overlays. A turn-in must also hide
+-- that id from the original log. Do not copy the character's whole done set.
+local function search(env, q)
+  local sim = setmetatable({}, { __index = env })
+  if env.done then sim.done = setmetatable({}, { __index = env.done }) end
+  if env.log then
+    sim.log = setmetatable({}, { __index = function(_, id)
+      if not (sim.done and rawget(sim.done, id)) then return env.log[id] end
+    end })
+  end
+  return { env = sim, todo = { { id = q.id } }, target = q, depth = 0, away = 0, path = {} }
+end
+
+local function play(job, s, goal, q, held)
+  local id = q.id
+  local action = held and "turnIn" or goal.action
+  local step = stepFor(job, q, action)
+  local sim = s.env
+  if action == "take" then
+    if not sim.log then return end
+    sim.log[id] = "active"
+  else
+    if not sim.done then return end
+    sim.done[id] = true
+    if sim.log then sim.log[id] = nil end
+  end
+  s.depth = s.depth + 1
+  s.path[s.depth] = step
+  if step.away then s.away = s.away + 1 end
+  -- Recheck the entire parent after each completion. This both shares ancestors
+  -- between branches of preAll and catches exclusions introduced by this step.
+  s.todo[#s.todo + 1] = { undo = step, restore = held and not NS.Rules.inLog(job.env, id) }
+  s.todo[#s.todo + 1] = goal.parent
+end
+
+local function undo(s, op)
+  local step = op.undo
+  if step.action == "take" then s.env.log[step.id] = nil
+  else s.env.done[step.id] = nil end
+  if op.restore then s.env.log[step.id] = "active" end
+  if step.away then s.away = s.away - 1 end
+  s.path[s.depth] = nil
+  s.depth = s.depth - 1
+end
+
+-- One stack operation. Enumerate choices, not just the locally cheapest child:
+-- a longer child can share work with another requirement. A local route always
+-- beats a detour; amongst routes of the same kind keep the fewest steps.
+local function visit(job, s)
+  local goal = table.remove(s.todo)
+  if goal.undo then undo(s, goal); return end
+  if s.localBest and s.away > 0 then return end
+  if s.best and (s.localBest or s.away > 0) and s.depth >= #s.best then return end
+  local id = goal.id
+  if notYet(id, job.env) then return end
+  local sim = s.env
+  local q = Q(id, sim.side)
+  if not q then return end
+  local state, reasons = NS.Rules.state(q, sim)
+  if reasons.ignored or reasons.failed then return end
+  if goal.parent and (state == "ready" or state == "active") then
+    play(job, s, goal, q, true)
+  elseif state == "open" then
+    if goal.parent then
+      if goal.action ~= "turnIn" then play(job, s, goal, q, false) end
+    else
+      s.best, s.localBest = {}, s.away == 0
+      for i, step in ipairs(s.path) do s.best[i] = step end
+    end
+  elseif state == "locked" then
+    local ids, action = choices(q, reasons, sim.side)
+    if not ids then return end
+    for i = #ids, 1, -1 do
+      local parent = goal
+      while parent and parent.id ~= ids[i] do parent = parent.parent end
+      if not parent then s.todo[#s.todo + 1] = { id = ids[i], action = action, parent = goal } end
+    end
+  end
+end
+
+local function record(job, s)
+  local route, q, env = s.best, s.target, job.env
+  if not route then return end
+  job.routes[q.id] = route
+  if #route == 0 then
+    addQuest(job.now, q, env)
+    if Now.isNear(q, env.level) then addQuest(job.near, q, env) end
+  end
+  if s.localBest then
+    -- Now and near use the journal's home zone. To pick up this quest locally
+    -- its own giver must also be here, or have no known location. A remote
+    -- pickup alone isn't an outside prerequisite that locks a quest line.
+    if not stepFor(job, q, "take").away then addQuest(job.reachable, q, env) end
+    return
+  end
+  addQuest(job.shut, q, env)
+  local outside = {}
+  for _, step in ipairs(route) do
+    if step.away then outside[#outside + 1] = step.id .. step.action end
+  end
+  local key = table.concat(outside, ",")
+  local line = job.bySteps[key]
+  if not line then
+    line = bucket()
+    job.bySteps[key] = line
+    job.lines[#job.lines + 1] = line
+  end
+  if not line.steps or #route < #line.steps then line.id, line.steps = q.id, route end
+  addQuest(line, q, env)
+end
+
+local function advance(job)
+  if job.search then
+    visit(job, job.search)
+    if #job.search.todo == 0 then
+      record(job, job.search)
+      job.search = nil
+    end
+    return
+  end
+  local ids = job.zone and (job.targets or job.zone.quests)
+  local id = ids and ids[job.index]
+  if not id then job.ready = true; return end
+  job.index = job.index + 1
+  if job.seen[id] then return end
+  job.seen[id] = true
+  local q = Q(id, job.env.side)
+  -- Explicit comparison targets already passed the verified band test.
+  if q and (job.targets or not NS.Rules.isGrey(q, job.env)) then job.search = search(job.env, q) end
+end
+
+local function step(job, budget)
+  local used = 0
+  budget = math.max(1, floor(tonumber(budget) or ZoneOffer.BUDGET))
+  while not job.ready and used < budget do
+    advance(job)
+    used = used + 1
+  end
+  return not job.ready, used
+end
+
+function ZoneOffer.start(zoneKey, env, targets)
+  -- Even the diagnostic "show not in game" switch cannot make these offers.
+  env = setmetatable({ showNotInGame = false }, { __index = env })
+  local zone = Z(zoneKey, env.side)
+  if zone and NS.Model.placeHidden(zoneKey, zone) then zone = nil end
+  return { zoneKey = zoneKey, zone = zone, targets = targets, env = env, index = 1, seen = {}, step = step, ready = false,
+    now = bucket(), near = bucket(), reachable = bucket(), shut = bucket(), routes = {}, lines = {}, bySteps = {} }
+end
+
+-- Book comparison. Only the ordinary quest-level survey at 36 verified
+-- a cutoff (notes/client-data.md). Do not extrapolate from GetTrivialRange.
+local firstGreen = { [36] = 31 }
+function ZoneOffer.band(level)
+  local low = type(level) == "number" and firstGreen[level + 1]
+  if low then return low, level + 3 end
+end
+
+function ZoneOffer.payout(q)
+  local n = q.reward and q.reward.money
+  if type(n) == "number" then return math.max(0, n) end
+end
+
+local function offerZone(job, key)
+  local z = Z(key, job.env.side)
+  if not z or NS.Model.placeHidden(key, z) then return end
+  local group = z.kind == "raid" and "dungeon" or z.kind or "zone"
+  local now = bucket()
+  now.money, now.moneyUnknown = 0, 0
+  local row = { key = key, group = group, name = NS.Model.zoneName(key, job.env), map = z.map,
+    seen = {}, now = now, routes = {}, opens = {}, pending = {}, both = 0, reasons = {} }
+  if job.low then row.range, row.level, row.earlier, row.other = bucket(), bucket(), bucket(), bucket() end
+  return row
+end
+
+local function scanOffer(job, pair)
+  local key, id, env = pair[1], pair[2], job.env
+  local z = job.byZone[key]
+  if z == nil then
+    z = offerZone(job, key) or false
+    job.byZone[key] = z
+    if z then job.scan[#job.scan + 1] = z end
+  end
+  if not z or z.seen[id] or notYet(id, env) then return end
+  z.seen[id] = true
+  local q = Q(id, env.side)
+  if not q then return end
+  local state, why = NS.Rules.state(q, env)
+  if why.ignored then return end
+  local band = job.low and type(q.level) == "number" and q.level >= job.low and q.level <= job.high
+  if state == "open" then
+    addQuest(z.now, q, env)
+    local money = ZoneOffer.payout(q)
+    if money then z.now.money = z.now.money + money else z.now.moneyUnknown = z.now.moneyUnknown + 1 end
+    if band then addQuest(z.range, q, env) end
+  elseif band and (state == "soon" or state == "locked" or state == "unknown") then
+    z.pending[#z.pending + 1] = id
+    z.reasons[id] = NS.Rules.stateLine(q, env, state, why)
+  end
+end
+
+-- Each target enters the first successful projection only. Keep the two
+-- overlapping requirements separate. Count all XP at the current level.
+local function classify(job, z, id, route)
+  local q = Q(id, job.env.side)
+  if not route then addQuest(z.other, q, job.env) return end
+  z.opens[id], z.routes[id] = job.level, route
+  if job.level > job.env.level then
+    addQuest(z.level, q, job.env)
+    if #route > 0 then z.both = z.both + 1 end
+  end
+  if #route > 0 then addQuest(z.earlier, q, job.env) end
+end
+
+local function advanceBook(job)
+  if job.index <= #job.pairs then
+    scanOffer(job, job.pairs[job.index])
+    job.index = job.index + 1
+    return
+  end
+  local z = job.scan[job.zone]
+  if not z then job.ready = true return end
+  if not job.path then
+    if #z.pending == 0 then
+      if z.now.n > 0 or next(z.reasons) then job.zones[#job.zones + 1] = z end
+      z.pending, z.seen = nil, nil
+      job.zone, job.level = job.zone + 1, job.env.level
+      return
+    end
+    local env = Now.levelEnv(job.env, job.level)
+    job.path = ZoneOffer.start(z.key, env, z.pending)
+    z.pending, job.target = {}, 1
+  end
+  if not job.path.ready then job.path:step(1) return end
+  local id = job.path.targets[job.target]
+  if not id then job.level, job.path = job.level + 1, nil return end
+  job.target = job.target + 1
+  local route = job.path.routes[id]
+  if route or job.level >= NS.Xp.MAX_LEVEL then classify(job, z, id, route)
+  else z.pending[#z.pending + 1] = id end
+end
+
+local function bookStep(job, budget)
+  local n = 0
+  while not job.ready and n < (budget or ZoneOffer.BUDGET) do
+    advanceBook(job)
+    n = n + 1
+  end
+  return not job.ready, n
+end
+
+function ZoneOffer.compare(env)
+  local low, high = ZoneOffer.band(env.level)
+  local copy = Now.levelEnv(env, env.level)
+  copy.showNotInGame = false
+  return { low = low, high = high, env = copy, level = copy.level, step = bookStep, ready = false,
+    pairs = Now.zoneQuests(copy.side), index = 1, zone = 1, scan = {}, byZone = {}, zones = {} }
 end
 
 -- ---------------------------------------------------------------- the reverse index for Search
@@ -346,6 +672,11 @@ end
 function Now.levelEnv(env, level)
   local e = {}
   for k, v in pairs(env or {}) do e[k] = v end
+  if e.level ~= level then
+    -- The live client's answers describe this character right now, never the projected level.
+    e.effectiveLevel, e.questDifficulty, e.questLevel, e.levelDifficulty = nil, nil, nil, nil
+    e.isTrivial, e.trivial, e.logInfo = nil, nil, nil
+  end
   e.level = level
   return e
 end
@@ -418,18 +749,21 @@ function Now.plainRows(ids, env, opts)
       if ok and type(r) == "table" then
         local name = paint(r.colour, r.name) .. (r.marks ~= "" and (" " .. r.marks) or "")
         local lv = (type(r.level) == "number" and r.level >= 0) and tostring(r.level) or (r.level == -1 and "any" or "?")
-        local xp = r.xp and ((r.xpEst and "~" or "") .. NS.Xp.num(r.xp)) or (r.xpNote == "max" and "-" or "?")
+        local xp = r.xp and NS.Xp.num(r.xp) or (r.xpNote == "max" and "-" or "?")
         local cells = { name }
         if opts.zone then cells[#cells + 1] = M.zoneName(q.home, env) end
         cells[#cells + 1] = lv
         cells[#cells + 1] = r.minLevel and tostring(r.minLevel) or "?"
-        cells[#cells + 1] = xp
+        cells[#cells + 1] = r.xp and NS.Skin and NS.Skin.rewardText and NS.Skin.rewardText("xp", xp) or xp
         cells[#cells + 1] = r.rewardsUnknown and paint("dim", "not known yet") or r.rewards
         cells[#cells + 1] = r.labelText or ""
         cells[#cells + 1] = (r.starts or "?") .. (r.hub and (" (" .. r.hub .. ")") or "")
         cells[#cells + 1] = r.stateText or ""
         local tip = { r.stateText or "" }
-        if r.xpFull then tip[#tip + 1] = "Full XP: " .. NS.Xp.num(r.xpFull) end
+        if r.xpFull then
+          local full = NS.Xp.num(r.xpFull)
+          tip[#tip + 1] = "Full XP: " .. (NS.Skin and NS.Skin.rewardText and NS.Skin.rewardText("xp", full) or full)
+        end
         if r.labelText and r.labelText ~= "" then tip[#tip + 1] = r.labelText end
         tip[#tip + 1] = "Rewards: " .. (r.rewards or "")
         out[#out + 1] = { key = id, quest = id, cols = cells, tip = tip, state = r.state, colour = r.colour }
@@ -439,8 +773,7 @@ function Now.plainRows(ids, env, opts)
   return out
 end
 
--- The details pane as plain lines (when NS.QuestPane is absent): Model.questDetail's rows, a tick or cross on the
--- checklist lines, the mark at the right.
+-- Without QuestPane the checklist still has ticks and crosses. Keep Model's diagnostic rows internal.
 function Now.plainDetail(id, env)
   local M = NS.Model
   if not (M and id) then return {} end
@@ -448,15 +781,13 @@ function Now.plainDetail(id, env)
   if not ok or type(rows) ~= "table" then return { { left = "This quest is not in the data." } } end
   local out = {}
   for _, r in ipairs(rows) do
-    local t = r.text or ""
-    if r.head then
-      out[#out + 1] = { left = t, section = true, right = r.mark or "" }
-    else
+    if r.kind ~= "data" and not (r.head and r.text == "Data") then
+      local t = r.text or ""
       if r.ok == true then t = paint("green", "+ ") .. t
       elseif r.ok == false then t = paint("red", "x " .. t)
       elseif r.kind == "req" then t = "? " .. t end
       if r.kind == "title" then t = paint(r.colour, t) end
-      out[#out + 1] = { left = t, right = r.mark or "", quest = r.quest, wide = r.mark == nil }
+      out[#out + 1] = { left = t, right = "", section = r.head or nil, quest = r.quest, wide = true }
     end
   end
   return out

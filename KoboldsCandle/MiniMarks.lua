@@ -55,7 +55,10 @@ MM.EVERY = 0.2               -- seconds between looks: at most 5 re-placings a s
 MM.MODEL_WAIT = 1.0          -- quest events: the model again at most once a second
 MM.MARK_PX = 14              -- GUESS: a giver mark on the minimap (the maps use 22; the minimap is 198 wide)
 MM.SPOT_PX = 12              -- GUESS: an objective badge with its rim (the maps use 17)
-MM.LEVEL = 5                 -- GUESS: the holder's frame level above Minimap's own (spots +1, givers +2, the rim +3)
+MM.GROUP_R = 44              -- (M1-230) spots of one objective closer than this are one badge and small dots
+MM.BEADS = 120               -- the most beads of dotted lines on the minimap
+MM.LEVEL = 5                 -- GUESS: the holder's frame level above Minimap's own (a group's small dots +1, the
+                             -- badges of places +2, givers +3, the rim +4; M1-230: a badge covers another group's line)
 MM.CAP = 60                  -- marks drawn at most (givers first)
 MM.HINT = "Click: show in Candle"
 MM.SPOT_HINT = "Click: open the quest in Candle"
@@ -609,6 +612,11 @@ end
 function MM.tipOf(d)
   local Mk, e = NS.Marks, env()
   local rows
+  if d.kind == "pin" then
+    rows = {}
+    for _, text in ipairs(NS.Pins.tip(d.src)) do rows[#rows + 1] = { text = text } end
+    return rows
+  end
   if d.kind == "giver" then rows = Mk.giverTip(d.src, e, d.rim and MM.RIM_HINT or MM.HINT)
   else
     rows = Mk.spotTip(d.src, e)
@@ -620,7 +628,7 @@ end
 -- A giver: Candle's window at that zone showing that giver's quests (as a mark on the game's map does,
 -- WorldMap.openMarker). A place: Candle's window with that quest open.
 function MM.open(d)
-  if not isTable(d) then return nil end
+  if not isTable(d) or d.kind == 'pin' then return nil end
   local W = NS.Window
   if d.kind == "giver" then
     local s = d.src
@@ -651,7 +659,16 @@ local model = { at = -1, dirty = true, m = nil, zone = nil, map = nil }
 local last = { zone = false, map = false, env = false, open = false, merge = false, lay = {},
   px = false, py = false, zoom = false, inside = false, rot = false, facing = false, w = false, h = false, shape = false,
   radius = false, mPx = false, level = false }
+-- Saved pins share the placement budget. Re-read only after a move or pin change.
+local hovered
+function MM.hoverQuest(id)
+  hovered = id
+  for _, d in ipairs(MM.view.marks) do
+    if d.kind == "spot" then info[d.frame].badge:Ring(id and id == d.src.quest or false) end
+  end
+end
 local lastSig = false
+if NS.Pins and isFn(NS.Pins.onChange) then NS.Pins.onChange(function() lastSig = false end) end
 MM.lastWhy = false
 local spinStart, spinStop      -- the per-frame turning (M1), below
 
@@ -781,12 +798,26 @@ local function place(why)
     local f = frameAt(n + 1)
     if not f then return false end
     n = n + 1
-    local edgeOf = kind == "giver" and mPx / 2 or sPx / 2
+    local edgeOf = kind == "pin" and mPx or kind == "giver" and mPx / 2 or sPx / 2
     local d = { kind = kind, src = src, x = x, y = y, rim = rim == true, zone = zone, frame = f, e = ex, n = ny, edge = edgeOf }
-    local fi, size, lvl
-    if kind == "giver" then
+    local fi, size, lvl = info[f]
+    if fi.role == "pin" and kind ~= "pin" then call(fi.pin, "Hide") call(f, "SetMouseClickEnabled", true) end
+    if kind == "pin" then
+      size, lvl = mPx, base
+      if not fi.pin then
+        local ok, pin = pcall(CreateFrame, "Frame", nil, f)
+        if not ok then n = n - 1 return false end
+        fi.pin = pin
+      end
+      fi.badge:Hide()
+      call(fi.mark.frame, "Hide")
+      fi.role, fi.how = "pin", src.kind
+      call(f, "SetMouseClickEnabled", false)
+      call(f, "SetMouseMotionEnabled", true)
+      NS.Pins.dress(fi.pin, src, size, f, size / 2, size / 2)
+    elseif kind == "giver" then
       fi = asGiver(f)
-      size, lvl = mPx + 2, base + (rim and 3 or 2)
+      size, lvl = mPx + 2, base + (rim and 4 or 3)
       if fi.look1 ~= src.mark or not sameColour(fi.look2, src.colour) or fi.lookPx ~= mPx then
         fi.how = fi.mark:Set(src.mark, src.colour, mPx)
         fi.mark:SetCount(nil)
@@ -794,15 +825,16 @@ local function place(why)
       end
     else
       fi = asSpot(f)
-      size, lvl = sPx, base + (rim and 3 or 1)
+      size, lvl = sPx, nil                         -- its level comes with its group, once every mark is placed
       if fi.look1 ~= src.kind or not sameColour(fi.look2, src.colour) or fi.lookPx ~= sPx then
         fi.how = fi.badge:Set(src.kind, src.colour, sPx)
         fi.look1, fi.look2, fi.lookPx = src.kind, src.colour, sPx
       end
+      d.initial = m.initials and m.initials[src.quest]
     end
     d.how = fi.how
     if fi.size ~= size then call(f, "SetSize", size, size) fi.size = size end
-    if fi.lv ~= lvl then call(f, "SetFrameLevel", lvl) fi.lv = lvl end
+    if lvl and fi.lv ~= lvl then call(f, "SetFrameLevel", lvl) fi.lv = lvl end
     if fi.x ~= x or fi.y ~= y then
       call(f, "ClearAllPoints")
       call(f, "SetPoint", "CENTER", h0, "CENTER", x, y)
@@ -838,6 +870,68 @@ local function place(why)
   if open and not openShown and nearest then
     local rx, ry = G.clamp(nearest.x, nearest.y, half, shape, nearest.kind == "giver" and edge or sPx / 2)
     if put(nearest.kind, nearest.src, rx, ry, true, nearest.e, nearest.n) then rim = 1 end
+  end
+  if NS.Pins and isFn(NS.Pins.onMap) and n < MM.CAP then
+    local pins = NS.Pins.onMap(map)
+    -- One nearby place per subject before spending remaining slots on repeats.
+    local more = {}
+    for _, pin in ipairs(pins) do
+      local seen = false
+      for _, p in ipairs(NS.Pins.spotsOf(pin)) do
+        local x, y, _, ex, ny = at(p[1], p[2])
+        if G.inside(x, y, half, shape, mPx) then
+          if seen then more[#more + 1] = { pin, x, y, ex, ny }
+          else put("pin", pin, x, y, false, ex, ny) seen = true end
+        end
+        if n >= MM.CAP then break end
+      end
+      if n >= MM.CAP then break end
+    end
+    for _, p in ipairs(more) do
+      if not put("pin", p[1], p[2], p[3], false, p[4], p[5]) then break end
+    end
+  end
+  -- (M1-230, the owner's chosen picture) The groups, once every mark has its place: the nearby spots of one objective
+  -- are ONE badge and small dots, a pinned subject's one badge and small squares; a dotted line only where there is
+  -- room for a bead between a dot and its badge. A dotted line has a fixed bearing, so while the minimap turns every
+  -- spot keeps its whole badge. A badge told the same thing as last time lays nothing out (the marks move together
+  -- as the character walks).
+  do
+    local Mk, K = NS.Marks, NS.Skin
+    local spots, spotAt, pins, pinAt = {}, {}, {}, {}
+    for _, d in ipairs(drawn.marks) do
+      if d.kind == "spot" then
+        spotAt[#spotAt + 1] = d
+        spots[#spots + 1] = { x = d.x, y = d.y,
+          key = (not rot and not d.rim and d.initial) and Mk.groupKey(d.src.quest, d.src.objective, d.src.kind) or nil,
+          halfW = d.initial and #d.initial > 1 and K.flagBox(sPx, #d.initial) / 2 or nil }
+      elseif d.kind == "pin" and NS.Pins.SYMBOL[d.src.kind] then
+        pinAt[#pinAt + 1] = d
+        pins[#pins + 1] = { x = d.x, y = d.y, key = (not rot) and d.src.id or nil }
+      end
+    end
+    local grouped = { badges = 0, dots = 0, beads = 0 }
+    if #spots > 0 then
+      local fw, fh = K.flagBox(sPx)
+      local out = Mk.grouping(spots, { radius = MM.GROUP_R, halfW = fw / 2, halfH = fh / 2, from = 6, step = 5,
+        budget = MM.BEADS })
+      for i, d in ipairs(spotAt) do
+        local fi = info[d.frame]
+        fi.badge:Group(d.initial, out[i] or nil)
+        fi.badge:Ring(hovered ~= nil and hovered == d.src.quest)
+        -- a badge one level above the small dots and their lines; told only when it changes
+        local lvl = base + (d.rim and 4 or (out[i] and 1 or 2))
+        if fi.lv ~= lvl then call(d.frame, "SetFrameLevel", lvl) fi.lv = lvl end
+        if out[i] then grouped.dots, grouped.beads = grouped.dots + 1, grouped.beads + #out[i].dots
+        else grouped.badges = grouped.badges + 1 end
+      end
+    end
+    if #pins > 0 then
+      local out = Mk.grouping(pins, { radius = MM.GROUP_R, halfW = mPx * 0.85, halfH = mPx / 2, from = 6, step = 5,
+        budget = MM.BEADS })
+      for i, d in ipairs(pinAt) do NS.Pins.group(info[d.frame].pin, d.src, out[i] or nil) end
+    end
+    drawn.grouped = grouped
   end
   for i = n + 1, #pool do hideFrame(pool[i]) end
   stats.givers, stats.spots, stats.rim, stats.why = ng, ns, rim, why or "look"
@@ -992,7 +1086,7 @@ function MM.set(on)
 end
 
 ---------------------------------------------------------------------------------------------------------------
--- /candle mini (the word "minimap" belongs to the minimap button, WindowEntry.lua)
+-- /candle mini
 ---------------------------------------------------------------------------------------------------------------
 
 local function radiusTable(t)

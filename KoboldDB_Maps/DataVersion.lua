@@ -4,4 +4,4 @@
 KoboldDB = KoboldDB or {}
 KoboldDB.raw = KoboldDB.raw or {}
 KoboldDB.raw.versions = KoboldDB.raw.versions or {}
-KoboldDB.raw.versions["Maps"] = { version = 2026121301, built = "2026-12-14", client = "1.60.1.71346", hash = "50bfe01ec231d2c9" }
+KoboldDB.raw.versions["Maps"] = { version = 2026121503, built = "2026-12-15", client = "1.60.1.71427", hash = "d029e684ac11cefc" }

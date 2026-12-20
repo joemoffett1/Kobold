@@ -2,7 +2,8 @@
 
 # Notice
 
-Kobold's Candle is free software under the GNU General Public License, version 3 (see `LICENSE`). It is
+Kobold's Candle is free software under the GNU General Public License, version 3 (see `LICENSE`), with one
+exception: the font file named under "The small text's face" below is not ours to license. It is
 not made or endorsed by the Questie team, Wowhead or Blizzard Entertainment. It does not use the Questie name
 or logo as its own.
 
@@ -14,11 +15,18 @@ scripts of the Kobold DB workshop (`kobold-db`, GPLv3), which carries these same
 
 | Project | Repository | Commit used | What is used |
 |---|---|---|---|
-| QuestieDB | <https://github.com/Questie/QuestieDB> | `e1652ce62113c152da682baf2d6fb85f1396bcfb` (2026-11-16) | `data/Forever/*`, the Forever correction layers in `src/corrections/Forever/`, the enums in `src/corrections/enum/`, `src/meta/*`, `support/Forever/` (zone maps, dungeons, quest XP). The workshop's `build/quests/dump_questiedb.lua` loads them through QuestieDB's own offline emulator (`emulator/`). |
-| Questie | <https://github.com/Questie/Questie> | `d0fe9218e9eb161d430841824a0fd1a20d44c371` (2026-11-16) | `Database/Corrections/QuestieQuestBlacklist.lua` (quests left out), `Localization/lookups/lookupZones.lua` and `lookupQuestCategories.lua` (English zone and category names), and the availability rules of `Database/QuestieDB.lua` (`QuestieDB.IsDoable`, `IsPreQuestGroupFulfilled`, `IsPreQuestSingleFulfilled`), whose meaning `KoboldsCandle/Rules.lua` follows. |
+| QuestieDB | <https://github.com/Questie/QuestieDB> | `736bca3f9b8bfc67db6f7c05274d73d005e1ba44` (2026-12-11) | `data/Forever/*`, the Forever correction layers in `src/corrections/Forever/`, the enums in `src/corrections/enum/`, `src/meta/*`, `support/Forever/` (zone maps, dungeons, quest XP). The workshop's `build/quests/dump_questiedb.lua` loads them through QuestieDB's own offline emulator (`emulator/`). |
+| Questie | <https://github.com/Questie/Questie> | `625611b1052d54c728ba408a5c12b1d86c18e8d3` (2026-12-11) | `Database/Corrections/QuestieQuestBlacklist.lua` (quests left out), `Localization/lookups/lookupZones.lua` and `lookupQuestCategories.lua` (English zone and category names). |
 
-The exact commits of the last build are in the workshop's `sources/VERSIONS.json` and in the data itself
+The two source commits for the quest data are in the workshop's `sources/VERSIONS.json` and in the data itself
 (`DB.meta`). The workshop's `build/quests/setup_sources.py` fetches them.
+
+Candle's `KoboldsCandle/Rules.lua` follows QuestieDB's field comments in `src/meta/questMeta.lua` at
+`4dbb82440a27856f8dccf57094a5d792cdc7cc9b` and Questie's availability checks in `Database/QuestieDB.lua`
+(`QuestieDB.IsDoable`, `IsPreQuestGroupFulfilled`, `IsPreQuestSingleFulfilled`) at
+`da56b36c54ca4777c1d4747bdb9c009b37560307`. On 2026-11-17 we checked the rules again against QuestieDB
+`e1652ce62113c152da682baf2d6fb85f1396bcfb` and Questie `d0fe9218e9eb161d430841824a0fd1a20d44c371`
+(see `notes/rules-check.md`).
 
 Licence note, from both projects' `LICENSE.md`: they historically had no licence; the Questie team is fine
 with others copying the code and data under the GPLv3 terms, but cannot promise that every historic contributor
@@ -31,10 +39,11 @@ seed's own licence copies are in `seed/licenses/`.
 
 ## Reward facts: Wowhead
 
-Reward items, money, XP where QuestieDB has none, reputation gains and quest type tags come from Wowhead's
+The workshop checks quest rewards, XP, reputation and quest types against Wowhead's
 WoW Forever quest pages (<https://www.wowhead.com/forever/quests>), read off-game by
 the workshop's `build/quests/fetch_wowhead_quests.py`. Only facts are kept (its `wowhead/quests.json`); no description, dialogue or user
-text is saved.
+text is saved. Only individually approved exceptions may ship on Wowhead evidence alone. The workshop lists
+these limits in `seed/last_resort.json`.
 
 ## Escort routes: CMaNGOS classic-db
 
@@ -47,8 +56,10 @@ licence as read. The routes have not been compared with WoW Forever.
 ## Map pieces: the game client's own tables
 
 The map reveal table (`KoboldDB/DataMaps.lua`, in the data addon) is built from the WoW Forever client's map tables
-(`WorldMapOverlay`, `WorldMapOverlayTile`, `UiMapArt`, `UiMapXMapArt`, build 1.60.1.70938) as published by
-<https://wago.tools>. No map pictures are shipped: the addon draws the game's own textures.
+(`WorldMapOverlay`, `WorldMapOverlayTile`, `UiMapArt`, `UiMapXMapArt`), read from the installed game client by the
+Kobold DB workshop (build 1.60.1.71427 since 2026-12-15; until 2026-12-12 as published by <https://wago.tools>). The
+build in use is in the data itself (`revealMeta`). No map pictures are shipped: the addon draws the game's own
+textures.
 
 ## Dungeon map layouts: TerrainWorldMap
 
@@ -56,7 +67,7 @@ For the dungeons new in WoW Forever the game has no map picture. Candle puts the
 minimap's own pieces in the player's client. Where each piece sits is from the layout data of **TerrainWorldMap**
 (<https://github.com/Dramacydal/TerrainWorldMap>, MIT licence, Copyright (c) 2026 Dramacydal, commit
 `f4634d1cd579ef102feb4d7fd7cb67ace719bb99`; TerrainWorldMap started life as Yatlas, by Boo Diddly). Which piece
-files exist is the game client's own table (`WMOMinimapTexture`, as published by <https://wago.tools>). The Kobold
+files exist is the game client's own table (`WMOMinimapTexture`, read from the installed game client). The Kobold
 DB workshop reads the layout at build time only, checks every piece against the client's table and ships the
 result in the optional data folder `KoboldDB_Maps`; its `NOTICE.md` carries the same credit with the licence as
 read. None of TerrainWorldMap's code or pictures is used, and no map picture is shipped.
@@ -72,18 +83,26 @@ twelve tiles make a painted cave map are from the data tables of **OpenMap**
 `CaveMinimap.lua`, `Caves.lua`). Its licence covers its code, data tables and tools and not its own textures:
 none of OpenMap's pictures or code is used, and an entry that points at one of its own pictures is left out.
 A ground square ships only where TerrainWorldMap's list (above) names the same file; every cave picture is
-checked against the game client's own table (`WMOMinimapTexture`, as published by <https://wago.tools>). The
+checked against the game client's own table (`WMOMinimapTexture`, read from the installed game client). The
 Kobold DB workshop reads the tables at build time and ships the result in the optional data folder
 `KoboldDB_Maps`; its `NOTICE.md` carries the same credit with the licence as read. The way a cave picture is
 drawn (two wrap words, a smooth filter, a turn, a crop outside the picture) and the limit of 64 ground pieces at
 a time follow what OpenMap does; no code was copied.
 
+## Encounter guides and boss notes
+
+The guides are original writing. Observed casts and encounter details summarize data from **Efficient Games**
+(<https://efficient.games>), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), from
+[EG Link output](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be3) aggregated by Kobold DB. Spell
+names come from Blizzard Entertainment's client data. Unverified guidance on Miner Johnson and Onyxia draws on
+**CMaNGOS classic-db** (GPLv3, the commit named under "Escort routes"). No scripts or dialogue are reproduced.
+
 ## Boss places in the new dungeons: Efficient Games (EG Link)
 
-The boss marks on the maps of six dungeons new in WoW Forever say where other players met each boss. Those
+The boss marks on the maps of eight dungeons new in WoW Forever say where other players met each boss. Those
 places are **data from Efficient Games** (<https://efficient.games>), licensed under CC BY 4.0
 (<https://creativecommons.org/licenses/by/4.0/>), from the output of its EG Link addon
-(<https://github.com/JIVESCORP/eg-link-output-wowf>, commit `1bf749ba19be7e699822d6587db0cb85b1b0bc3b`): where
+(<https://github.com/JIVESCORP/eg-link-output-wowf>, commit `4168be383450c5ffe20ee12fbcd751c2c7ba6c65`): where
 its players' combat logs say a boss fight began. The Kobold DB workshop merged them across client builds and
 thinned them to one point per boss, and ships the result in the optional data folder `KoboldDB_Maps`; its
 `NOTICE.md` carries the same credit and the licence text. Candle changes nothing of it: it draws each point on
@@ -105,7 +124,8 @@ the licence as read:
 - **Which piece of the world each painted floor shows** (so that a position can be put on a picture): the game's
   own table `UiMapAssignment` of a later version of the game (© Blizzard Entertainment), as exported by
   <https://wago.tools> and taken from **Questie's repository** (<https://github.com/Questie/Questie>, commit
-  `d0fe9218e9eb161d430841824a0fd1a20d44c371`). Not seen in game: that these boxes fit WoW Forever's pictures.
+  `d0fe9218e9eb161d430841824a0fd1a20d44c371` originally). The current data commit above contains identical
+  `UiMapAssignment` and `UiMap` floor files. Their fit to WoW Forever's pictures still needs checking in game.
 - **Which floor a boss is on, for 50 bosses** whose place the pictures of several floors hold: the floor number,
   and nothing else, from the addon **DungeonJournal by Exehn** (version 2.1.0; it states no licence; used by the
   owner's decision of 2026-11-28). The mark's hover says "Floor from the dungeon journal addon, not seen by us."
@@ -130,6 +150,30 @@ a quest asks for names the quest, and which creature is which boss fight comes f
 `KoboldsCandle/CandleUI.lua` is the widget kit of Kobold's Shiny (`LedgerUI.lua`), the owner's own earlier
 addon, copied and renamed. The copy is GPLv3 inside Kobold's Candle; Kobold's Shiny is not affected.
 
+## The small text's face: Expressway (licence NOT settled)
+
+`KoboldsCandle/Fonts/Expressway.ttf` is the typeface **Expressway** (the file names itself "Expressway Rg Bold",
+version 2.100), drawn by **Ray Larabie** and published by **Typodermic Fonts** (<https://typodermicfonts.com>).
+Kobold's Candle sets its small text in it since 2026-12-16. The file is a byte-for-byte copy of the one the
+Details addon carries (`Details/fonts/Expressway.TTF`); nothing in it was changed.
+
+**Kobold's Candle holds no licence to ship this file.** Stated plainly:
+
+- The file's own copyright line reads: "(c) 2005 Typodermic. Do not distribute."
+- Typodermic's free desktop licence, as read on the maker's own licence page on 2026-12-16, does not cover putting
+  the font inside software, an app or a game, and does not cover sharing the font file. An addon folder that
+  carries the file does both.
+- The font is **not** under the GPLv3 that covers the rest of Kobold's Candle. The GPL gives nobody a right to
+  copy, change or pass on this file; only its maker can.
+- Other addons carry the same file. That is not a licence.
+
+The owner of Kobold's Candle decided on 2026-12-16 to ship the face, having been told the above. **Before the
+addon is next published, one of two things has to happen:** a licence from Typodermic that covers embedding the
+font in the addon and handing the file on with it, with its terms written here; or the file is replaced by an
+open twin with the same letter widths (EUI Highway, made by the authors of the EllesmereUI addon and released by
+them under the SIL Open Font License 1.1), with its licence text shipped beside it and its credit here. Until
+then the file must not go into the public repository.
+
 ## Game API
 
 The client calls Kobold's Candle uses were checked against Blizzard's own interface source for WoW Forever
@@ -151,6 +195,56 @@ We credit everything we use from anyone: data, text, a file layout, a method, co
 not its licence asks for it.
 
 ## Where the data comes from
+
+### Wowhead Forever recipe item sources
+
+Missing recipe item sources come from Wowhead's cached Forever profession lists (https://www.wowhead.com).
+
+- Where: https://www.wowhead.com/forever/skills/professions
+- Licence: No licence. Counted last-resort facts approved in P3-027-D1.
+- Version used: Kobold's Shiny cached wowhead/*.json, d1a57c461bd5ece3eeed6795c2983bb531fdbdc6. Selected IDs and kinds in seed/shiny_places.json.
+- What we take: Only missing recipe item source kinds and IDs. No names, text, prices, rates or positions.
+- Kind of source: `last` (`wowhead-places` in the workshop's database)
+
+### Recipe requirements observed in World of Warcraft Forever
+
+Trainer requirements checked by the owner in World of Warcraft Forever, by Blizzard Entertainment.
+
+- Where: seed/shiny_learning.json
+- Licence: Our own observations under GPLv3. The game is Blizzard Entertainment's.
+- Version used: Kobold's Shiny notes/game-facts.md, in-game trainer checks recorded before the move.
+- What we take: The owner's four trainer skill checks. Archived trainer-window records in the same file are credited to the Kobold collector.
+- Kind of source: `game` (`shiny-owner` in the workshop's database)
+
+### Wowhead Forever profession lists
+
+Missing trainer skill requirements and fees, and that a trainer teaches a recipe where nothing else says so, come from Wowhead's cached Forever profession lists (https://www.wowhead.com).
+
+- Where: https://www.wowhead.com/forever/skills/professions
+- Licence: No licence. Only counted last-resort facts approved by the owner in P3-027-D1.
+- Version used: Kobold's Shiny cached wowhead/*.json, d1a57c461bd5ece3eeed6795c2983bb531fdbdc6. Selected numbers in seed/shiny_learning.json.
+- What we take: Only missing trainer learn skills and fees, and (P3-082) that a trainer teaches a recipe where its cached fee is the only evidence of it. Never NPCs, colour thresholds, text, item requirements or indicators of new recipes.
+- Kind of source: `last` (`wowhead-recipes` in the workshop's database)
+
+### Artisan crate rewards observed in World of Warcraft Forever
+
+Artisan crate rewards observed by the owner in World of Warcraft Forever, by Blizzard Entertainment.
+
+- Where: notes/parts.md (Merchant's Favor)
+- Licence: Our own readings under GPLv3. The game is Blizzard Entertainment's.
+- Version used: Horde hand-ins in the Barrens on 2026-11-15, recorded in Kobold's Shiny.
+- What we take: The owner saw 20 Favor and 10 silver for a white sealed Artisan crate and 40 Favor and 20 silver for a green one. Empty and sealed crates are matched by tier and quality.
+- Kind of source: `game` (`artisan-handin` in the workshop's database)
+
+### World of Warcraft Forever combat log measurements
+
+Measured by Kobold DB from local combat logs of World of Warcraft Forever, by Blizzard Entertainment.
+
+- Where: seed/boss_positions.json and collected/proc-count.json (optional workshop input)
+- Licence: Our own readings under GPLv3. World of Warcraft is Blizzard Entertainment's.
+- Version used: Item proc imports must match the workshop client build. Boss positions use the first eligible advanced reading per fight in the owner's Forever logs (format 22, project 18).
+- What we take: Boss positions in KoboldDB_Maps/DataDungeonBosses.lua from our own advanced combat logs. Item proc rates measured from anonymous counts of the wearer's activations and eligible triggers in complete encounters. Only resolved rates with at least 200 activations can replace simulator estimates. No raw log enters the workshop.
+- Kind of source: `game` (`combat-log` in the workshop's database)
 
 ### The game, read by the Kobold addons
 
@@ -178,8 +272,8 @@ Read from the World of Warcraft: Forever client's own cache files on the owner's
 
 - Where: collected/cache/ (this repository), copied from the game folder's Cache/ by build/cache_copy.py
 - Licence: the owner's own client's files; the game and its text are Blizzard Entertainment's, no licence asked or given
-- Version used: build 1.60.1.71139, copied 2026-11-26 (collected/cache/build-71139/20261127-043234, the folder name is the time in UTC); the copy of build 1.60.1.71037 of 2026-11-22 is kept for the reader's test
-- What we take: The server's answers the client kept, read by build/cache_read.py. What ships since 2026-11-26 (ticket P3-038, build/quests/cache_facts.py): from the quest records, a quest's required level, type tag, reward (items, choices, money) and reputation, the zone a new dungeon's quest is filed under and the steps of a quest series, each only where the value shipped from Wowhead alone before; money and reputation tiers are turned into figures with the client's own tables of the same build. Since 2026-11-29 (ticket P3-024) the description ships in the text part, KoboldDB_Text, as the record holds it (the markers $N, $C, $R, $G unfilled). Kept in the workshop only: the quest records' other texts (objectives summary, event line); the creature and game object records; everything else, compared with what we know (build/cache_check.py, reports/cache-vs-known.md, reports/cache-71139-vs-shipped.md). Since ticket M1-052 (2026-12-13) also, in the workshop only (table quest_objective): what each quest's objectives ask for and how many, as the record states it; not shipped yet. Since the third review of ticket M1-041 (2026-12-13) the creature records' type (Beast, Humanoid...) and family (Wolf, Cat, Boar...) ship in KoboldDB_Compendium where our collector's sighting and the client's Creature table have none.
+- Version used: build 1.60.1.71427, copied 2026-12-15 (collected/cache/build-71427/20261215-162854 UTC, primary quest and hotfix copy). The same day's 20261215-162651 copy also contributes creature and presence evidence. For absent IDs only, collected/cache/build-71346/20261212-221717 (2026-12-12) supplies prior confirmations, quest texts, otherwise missing objective counts and creature types or families. Older copies 71139 (2026-11-26) and 71037 (2026-11-22) remain for tests and historical presence evidence.
+- What we take: The server's answers the client kept, read by build/cache_read.py. What ships since 2026-11-26 (ticket P3-038, build/quests/cache_facts.py): from the quest records, a quest's required level, type tag, reward (items, choices, money) and reputation, the zone a new dungeon's quest is filed under and the steps of a quest series, each only where the value shipped from Wowhead alone before; money and reputation tiers are turned into figures with the client's own tables of the same build. P3-060 also takes current required levels and type tags over other sources, except direct game readings and impossible levels, and adds explicit missing faction losses. No XP comes from the cache. P3-065 retains 71346 confirmations only for missing quests with unchanged values (including identical reputation tiers). Since 2026-11-29 (ticket P3-024) the description ships in the text part, KoboldDB_Text, as the record holds it (the markers $N, $C, $R, $G unfilled). Kept in the workshop only: the quest records' other texts (objectives summary, event line); unused creature fields and game object records; everything else, compared with what we know (build/cache_check.py, reports/cache-vs-known.md, reports/cache-71139-vs-shipped.md). Since ticket M1-052 (2026-12-13) also, in table quest_objective: what each quest's objectives ask for and how many, as the record states it; counts ship in KoboldDB_Compendium. Since the third review of ticket M1-041 (2026-12-13) the creature records' type (Beast, Humanoid...) and family (Wolf, Cat, Boar...) ship in KoboldDB_Compendium where our collector's sighting and the client's Creature table have none.
 - Kind of source: `cache` (`client-cache` in the workshop's database)
 
 ### The game client's own tables
@@ -188,8 +282,8 @@ Game data from the World of Warcraft: Forever client, © Blizzard Entertainment,
 
 - Where: the installed game client (read-only, build/client/game_tables.py); before 2026-12-12 https://wago.tools/db2/<table>/csv?build=<build>
 - Licence: Blizzard's game data, used as facts; read from the installed game client (until 2026-12-12 as wago.tools published it: "All rights reserved", no terms page found)
-- Version used: build 1.60.1.71346 since 2026-12-12: every held table read from the installed game, read-only (build/client/game_tables.py --into-dbc; the rows the game's file holds only in encrypted parts kept from build 71139, sources/dbc/VERSION.json kept_from_older), hotfix rows from the owner's own client cache (Cache/ADB/enUS/DBCache.bin) of the same build. Before that: build 1.60.1.71139, fetched 2026-11-26 (SpellPower, SpellDuration, SpellRange, SpellAuraOptions, SpellProcsPerMinute, SpellClassOptions and SpellEquippedItems of the same build fetched 2026-12-11, ticket P4-005; RandPropPoints of the same build fetched 2026-12-11, ticket P4-006, when wago.tools had neither ItemRandomProperties nor ItemRandomSuffix for it, and the client has no file for either; ItemBonus, ItemNameDescription, ItemXBonusTree and ItemBonusTreeNode of the same build fetched 2026-12-11, ticket P4-006, second pass); hotfix rows from the owner's own client cache (Cache/ADB/enUS/DBCache.bin) of the same build, copied 2026-11-26; since 2026-12-11 (ticket P3-058, owner's yes M1-021-D3) also tables read straight from the installed game, read-only (build/client/game_tables.py): 34 tables of build 1.60.1.71309 and ArmorLocation of build 1.60.1.71346 (the game had been patched again), in sources/dbc-game-<build>/, their columns named with WoWDBDefs (source wowdbdefs); the hotfix cache, of build 71139, is not laid over them (a hotfix row is laid over only the build it was sent for)
-- What we take: The client's tables (items, spells, recipes, maps, areas, factions, flight points and the rest of the tables in out/kobold.sqlite), the map reveal table (KoboldDB/DataMaps.lua) and, in KoboldDB/DataFlight.lua, the flight points, the flight routes between them with fare and length (TaxiPath, TaxiPathNode) and the world rectangle each map shows (UiMapAssignment). The boss fights of every dungeon and raid, their names and the game's own order (DungeonEncounter), in KoboldDB_Maps/DataDungeonBosses.lua. No map pictures are shipped: an addon draws the game's own textures. Since 2026-12-11 (ticket P4-005, for Kobold's Club) also the spell numbers in the tables spell_detail, spell_effect and spell_cost: each spell's effects and amounts, spell power and attack power shares, tick periods, triggered spells, costs, durations, schools, ranges, levels, stacks, proc chances and the gear a spell needs (SpellEffect, SpellMisc, SpellLevels, SpellPower, SpellDuration, SpellRange, SpellAuraOptions, SpellProcsPerMinute, SpellClassOptions, SpellEquippedItems). Since 2026-12-11 (ticket P4-006, for Kobold's Club) also the stat budget per item level, quality and slot group, table rand_prop_points (RandPropPoints): with an item's own allocations it gives the amount of each stat. And the random suffixes ("of the Monkey"), which in this client are item bonuses: tables item_bonus, item_name_description, item_bonus_tree_node and item_x_bonus_tree (ItemBonus, ItemNameDescription, ItemBonusTreeNode, ItemXBonusTree) and, worked out from them, item_suffix: which suffixes each item can roll and what each gives. The corrections and extra rows the game server sent the owner's client afterwards (hotfix rows) are laid over the tables (build/client/hotfix.py). Since 2026-12-11 (ticket P3-058) also, from tables read from the installed game: the armour, weapon damage, DPS and stat amounts an item's tooltip shows, worked out (table item_tooltip, from ItemArmorQuality, ItemArmorTotal, ItemArmorShield, ArmorLocation and the ItemDamage tables with ItemSparse); spell ranks, descriptions and buff texts (spell_text, Spell); spell radii (spell_radius, SpellRadius); the battlegrounds and their level brackets (battleground, pvp_bracket: BattlemasterList, PvpDifficulty); titles (title, CharTitles); and the unique-equipped limits (item_limit, ItemLimitCategory). Since 2026-12-11 (ticket P4-022, for Kobold's Club) also: which spell each item set gives at how many pieces (table item_set_bonus, ItemSetSpell); the curves item bonus rows name, among them the "Restored" gear's item level by player level (item_bonus_curve, Curve and CurvePoint); the item effect a bonus list gives, such as "of Eluding"'s dodge (item_bonus_effect, ItemBonus and ItemEffect); every area spell effect joined to its two radii (spell_effect_radius, SpellEffect and SpellRadius); which race and class pairs exist (class_base.in_client, CharBaseInfo of build 71309, read from the installed game); and attack power per strength and agility and ranged attack power per agility per class (class_stat_rule, ChrClasses.AttackPowerPerStrength, AttackPowerPerAgility, RangedAttackPowerPerAgility). Since the P4-022 review also the game table gametables/combatratings.txt (file id 1391669, build 71346), copied read-only out of the installed game by build/client/combat_numbers.py --copy-game-tables: what one point of each combat rating is worth (table rating_worth). Since ticket M1-041 (2026-12-13) shipped in KoboldDB_Compendium: talents with names and ranks and the talent trees (TalentTab, SkillLineXTraitTree), playable races and classes, racial traits (SkillLine, SkillLineAbility), factions with their shown flag, battlegrounds and their level brackets, titles, item limits, spell radius, class skills and instance lockouts (marked where nobody saw them in Forever), creature type and family, and per item its armour and weapon DPS.
+- Version used: build 1.60.1.71427 since 2026-12-15, 140 tables read from the installed client plus combatratings.txt. The 106 held tables retain 1,899 rows from 71346 (including older 71139 rows) where parts are encrypted. Hotfixes from collected/cache/build-71427/20261215-162854/ADB/enUS/DBCache.bin only. Previously build 1.60.1.71346 since 2026-12-12: every held table read from the installed game, read-only (build/client/game_tables.py --into-dbc; the rows the game's file holds only in encrypted parts kept from build 71139, sources/dbc/VERSION.json kept_from_older), hotfix rows from the owner's own client cache (Cache/ADB/enUS/DBCache.bin) of the same build. Before that: build 1.60.1.71139, fetched 2026-11-26 (SpellPower, SpellDuration, SpellRange, SpellAuraOptions, SpellProcsPerMinute, SpellClassOptions and SpellEquippedItems of the same build fetched 2026-12-11, ticket P4-005; RandPropPoints of the same build fetched 2026-12-11, ticket P4-006, when wago.tools had neither ItemRandomProperties nor ItemRandomSuffix for it, and the client has no file for either; ItemBonus, ItemNameDescription, ItemXBonusTree and ItemBonusTreeNode of the same build fetched 2026-12-11, ticket P4-006, second pass); hotfix rows from the owner's own client cache (Cache/ADB/enUS/DBCache.bin) of the same build, copied 2026-11-26; since 2026-12-11 (ticket P3-058, owner's yes M1-021-D3) also tables read straight from the installed game, read-only (build/client/game_tables.py): 34 tables of build 1.60.1.71309 and ArmorLocation of build 1.60.1.71346 (the game had been patched again), in sources/dbc-game-<build>/, their columns named with WoWDBDefs (source wowdbdefs); the hotfix cache, of build 71139, is not laid over them (a hotfix row is laid over only the build it was sent for)
+- What we take: The client's tables (items, spells, recipes, maps, areas, factions, flight points and the rest of the tables in out/kobold.sqlite), the map reveal table (KoboldDB/DataMaps.lua) and, in KoboldDB/DataFlight.lua, the flight points, the flight routes between them with fare and length (TaxiPath, TaxiPathNode) and the world rectangle each map shows (UiMapAssignment). The boss fights of every dungeon and raid, their names and the game's own order (DungeonEncounter), in KoboldDB_Maps/DataDungeonBosses.lua. P3-066 inspects Blizzard's minimap pixels and Scholomance model 3293 in place to reject placeholders and assign rooms to the measured pages. No map pictures are shipped: an addon draws the game's own textures. Since 2026-12-11 (ticket P4-005, for Kobold's Club) also the spell numbers in the tables spell_detail, spell_effect and spell_cost: each spell's effects and amounts, spell power and attack power shares, tick periods, triggered spells, costs, durations, schools, ranges, levels, stacks, proc chances and the gear a spell needs (SpellEffect, SpellMisc, SpellLevels, SpellPower, SpellDuration, SpellRange, SpellAuraOptions, SpellProcsPerMinute, SpellClassOptions, SpellEquippedItems). Since 2026-12-11 (ticket P4-006, for Kobold's Club) also the stat budget per item level, quality and slot group, table rand_prop_points (RandPropPoints): with an item's own allocations it gives the amount of each stat. And the random suffixes ("of the Monkey"), which in this client are item bonuses: tables item_bonus, item_name_description, item_bonus_tree_node and item_x_bonus_tree (ItemBonus, ItemNameDescription, ItemBonusTreeNode, ItemXBonusTree) and, worked out from them, item_suffix: which suffixes each item can roll and what each gives. The corrections and extra rows the game server sent the owner's client afterwards (hotfix rows) are laid over the tables (build/client/hotfix.py). Since 2026-12-11 (ticket P3-058) also, from tables read from the installed game: the armour, weapon damage, DPS and stat amounts an item's tooltip shows, worked out (table item_tooltip, from ItemArmorQuality, ItemArmorTotal, ItemArmorShield, ArmorLocation and the ItemDamage tables with ItemSparse); spell ranks, descriptions and buff texts (spell_text, Spell); spell radii (spell_radius, SpellRadius); the battlegrounds and their level brackets (battleground, pvp_bracket: BattlemasterList, PvpDifficulty); titles (title, CharTitles); and the unique-equipped limits (item_limit, ItemLimitCategory). Since 2026-12-11 (ticket P4-022, for Kobold's Club) also: which spell each item set gives at how many pieces (table item_set_bonus, ItemSetSpell); the curves item bonus rows name, among them the "Restored" gear's item level by player level (item_bonus_curve, Curve and CurvePoint); the item effect a bonus list gives, such as "of Eluding"'s dodge (item_bonus_effect, ItemBonus and ItemEffect); every area spell effect joined to its two radii (spell_effect_radius, SpellEffect and SpellRadius); which race and class pairs exist (class_base.in_client, CharBaseInfo of build 71427, read from the installed game); and attack power per strength and agility and ranged attack power per agility per class (class_stat_rule, ChrClasses.AttackPowerPerStrength, AttackPowerPerAgility, RangedAttackPowerPerAgility). Since the P4-022 review also the game table gametables/combatratings.txt (file id 1391669, build 71427), copied read-only out of the installed game by build/client/combat_numbers.py --copy-game-tables: what one point of each combat rating is worth (table rating_worth). Since ticket M1-041 (2026-12-13) shipped in KoboldDB_Compendium: talents with names and ranks and the talent trees (TalentTab, SkillLineXTraitTree), playable races and classes, racial traits (SkillLine, SkillLineAbility), factions with their shown flag, battlegrounds and their level brackets, titles, item limits, spell radius, class skills and instance lockouts (marked where nobody saw them in Forever), creature type and family, and per item its armour and weapon DPS. M1-151 also ships supported class ability names, literal ranks, levels, icons, timings and race masks from the spell tables and SkillLineAbility. Class lessons and teaching items filter the list, with evidence recorded per spell in the ledger.
 - Kind of source: `client` (`client` in the workshop's database)
 
 ### Kobold DB's own rules and lists
@@ -322,6 +416,42 @@ Vendor values from Wowhead's item tooltips (https://www.wowhead.com), shipped by
 - What we take: Nothing that ships from this database. The vendor values Kobold's Shiny ships from Wowhead's item tooltips are kept so the build can count how many of them the game or the client's tables have not replaced yet (seed/last_resort.json, the shiny lines).
 - Kind of source: `qa` (`wowhead-items` in the workshop's database)
 
+### wowsims/forever (the WoW Forever simulator)
+
+Item and enchantment proc rates from wowsims/forever (https://github.com/wowsims/forever), Copyright (c) 2022 wowsims team, MIT.
+
+- Where: https://github.com/wowsims/forever
+- Licence: MIT, Copyright (c) 2022 wowsims team. Read from LICENSE in the pinned checkout.
+- Version used: 9774cb96397cddfccfc6b421bbf4c022c0110050 (2026-12-11), sources/open/wowsims-forever
+- What we take: Item and enchantment proc rates and hidden cooldowns in KoboldDB_Items (M1-099). Read as data from tools/database/overrides/weapon_procs.go, enchant_procs.go and spell_overrides.go, with the evidence tag for each value. The client wins. The combat spell slot chance rule follows tools/database/dbc/enchant.go. For our own combat log measurements (M1-101), the 50 ms grouping and base-speed weighting follow EV-0136. Trigger bits and damage classes follow sim/core/dbcenums/proc_flags.go and tools/database/dbc/spell.go. No simulator code runs.
+- Kind of source: `open` (`wowsims-forever` in the workshop's database)
+
+Its licence text, kept whole as the licence asks (it also ships in `KoboldDB_Items/THIRD-PARTY-LICENCES.txt`):
+
+```text
+MIT License
+
+Copyright (c) 2022 wowsims team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### CMaNGOS classic-db (the original game)
 
 The routes of escort quests (the walk of the person the quest follows), where the bosses of the original dungeons and raids stood in the original game (flagged as not seen in WoW Forever), where the people and objects of those dungeons' quests stood inside them (flagged the same way), and original-game facts kept for checking (vendors, trainers, drops, quest facts, positions inside dungeons), which random suffixes an item could roll in the original game (kept for checking, not seen in WoW Forever), and creatures' armour, resistances and respawn times, objects' locks and starting places (shown in the Compendium, marked as not seen in WoW Forever), from the CMaNGOS classic-db (https://github.com/cmangos/classic-db), GPLv3.
@@ -329,7 +459,7 @@ The routes of escort quests (the walk of the person the quest follows), where th
 - Where: https://github.com/cmangos/classic-db
 - Licence: GPLv3 for the database; the game's own content is excepted. Read from the raw files on 2026-11-22. README.md: "Classic-DB is released under the GPL v3. The file (LICENSE.md) must be a part of any redistributable packages made from this software." and "Classic-DB contains copyrighted materials that are not part of the GPL v3. Informations about copyrighted materials are located in the file (COPYRIGHT.md)." COPYRIGHT.md: "World of Warcraft content and materials are trademarks and copyrights of Blizzard or its licensors. All rights reserved." LICENSE.md is the GNU General Public License, version 3
 - Version used: 13e933726f386399d9820138fbd1123e7cda86c8 (2026-11-21), Full_DB/ClassicDB_1_12_1_z2815.sql.gz
-- What we take: What ships: since 2026-11-27 (ticket P3-015) also the credit for the reward of 83 quests, where its quest row states the same reward as the value that shipped from Wowhead alone (60 rows state that the quest gives nothing, 23 the same item and the same hand-in cost): the shipped value did not change, only whose it is. And the walks of the people escort quests follow (escort routes: positions in the world, in walking order, per quest), by the owner's yes of 2026-11-21 (decision P3-020-D2). They are original-game facts and have not been read in WoW Forever. Which quest a walk belongs to is worked out in our build from three things the database states (the NPC that walks it, the quests that NPC gives, the quests that end by a script event) and checked against QuestieDB's end point of the quest. Also shipped (ticket P3-046, KoboldDB_Maps/DataDungeonBosses.lua, on the owner's rulings P2-048-D1 and P2-049-D1): where a boss of the 20 original dungeons and Onyxia's Lair stands, for the bosses EG Link's players have not fought: one spot per boss (north and west in the world's yards; the height is not shipped), 20 bosses since the review of 2026-12-12 left the six closed raids out (72 with EG Link's data of 2026-12-11 (112 with the data of 2026-11-28, 135 before: players have since fought 63 of those, and their place now comes from EG Link)). Which creature is which boss is worked out in our build (a creature number EG Link names for the fight, the boss's name, or the hand list seed/boss_ties.json); for a fight against several creatures the middle of them ships. Every such place is flagged in the data as the original game's, not seen in WoW Forever. Everything else is kept in the workshop only, as facts (ids, numbers, coordinates): who sells what and limited stock, what trainers teach with fee, skill and level (original-game values), drop tables, quest levels, rewards, givers and enders, and positions inside dungeons: where each creature and object stands inside the 26 original dungeons and raids (north, west and height in the world's yards, 14,682 places; original-game values, not seen in WoW Forever; loaded by ticket P3-042 after the owner's answer to P2-049-D1). No name is taken from it. Its quest and NPC text is a source of its own with its own credit (`cmangos-text`, below), because its README puts the game's text outside the GPL. Since ticket P3-023 its vendor lines (which NPC sells which item, and the stock of a limited line) ship in KoboldDB_Crafts/DataSellers.lua where neither a vendor window we read nor EG Link states the line (8,116 lines on 2026-11-27): the original game's vendors, not seen in WoW Forever, and every such line is labelled so. Since part two of P3-023 also: which NPCs are trainers and of what kind, where no source from WoW Forever says (KoboldDB_Crafts/DataTrainers.lua; its lists of what a trainer teaches do NOT ship: they name the teaching spell and their learn levels are wrong for Forever), and its drops with their designed rates where no source from WoW Forever states a rate (KoboldDB_World/DataDrops.lua): original-game values, not seen in WoW Forever, each labelled so. Since ticket P3-049 also where it puts the creatures and objects that the quests of the 26 original dungeons and raids name (who gives a quest, who takes it, what it wants), inside those dungeons (KoboldDB_Maps/DataDungeonQuests.lua: 395 creatures and objects with 1,011 places on 2026-11-28; a creature or object with more than 8 spawn points inside ships no place, only its count): positions only, no name and no text; original-game values, not seen in WoW Forever, and the file says so. Since ticket P4-006 (2026-12-11, for Kobold's Club) also which random suffixes each of 1,693 items could roll in the original game and how often (item_template.RandomProperty and item_enchantment_template: numbers only, no name), kept in the workshop only (tbl suffix_pool among every source's statements); original-game values, not seen in WoW Forever, and each row's note says so. Nothing of it ships. Kept for checking only (ticket P4-022): its item_template's damage range, armour and stat lines, against which reports/combat-numbers.md and tests/test_kdb_combat_numbers.py check the client-worked item_tooltip; nothing of it ships. Since ticket M1-052 (2026-12-13) also, kept in the workshop only (tables npc_original, object_lock, race_start; label open-old, NOT SEEN IN WOW FOREVER): creatures' armour, six resistances and respawn times (for the creatures the database already has, closed raids left out), which lock an object has (joined to the client's own Lock table for the skill and rank it needs and its keys), and where a new character of each race and class starts. Numbers only; nothing of it ships. Since ticket M1-041 (2026-12-13) these numbers ship in KoboldDB_Compendium, every one marked as the original game's, not seen in WoW Forever: armour (none where it is doubtful), resistances, respawn times, object locks and starting places; and the world-drop lists behind the level bands of chests and containers (P3-061). Still no name and no text. Since the third review of ticket M1-041 (2026-12-13) also a creature's type and family (creature_template's CreatureType and Family), where neither our collector, the client's table nor the game's creature cache has one, marked as the original game's. Since the other reviews of ticket M1-041 (2026-12-13) also where it places each creature, by map (workshop table npc_map_original: ids and counts only): read to leave out a creature that stands only in closed raids, to tie a boss fight to the creature of its name on its instance's map (KoboldDB_Compendium's bossNpc, which ships creature ids only), and for the list of creatures standing on a map (creaturesOn: ids only, the original game's places where no source from WoW Forever places them). Since the sixth round of ticket M1-041 (2026-12-13) also where it places each object, by map (workshop table object_map_original: ids and counts only), and where it places a creature decides closed-raid content: a creature or object cmangos stands only in closed raids is left out whatever stray point another source gives, unless a sighting in WoW Forever stood it elsewhere.
+- What we take: What ships: since 2026-11-27 (ticket P3-015) also the credit for the reward of 83 quests, where its quest row states the same reward as the value that shipped from Wowhead alone (60 rows state that the quest gives nothing, 23 the same item and the same hand-in cost): the shipped value did not change, only whose it is. And the walks of the people escort quests follow (escort routes: positions in the world, in walking order, per quest), by the owner's yes of 2026-11-21 (decision P3-020-D2). They are original-game facts and have not been read in WoW Forever. Which quest a walk belongs to is worked out in our build from three things the database states (the NPC that walks it, the quests that NPC gives, the quests that end by a script event) and checked against QuestieDB's end point of the quest. Also shipped (ticket P3-046, KoboldDB_Maps/DataDungeonBosses.lua, on the owner's rulings P2-048-D1 and P2-049-D1): where a boss of the 20 original dungeons and Onyxia's Lair stands, for the bosses EG Link's players have not fought: one spot per boss (north and west in the world's yards; the height is not shipped), 20 bosses since the review of 2026-12-12 left the six closed raids out (72 with EG Link's data of 2026-12-11 (112 with the data of 2026-11-28, 135 before: players have since fought 63 of those, and their place now comes from EG Link)). Which creature is which boss is worked out in our build (a creature number EG Link names for the fight, the boss's name, or the hand list seed/boss_ties.json); for a fight against several creatures the middle of them ships. Every such place is flagged in the data as the original game's, not seen in WoW Forever. Everything else is kept in the workshop only, as facts (ids, numbers, coordinates): who sells what and limited stock, what trainers teach with fee, skill and level (original-game values), drop tables, quest levels, rewards, givers and enders, and positions inside dungeons: where each creature and object stands inside the 26 original dungeons and raids (north, west and height in the world's yards, 14,682 places; original-game values, not seen in WoW Forever; loaded by ticket P3-042 after the owner's answer to P2-049-D1). No name is taken from it. Its quest and NPC text is a source of its own with its own credit (`cmangos-text`, below), because its README puts the game's text outside the GPL. Since ticket P3-023 its vendor lines (which NPC sells which item, and the stock of a limited line) ship in KoboldDB_Crafts/DataSellers.lua where neither a vendor window we read nor EG Link states the line (8,116 lines on 2026-11-27): the original game's vendors, not seen in WoW Forever, and every such line is labelled so. Since part two of P3-023 also: which NPCs are trainers and of what kind, where no source from WoW Forever says (KoboldDB_Crafts/DataTrainers.lua; its lists of what a trainer teaches do NOT ship: they name the teaching spell and their learn levels are wrong for Forever), and its drops with their designed rates where no source from WoW Forever states a rate (KoboldDB_World/DataDrops.lua): original-game values, not seen in WoW Forever, each labelled so. Since ticket P3-049 also where it puts the creatures and objects that the quests of the 26 original dungeons and raids name (who gives a quest, who takes it, what it wants), inside those dungeons (KoboldDB_Maps/DataDungeonQuests.lua: 395 creatures and objects with 1,011 places on 2026-11-28; a creature or object with more than 8 spawn points inside ships no place, only its count): positions only, no name and no text; original-game values, not seen in WoW Forever, and the file says so. Since ticket P4-006 (2026-12-11, for Kobold's Club) also which random suffixes each of 1,693 items could roll in the original game and how often (item_template.RandomProperty and item_enchantment_template: numbers only, no name), kept in the workshop only (tbl suffix_pool among every source's statements); original-game values, not seen in WoW Forever, and each row's note says so. Nothing of it ships. Kept for checking only (ticket P4-022): its item_template's damage range, armour and stat lines, against which reports/combat-numbers.md and tests/test_kdb_combat_numbers.py check the client-worked item_tooltip; nothing of it ships. Since ticket M1-052 (2026-12-13) also, kept in the workshop only (tables npc_original, object_lock, race_start; label open-old, NOT SEEN IN WOW FOREVER): creatures' armour, six resistances and respawn times (for the creatures the database already has, closed raids left out), which lock an object has (joined to the client's own Lock table for the skill and rank it needs and its keys), and where a new character of each race and class starts. Numbers only; nothing of it ships. Since ticket M1-041 (2026-12-13) these numbers ship in KoboldDB_Compendium, every one marked as the original game's, not seen in WoW Forever: armour (none where it is doubtful), resistances, respawn times, object locks and starting places; and the world-drop lists behind the level bands of chests and containers (P3-061). Still no name and no text. Since the third review of ticket M1-041 (2026-12-13) also a creature's type and family (creature_template's CreatureType and Family), where neither our collector, the client's table nor the game's creature cache has one, marked as the original game's. Since the other reviews of ticket M1-041 (2026-12-13) also where it places each creature, by map (workshop table npc_map_original: ids and counts only): read to leave out a creature that stands only in closed raids, to tie a boss fight to the creature of its name on its instance's map (KoboldDB_Compendium's bossNpc, which ships creature ids only), and for the list of creatures standing on a map (creaturesOn: ids only, the original game's places where no source from WoW Forever places them). Since the sixth round of ticket M1-041 (2026-12-13) also where it places each object, by map (workshop table object_map_original: ids and counts only), and where it places a creature decides closed-raid content: a creature or object cmangos stands only in closed raids is left out whatever stray point another source gives, unless a sighting in WoW Forever stood it elsewhere. M1-099 compares the original proc rates (item_template, spell_template, spell_proc_event and spell_proc_item_enchant) in reports/proc-rates.md. Those rates stay in the workshop.
 - Kind of source: `open-old` (`cmangos` in the workshop's database)
 
 ### The original game's quest and NPC text, as the CMaNGOS classic-db holds it
@@ -494,7 +624,7 @@ Column names of the game's tables from WoWDBDefs, by the WoWDBDefs contributors 
 - Where: https://github.com/wowdev/WoWDBDefs
 - Licence: CC BY-SA 4.0 for its definitions, BSD-3-Clause for its code (no code is used). Read from the raw file on 2026-12-11. LICENSE.md says: "Data" is licensed as CC BY-SA 4.0. "Code" is licensed as BSD-3-Clause. And, among the folders "licensed as CC BY-SA 4.0", "definitions"; the code licence's notice reads "Copyright 2022 WoWDBDefs Contributors". What is taken: the names (and, to check a table file's shape, the order, widths and kinds) of the columns of 35 client tables, used by the workshop's scripts to read the game's own files (build/client/dbd.py). No definition file is copied into the database or an addon; the database's column names are our own and its values are Blizzard's. Share-alike: what is adapted from the definitions and shared must be CC BY-SA 4.0, which is one-way compatible with the GPL version 3 only, not 'or later' (the same finding as for Drop Tables, notes/droptables-licence.md); nothing adapted from them is shared today. Full finding: notes/open-sources.md
 - Version used: dcc52f39eb07829a277f34922e1aaa218acea9aa (master, committed 2026-12-10), LICENSE.md, README.md and definitions/<Table>.dbd for the 35 tables (build/open_fetch.py folder wowdbdefs)
-- What we take: The column names of the client tables read from the installed game that carry none (P3-058, owner P3-058-D1, 2026-12-11: "Take them from WoWDBDefs, credited, after checking its licence."): 34 tables of build 1.60.1.71309 and ArmorLocation of build 1.60.1.71346, each matched to a definition block that lists both the file's layout hash and our build. No value comes from it.
+- What we take: The column names of the client tables read from the installed game that carry none (P3-058, owner P3-058-D1, 2026-12-11: "Take them from WoWDBDefs, credited, after checking its licence."): 34 tables of build 1.60.1.71309 and ArmorLocation of build 1.60.1.71346, each matched to a definition block that lists both the file's layout hash and our build. No value comes from it. On 2026-12-15, 34 positional tables at 71427 use the same layouts as 71346. The pinned definitions list those layouts but do not yet list build 71427.
 - Kind of source: `open` (`wowdbdefs` in the workshop's database)
 
 ### foreverfraddons' forever-db (candidate: only its recipe vendor lines may ship)
@@ -586,6 +716,8 @@ SOFTWARE.
 | data | wowsims/forever (the WoW Forever simulator) (https://github.com/wowsims/forever) | MIT, Copyright (c) 2022 wowsims team (its LICENSE, read from the pinned copy on 2026-12-11) | Since ticket P4-022 (2026-12-11), numbers the game's files on our disk do not state, read as data from the pinned copy (commit 9774cb96397cddfccfc6b421bbf4c022c0110050; never run) and loaded into the database, every row naming its file and line and marked "from wowsims, not seen in Forever by us": the level 60 base stats of every class and race (sim/core/base_stats.go ClassBaseStats, RaceOffsets, ClassBaseDodge; sim/core/base_stats_auto_gen.go ExtraClassBaseStats: base mana and crit) -> table class_base; crit per agility and per intellect (base_stats_auto_gen.go CritPerAgiMaxLevel, CritPerIntMaxLevel), dodge per agility (base_stats.go dodgePerAgility), mana per intellect (sim/core/mana.go), health per stamina and armour per agility (sim/core/character.go), and its class files' attack power rules for comparison -> table class_stat_rule; which race and class pairs it knows (sim/core/character_constants.go ClassRaceCapabilities); its own rating constants -> table rating_worth (column wowsims_constant), and its copy of the game table combatratings.txt (assets/db_inputs/basestats/combatratings.txt), which since the P4-022 review only checks the game's own copy (the same table line for line) and stands in for it, marked, where the game's copy is not on disk; the names of the item stat codes (tools/database/dbc/enums.go ItemModType) -> table stat_code. Read in it, not loaded: where the game keeps combatratings.txt (tools/db2tool/tact/fdid.go, file id 1391669: the id our copy is read by), which stat a rating mask bit and an item stat code feed (sim/core/dbcenums/ratings.go, tools/database/dbc/maps.go; to check the column order and stat_code.ratings) and its copies of chancetomeleecritbase.txt and chancetospellcritbase.txt, used only to check class_base. Since P4-008's second pass (2026-12-11), its rule for a caster weapon's spell power and healing (tools/database/dbc/item.go:245-272, the flags in tools/database/dbc/flags.go:206-207, its evidence EV-0112): which ItemSparse Flags_4 bits carry it, which budget column and allocations it takes and how it rounds -> table item_caster_power (the flags, budgets and allocations themselves are the client's). A link back to the project goes with it, as its README asks. | build/client/combat_numbers.py (tables class_base, class_stat_rule, rating_worth, stat_code, item_caster_power), build/client/combat_numbers_report.py, reports/combat-numbers.md, tests/test_kdb_combat_numbers.py, notes/client-tables.md |
 | layout | TrinityCore (https://github.com/TrinityCore/TrinityCore) | GPL-2.0 | Since ticket P4-022 (2026-12-11): which combat ratings an item stat code raises (hit rating 31 the melee, ranged and spell hit columns, crit rating 32 the three crit columns, haste rating 36 the three haste columns, resilience 35 both resilience columns, and each single-kind rating its own column; column stat_code.ratings), the meaning of ItemBonus type 27 (a required level that follows the player's level along a curve) and reading a curve as straight lines between its points, as its servers for the later game do. Recalled, not fetched; no code or data copied; not seen in Forever. | build/client/combat_numbers.py, schema/stat_code.json, schema/item_bonus_curve.json, notes/client-tables.md |
 | layout | TrinityCore (https://github.com/TrinityCore/TrinityCore) | GPL-2.0 | Since ticket M1-052 (2026-12-13): the usual names of the quest objective type codes EG Link's files leave unnamed (4 currency, 5 learnSpell, 6 minReputation, 7 maxReputation, 8 money, 9 playerKills, 17 haveCurrency, 21 killWithLabel: QuestObjectiveType), and the usual meaning of MapDifficulty.ResetInterval 0 / 1 / 2 (none, daily, weekly). Recalled, not fetched; no code or data copied. | build/quests/objectives.py (table quest_objective), build/client/game_rules.py (table instance_lockout) |
+| data | CMaNGOS ClassicDB (https://github.com/cmangos/classic-db) | GPLv3. Spell IDs only. | Compare recipe spell IDs with the original game using spell_template in the pinned ClassicDB dump. | KoboldDB_Crafts (new recipes in Forever) |
+| method | wowdev.wiki (https://wowdev.wiki) | No licence stated for the text. No text taken. | Green skill threshold from the midpoint of yellow and grey, as recorded in the workshop plan. | KoboldDB_Crafts |
 
 Licence note, from QuestieDB's and Questie's `LICENSE.md`: they historically had no licence; the
 Questie team is fine with others copying the code and data under the GPLv3 terms, but cannot promise

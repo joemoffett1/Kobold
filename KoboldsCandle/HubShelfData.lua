@@ -1,16 +1,16 @@
--- Kobold's Candle: the hub's shelf, the eight tabs' models (slice S03, ticket M1-062; S26 adds the "Bosses" tab).
+-- Kobold's Candle: the hub's shelf, the seven tabs' models (slice S03, ticket M1-062; S26 adds the "Bosses" tab).
 -- LOGIC ONLY: no game call, no frame. THE CONTRACT IS notes/hub.md, "3.3.4 The shelf's model" (the one copy: the
 -- model, a row's fields, every tab's column keys and kinds, where the rows come from, the one filter the shelf
 -- honours). How this file meets it: notes/hub-shelf-data.md. NOT SEEN IN GAME.
 --
---   HubShelfData.TABS = { "take", "have", "mob", "npc", "item", "gath", "prof", "place" }   an outdoor zone's tabs,
---                               in this order. A dungeon or raid with a boss list begins with a ninth, "boss" (S26)
---   HubShelfData.model(state, env, tabKey) -> { zone, map, tab, tabs = { { key, label, n, ready } x 8 or 9 },
+--   HubShelfData.TABS = { "take", "mob", "npc", "item", "gath", "prof", "place" }   an outdoor zone's tabs,
+--                               in this order. A dungeon or raid with a boss list begins with an eighth, "boss" (S26)
+--   HubShelfData.model(state, env, tabKey) -> { zone, map, tab, tabs = { { key, label, n, ready } x 7 or 8 },
 --                               columns (WikiList's column shape), rows = { row }, ready, wait, empty, note,
 --                               showing = nil | { label } }
 --                               (M1-088) find: { [tabKey] = text } (or the text): the shown tab's list narrowed by its own
 --                               search box (FIND_TABS); then m.found = { n, of, text }, on the tab (or the chip shown)
---                               too, and no quest group folded. HubShelfData.narrow / rowTest / needle / holds: the pieces
+--                               too. Matching Special groups open for the search. HubShelfData.narrow / rowTest / needle / holds: the pieces
 --   HubShelfData.step() -> more, did   one slice of work for the shown zone (the last model call's): the shown tab's
 --                               own first, then the other tabs' counts (gathering, places, the creature scan, the zone
 --                               job). The drawing calls it from its OnUpdate. true, true after every slice; false, false
@@ -18,10 +18,10 @@
 --                               n = nil only while that work runs.
 --   HubShelfData.forget(zone)   drop what is kept for a zone (nil: every zone)
 --   HubShelfData.KEYS               the column keys per tab, in order (boss is S26's)
---   HubShelfData.columns(tabKey)    the tab's columns (mob and npc: copies of WikiPlace's, sortable = false)
+--   HubShelfData.columns(tabKey)    the tab's sortable columns (mob and npc: copies of WikiPlace's)
 --
 -- Where the rows come from (the same readers as the zone's own page, so the two never disagree):
---   take, have   NS.View.rows(zone, env, {}) sections "take" and "log" (have: ready first, Panel.logSplit). Never
+--   take         All quests, from NS.View.rows(zone, env, { all = true }). Both log lists use Panel.logSplit. Never
 --                Panel.items: the shelf ignores the old list's search text, folds and filter bar. The one filter it
 --                honours is the marker filter (a giver's mark clicked: state.filter, state:filterIds(env)).
 --   mob, npc     WikiPlaceData.scan(map) (the zone page's Creatures and People tabs), read a slice a step
@@ -48,10 +48,10 @@ local function isTable(x) return type(x) == "table" end
 local function isFn(x) return type(x) == "function" end
 local EMPTY = {}
 
-HubShelfData.TABS = { "take", "have", "mob", "npc", "item", "gath", "prof", "place" }
-HubShelfData.LABELS = { take = "You can take", have = "Quests you have", mob = "Monsters", npc = "NPCs", item = "Items",
+HubShelfData.TABS = { "take", "mob", "npc", "item", "gath", "prof", "place" }
+HubShelfData.LABELS = { take = "All quests", have = "In log here", mob = "Monsters", npc = "NPCs", item = "Items",
   gath = "Gathering", prof = "Professions", place = "Places", boss = "Bosses" }
-HubShelfData.BOSS = "boss"   -- (S26) the dungeon's ninth tab, first on the strip; never in TABS (an outdoor zone's eight)
+HubShelfData.BOSS = "boss"   -- (S26) the dungeon's additional tab, first on the strip
 HubShelfData.SLICE = 250     -- creature rows a step copies into the shelf's own rows (after the zone's scan is read)
 HubShelfData.KEEP = 2        -- zones kept (the one shown and the one before)
 
@@ -63,6 +63,7 @@ HubShelfData.WAIT = {
 }
 HubShelfData.EMPTY = {
   take = "Nothing to take in this zone.", have = "None of your quests is in this zone.",
+  elsewhere = "None of your quests is in another zone.",
   mob = "No monsters known in this zone.", npc = "No NPCs known in this zone.", item = "No items known in this zone.",
   gath = "Nothing to gather known in this zone.", prof = "No profession lines in this zone.",
   place = "No places known in this zone.",
@@ -73,25 +74,23 @@ HubShelfData.EMPTY = {
 }
 HubShelfData.QUESTS = "%d quests"   -- (S26) a boss's quests when more than BOSS_NAMES: the count (its page lists them)
 HubShelfData.BOSS_PAGE = " \194\183 its page"  -- (S26) after the Place of a boss with no one creature (a press opens its page)
--- (S26) the Bosses tab's note: what "~" and "F" in its Place mean, in the dungeon page's own words
--- (WikiDungeon.MARKS_NOTE; hubshelf_test checks each part is the page's)
-HubShelfData.BOSS_NOTE = "~ not seen in WoW Forever \194\183 F a WoW Forever source without a count"
 HubShelfData.BOSS_NAMES = 2         -- up to this many of a boss's quests are named in the row
 
--- (M1-090, M1-091, M1-092; 2026-12-15) the quest-status lists. ONE control, not three more tabs: the "You can take"
--- tab keeps its place and gains small chips over its table ("Can take 41 · Not yet 12 · Never 30 · Done 8 of 95"), as the
--- Items tab has chips (notes/hub-shelf-data.md "Quest status"). STATUS_AS = "tabs" is the variant drawn beside it for
--- the comparison (three more tabs after "Quests you have", most of the strip then under "More"); not the default.
-HubShelfData.STATUS = { "take", "notyet", "never", "done" }
+-- The first shelf tab keeps its "take" key. The log is a separate scope inside that tab.
+HubShelfData.STATUS = { "take", "notyet", "never", "done", "special", "have", "elsewhere" }
+HubShelfData.LOG_VIEW = { have = true, elsewhere = true }
 HubShelfData.STATUS_AS = "chips"
-HubShelfData.STATUS_LABELS = { take = "Can take", notyet = "Not yet", never = "Never", done = "Done" }
-HubShelfData.STATUS_SHORT = { take = "Take", notyet = "Not yet", never = "Never", done = "Done" }
-HubShelfData.LABELS.notyet, HubShelfData.LABELS.never, HubShelfData.LABELS.done = "Can't take yet", "Can never take", "Done"
+HubShelfData.STATUS_LABELS = { take = "Can take", notyet = "Not yet", never = "Never", done = "Completed",
+  special = "Special", have = "Here", elsewhere = "Elsewhere" }
+HubShelfData.STATUS_SHORT = { take = "Take", notyet = "Not yet", never = "Never", done = "Completed",
+  special = "Special", have = "Here", elsewhere = "Elsewhere" }
+HubShelfData.LABELS.notyet, HubShelfData.LABELS.never, HubShelfData.LABELS.done = "Can't take yet", "Can never take", "Completed"
 HubShelfData.DONE_OF = "%d of %d"   -- the Done chip's count: the zone's quests done of the zone's quests for this character
 HubShelfData.QSLICE = 30            -- quests a step of the status lists' work reads (rows built, or the never scan's ids)
+HubShelfData.EMPTY.special = "No special groups are available in this zone."
 HubShelfData.EMPTY.notyet = "Nothing in this zone waits for you: you can take it, or never will."
 HubShelfData.EMPTY.never = "Nothing in this zone is closed to you for good."
-HubShelfData.EMPTY.done = "No quest of this zone is done yet."
+HubShelfData.EMPTY.done = "No hand-ins recorded for this zone."
 HubShelfData.EMPTY.neverFolded = "Nothing else: the %s quests are folded away."
 HubShelfData.EMPTY.statusOf = "None of %s's quests is in this list."
 HubShelfData.WAIT.notyet = "Reading the quests you cannot take yet..."
@@ -103,10 +102,11 @@ HubShelfData.MIN = "min %d"         -- (M1-087) the lowest level beside the ques
 
 -- the columns' keys per tab, in order (mob and npc are WikiPlace's own column lists, as they are; boss is S26's)
 -- (M1-087) no Level column on the quest lists: the level and the lowest level hang after the name (HubShelf draws them
--- in the name's colour, the difficulty colour, from row.lvText / row.minText); (M1-089) Rep on the take list
+-- in the difficulty colour and dim respectively, from row.lvText / row.minText); (M1-089) Rep on the take list
 HubShelfData.KEYS = {
   take = { "mark", "name", "chain", "from", "where", "rep", "xp", "money" },
   have = { "mark", "name", "chain", "needs", "next", "xp", "money" },
+  elsewhere = { "mark", "name", "zoneName", "needs", "next", "tracked" },
   notyet = { "mark", "name", "why", "from", "where" },
   never = { "mark", "name", "why", "from", "where" },
   done = { "mark", "name", "chain", "note", "from", "where" },
@@ -130,7 +130,7 @@ end
 -- the kinds: mark "icon" (row.mark, row.colour), name "link", chain "chip" (row.chain = { at, of }), level and xp
 -- "number", money and sell "money", the rest "text"
 local function col(key, title, kind, a, b, align)
-  local c = { key = key, title = title, kind = kind, sortable = false, align = align }
+  local c = { key = key, title = title, kind = kind, sortable = true, align = align }
   if b then c.min, c.flex = a, b else c.width = a end
   return c
 end
@@ -144,9 +144,7 @@ local function questLevel(r)
   if l < 0 then return HubShelfData.SCALES end
   return tostring(l)
 end
--- XP, ready to draw: "1,234 xp", "~ 1,234 xp" when it is an estimate (a falloff not measured, or the original
--- game's XP); "reputation" when the quest gives no experience but reputation (its repReward, a gain); "" else. Kept
--- on the row as row.xpText; the column's text answers it (the drawer adds nothing)
+-- The XP column shows reputation when a quest grants reputation without XP.
 local function givesRep(q)
   for _, rr in ipairs(isTable(q) and isTable(q.repReward) and q.repReward or EMPTY) do
     if isTable(rr) and (tonumber(rr[2]) or 0) > 0 then return true end
@@ -156,9 +154,11 @@ end
 local function xpWords(x, est, q)
   x = tonumber(x)
   if not x or x <= 0 then return givesRep(q) and HubShelfData.REPUTATION or "" end
-  return (est and "~ " or "") .. num(x) .. " xp"
+  return num(x) .. " xp"
 end
 HubShelfData.REPUTATION = "reputation"
+-- (M1-227) the same word in the XP cell, the first that fits it whole (seen in game 2026-12-15: "reput...")
+HubShelfData.REPUTATION_FORMS = { "reputation", "rep" }
 -- the same reading for the cards (HubCardsData): true when the quest record gives reputation (a gain)
 HubShelfData.givesRep = givesRep
 local function xpText(r)
@@ -168,7 +168,7 @@ end
 HubShelfData.HAND_IN = "done, hand in"
 HubShelfData.NEAR = "near "          -- Model.hubs' name of a hub the data has no place name for (Model.lua)
 -- (M1-087) the level words after a quest's name: the quest's level ("33", "scales") and its lowest level ("min 28");
--- nil when the data has neither. HubShelf draws them in the name's tail, in the name's colour (the difficulty colour).
+-- nil when the data has neither. HubShelf draws the level in its own colour and the minimum dim.
 function HubShelfData.levelWords(r)
   if not isTable(r) then return nil, nil end
   local lv = questLevel(r)
@@ -192,23 +192,45 @@ local function levelFields(row, q)
 end
 HubShelfData.levelFields = levelFields
 
--- (M1-089) the reputation a quest gives, ready to draw: { text = "250 Undercity +1" (the cards' own words, "~" kept),
--- lines = { "Reputation: 250 Undercity", ... } (every faction, for the row's tooltip), n } | nil
+-- (M1-227, the owner in game 2026-12-15: "If its multiple we can show a ... with a hover state") The Rep cell is ONE
+-- line: the cards' words with the count of further factions ("+2") written "...": every faction is in the row's hover.
+function HubShelfData.repDots(text)
+  if type(text) ~= "string" then return "" end
+  return (text:gsub(" %+%d+$", " ..."))
+end
+-- The cards' own reputation words, plus the numeric lead amount for sorting and every faction for the tooltip.
+-- forms: what the Rep cell may draw, the first that fits its width (WikiList's `fit`), so no word is cut in half:
+-- "250 Undercity ...", then the amounts alone "250 rep ...", then "250 ...".
 function HubShelfData.repOf(q, env)
-  -- (2026-12-15) the ONE wording, the cards' (HubCardsData.repText, read at run time: HubCardsData.lua loads after this
-  -- file): "250 Undercity +2", the "~" kept; every faction from the same reader (WikiQuest.visibleReps)
   local HC = NS.HubCardsData
   if not (isTable(q) and isTable(HC) and isFn(HC.repText)) then return nil end
-  local okR, text, all = pcall(HC.repText, q, isTable(env) and env or {})
+  local okR, text, all, short, amount, changes = pcall(HC.repText, q, isTable(env) and env or {})
   if not (okR and type(text) == "string" and text ~= "") then return nil end
   local lines = {}
   for i, t in ipairs(isTable(all) and all or {}) do lines[i] = "Reputation: " .. tostring(t) end
-  return { text = text, lines = lines, n = #lines }
+  local forms = { HubShelfData.repDots(text) }
+  if type(short) == "string" and short ~= "" then
+    forms[2] = HubShelfData.repDots(short)
+    forms[3] = (forms[2]:gsub(" rep", "", 1))
+  end
+  return { text = text, forms = forms, lines = lines, n = #lines, amount = amount, changes = changes }
 end
 
-local function questColumns(fifth, sixth, extra)
+local function questColumns(fifth, sixth, extra, logDestinations)
   local xp = col("xp", "XP", "number", 72, nil, RIGHT)
   xp.text = xpText
+  -- (M1-227 review S7) a quest that gives reputation and no experience: the word "reputation" (its short form where
+  -- the cell cannot hold it). On a shelf too narrow for the Rep column (the smallest window; WikiList tells `fit`
+  -- what it dropped) the cell says HOW MUCH instead: the row's own short forms, "100 rep ...", "100 ...". The
+  -- faction's name is in the row's hover, as every faction always is.
+  xp.fit = function(r, dropped)
+    if xpText(r) ~= HubShelfData.REPUTATION then return nil end
+    local f = isTable(dropped) and dropped.rep and isTable(r.rep) and isTable(r.rep.forms) and r.rep.forms or nil
+    if f and f[2] and f[3] then return { f[2], f[3], HubShelfData.REPUTATION_FORMS[2] } end
+    return HubShelfData.REPUTATION_FORMS
+  end
+  -- an amount drawn there is a reputation's: the reputation's ink, not the experience's (WikiList's `rewardOf`)
+  xp.rewardOf = function(r) if xpText(r) == HubShelfData.REPUTATION then return "rep" end return nil end
   -- the name: the base name, cut by the game when it must be; the tag after it, never cut (MF2: two rows of one name
   -- cut to the same "Argent Dawn Commission (c..." looked alike). The tag drops the giver the From column shows; a
   -- list that dropped the From column (a narrow shelf) shows the whole tag (WikiList's `tail`, its `dropped` keys)
@@ -221,16 +243,30 @@ local function questColumns(fifth, sixth, extra)
   end
   -- (2026-12-14) a dungeon or raid quest (Model.dungeonOf, the one rule): the kind symbol before its name
   name.lead = function(r) return r.kindKey end
-  local out = { col("mark", "", "icon", 22), name, col("chain", "Chain", "chip", 46), fifth, sixth }
+  local mark = col("mark", "!", "icon", 22)
+  mark.tipTitle = "Quest status"
+  if logDestinations then
+    local tracked = col("tracked", "Track", "text", 58)
+    tracked.text = function() return "" end -- the card's checkbox paints this cell
+    sixth.sort = function(r) return r.ready and 1 or r.progress end
+    return { mark, name, fifth, sixth, extra, tracked }
+  end
+  local chain = col("chain", "Chain", "chip", 46)
+  chain.sortGroup = function(r) return isTable(r.chain) and tonumber(r.chain.at) or nil end
+  chain.sort = function(r) return isTable(r.chain) and tonumber(r.chain.of) or nil end
+  local out = { mark, name, chain, fifth, sixth }
   if extra then out[#out + 1] = extra end
   out[#out + 1] = xp
   out[#out + 1] = col("money", "Gold", "money", 64, nil, RIGHT)
   return out
 end
--- (M1-089) the take list's Rep column: narrow; the game cuts it, the row's tooltip has every faction
+-- (M1-089) the take list's Rep column: narrow; the row's tooltip has every faction. (M1-227) one line, the first of
+-- the row's forms that fits (repOf), further factions as "..."
 local function repColumn()
   local c = col("rep", "Rep", "text", 80, 0.3)
-  c.text = function(r) return isTable(r.rep) and r.rep.text or "" end
+  c.text = function(r) return isTable(r.rep) and HubShelfData.repDots(r.rep.text) or "" end
+  c.fit = function(r) return isTable(r.rep) and r.rep.forms or nil end
+  c.sort = function(r) return isTable(r.rep) and r.rep.amount or nil end
   return c
 end
 -- (M1-090..092) the status lists: the name (as the take list's), why, and who gives it
@@ -239,6 +275,7 @@ local function statusColumns(kind)
   local mark, name, chain, from, where = base[1], base[2], base[3], base[4], base[5]
   local why = col(kind == "done" and "note" or "why", kind == "done" and "Note" or "Why", "text", 130, 0.9)
   why.text = function(r) return tostring(r.why or "") end
+  why.sort = function(r) return r.why end
   if kind == "done" then return { mark, name, chain, why, from, where } end
   return { mark, name, why, from, where }
 end
@@ -249,7 +286,7 @@ local function money(c)
   if isTable(WL) and isFn(WL.money) then return WL.money(c) end
   return tostring(c) .. "c"
 end
--- the zone job's rows (S08): the price, "no sale" when the game buys it for nothing; the level with its "~"
+-- the zone job's rows (S08): the price, "no sale" when the game buys it for nothing; the level
 -- (levelText); owned true / false "Yes" / "No", nil "no data yet" (no env tells it today: never guessed)
 local function sellText(r)
   local s = tonumber(r.sell)
@@ -272,19 +309,21 @@ local COLUMNS = {
   -- S11 moved them there from the name-heavy first cut, which gave Quest about 295 and From and Where under 110)
   take = questColumns(col("from", "From", "text", 110, 0.7), col("where", "Where", "text", 90, 0.5), repColumn()),
   have = questColumns(col("needs", "Still needs", "text", 110, 0.7), col("next", "Where next", "text", 90, 0.5)),
+  elsewhere = questColumns(col("zoneName", "Zone", "text", 82, 0.5),
+    col("needs", "Progress", "text", 94, 0.6), col("next", "Next stop", "text", 104, 0.8), true),
   notyet = statusColumns("notyet"), never = statusColumns("never"), done = statusColumns("done"),
   item = { col("name", "Item", "link", 160, 1), col("type", "Kind", "text", 90, 0.4),
     col("source", "Comes from", "text", 120, 0.8), withText(col("sell", "Sells for", "money", 84, nil, RIGHT), sellText) },
   gath = { col("name", "What", "link", 160, 1), col("type", "Kind", "text", 80, 0.4),
-    col("needs", "Needs", "text", 110, 0.5), col("where", "Where", "text", 100, 0.6) },
+    col("needs", "Needs", "text", 110, 0.5), col("where", "Where", "text", 110, 0.6) },
   prof = { col("prof", "Profession", "text", 100, 0.5), col("what", "What is here", "text", 90, 0.5),
     col("name", "Name", "link", 150, 1), withText(col("level", "Level", "number", 60, nil, RIGHT), profLevel),
     withText(col("owned", "Owned", "text", 80), ownedText), col("from", "From", "text", 100, 0.6) },
   place = { col("name", "Place", "link", 160, 1), col("type", "Kind", "text", 90, 0.5),
     col("what", "What is there", "text", 140, 1) },
   -- (S26) the boss's number and name in ONE text ("3. Miner Johnson": the number is the page's and the map mark's, so
-  -- nothing is placed beside the name by a width); Place in the dungeon page's own words ("floor 2 F", "~ floor 1",
-  -- "logged F", "not placed"); its quests by name when few, else the count
+  -- nothing is placed beside the name by a width). Place uses the dungeon page's floor choices.
+  -- Quests are listed by name when few, else the count.
   boss = { withText(col("name", "Boss", "link", 170, 1), function(r)
       return (r.order and (tostring(r.order) .. ". ") or "") .. tostring(r.name or "")
     end),
@@ -295,7 +334,11 @@ local COLUMNS = {
     col("quests", "Quests", "text", 150, 1) },
 }
 
--- mob and npc: WikiPlace's own two lists, copied (the page's own tables sort; the hub's columns never do)
+-- These cells contain words as well as counts. Compare the numbers before formatting.
+COLUMNS.gath[3].sort = function(r) return r.skill end
+COLUMNS.gath[4].sort = function(r) return r.spawns end
+
+-- mob and npc: WikiPlace's own two lists, copied
 -- (npc: one column more at the end, "Where": the quest hub at its first spawn, row.where; blank when none is near)
 local copied = {}
 local WHERE_COL = col("where", "Where", "text", 90, 0.6)
@@ -304,13 +347,14 @@ local function copyColumns(src, extra)
   local hit = copied[src]
   if hit then return hit end
   local out = {}
-  for i, c in ipairs(src) do
+  local function append(c)
     local d = {}
     for k, v in pairs(c) do d[k] = v end
-    d.sortable = false
-    out[i] = d
+    d.sortable = true
+    out[#out + 1] = d
   end
-  if extra then out[#out + 1] = extra end
+  for _, c in ipairs(src) do append(c) end
+  if extra then append(extra) end
   copied[src] = out
   return out
 end
@@ -319,7 +363,7 @@ function HubShelfData.columns(tabKey)
   if COLUMNS[tabKey] then return COLUMNS[tabKey] end
   local WPl = NS.WikiPlace
   if isTable(WPl) then
-    if tabKey == "mob" then return copyColumns(WPl.CREATURE_COLUMNS) end
+    if tabKey == "mob" then return copyColumns(WPl.CREATURE_COLUMNS, NS.WikiCreature.GOLD_COLUMN) end
     if tabKey == "npc" then return copyColumns(WPl.PEOPLE_COLUMNS, WHERE_COL) end
   end
   return {}
@@ -556,7 +600,7 @@ local function hubAt(map, x, y)
 end
 
 -- "Where next" of a quest in progress: where the first objective not done is found (Box.objectiveWhere, the quest
--- page's own words, "~" kept), kept per quest for the build
+-- page's own words), kept per quest for the build
 local function nextPlace(q, env, wk)
   local list = wk[q.id]
   if list == nil then
@@ -673,15 +717,45 @@ local function dungeonFields(row, env, q)
 end
 HubShelfData.dungeonFields = dungeonFields
 
--- the quest tabs' rows, built once per View build (View.rows answers the same tables while nothing changed)
-local function questTabs(zc, zone, map, env)
+-- Read the same held sections as the cards. The map can hide a quest or remember a manual "done" note.
+-- Neither is a hand-in. Recheck only those records for this index, leaving the shared View rows untouched.
+local function questSections(zc, zone, env)
   local V = NS.View
   if not (isTable(V) and isFn(V.rows)) then return nil end
-  local ok, secs = pcall(V.rows, zone, env, {})
+  local ok, secs = pcall(V.rows, zone, env, { all = true })
   if not ok or not isTable(secs) then return nil end
+  if zc.source == secs and zc.sourceEnv == env then return zc.sections end
+  local by, out = {}, {}
+  for _, s in ipairs(secs) do
+    for _, r in ipairs(s.rows or EMPTY) do
+      local key = s.key
+      if key == "other" and r.mark and (r.mark.ignored or
+          (r.mark.mark == "done" and not (env.done and env.done[r.id]))) then
+        local q = questRecord(r.id, env)
+        if q and isFn(V.mark) then
+          local copy = {}
+          for k, value in pairs(r) do copy[k] = value end
+          copy.mark = V.mark(q, setmetatable({ mark = {} }, { __index = env }))
+          copy.section = copy.mark.section
+          key, r = copy.section, copy
+        end
+      end
+      if not by[key] then
+        by[key] = {}
+        out[#out + 1] = { key = key, rows = by[key] }
+      end
+      by[key][#by[key] + 1] = r
+    end
+  end
+  zc.source, zc.sourceEnv, zc.sections = secs, env, out
+  return out
+end
+
+local function questTabs(zc, zone, map, env, secs, heldView)
+  if not secs then return nil end
   local Q = zc.quests
   if not (Q and Q.secs == secs and Q.env == env) then
-    Q = { secs = secs, env = env, take = {}, have = {}, where = {} }
+    Q = { secs = secs, env = env, take = {}, have = {}, elsewhere = {}, where = {} }
     local hubs = hubNames(zone, env)
     local named = nil
     -- View's take section as it is: it leaves out what Model.notInGameHidden hides (env.showNotInGame honoured), the
@@ -698,7 +772,7 @@ local function questTabs(zc, zone, map, env)
       local giver = isTable(r.giver) and r.giver or nil
       local row = { id = r.id, kind = "quest", link = { kind = "quest", id = r.id },
         name = r.name, mark = MARK[m.mark] or "take", colour = m.colour, chain = chainOf(r),
-        level = r.level, from = giver and giver.name or nil,
+        level = r.level, levelColour = m.levelColour, from = giver and giver.name or nil,
         where = (r.area and hubs[r.area]) or (giver and hubAt(giver.map, giver.x, giver.y)) or nil,
         xp = tonumber(r.xp), xpEst = r.xpEst, money = moneyOf(q),
         at = giver and giver.map == map and spot(zone, giver) or nil }
@@ -720,28 +794,33 @@ local function questTabs(zc, zone, map, env)
       dungeonFields(row, env, q)
       Q.take[#Q.take + 1] = row
     end
-    local open, ready = logSplit(sectionOf(secs, "log"))
-    local function put(r, isReady)
+    local function put(rows, r, isReady)
       local q = questRecord(r.id, env)
       local m = isTable(r.mark) and r.mark or EMPTY
       local place = isTable(r.place) and r.place or nil
       local row = { id = r.id, kind = "quest", link = { kind = "quest", id = r.id },
         name = r.name, unknown = r.unknown and true or nil, mark = isReady and "turnin" or "progress",
-        colour = m.colour, chain = chainOf(r), level = r.level, ready = isReady or nil,
-        xp = tonumber(r.xp), xpEst = r.xpEst, money = moneyOf(q), quest = q,
+        colour = m.colour, chain = chainOf(r), level = r.level, levelColour = m.levelColour, ready = isReady or nil,
+        xp = tonumber(r.xp), xpEst = r.xpEst, money = moneyOf(q), quest = q, zoneName = r.groupName, filingZone = r.groupName,
         at = isReady and place and place.map == map and spot(zone, place) or nil }
       row.xpText = xpWords(row.xp, row.xpEst, q)
       levelFields(row, q)
       dungeonFields(row, env, q)
-      if isReady then
+      if rows == Q.elsewhere and isReady and NS.HubCardsData then
+        local stop, destination = NS.HubCardsData.awayHandIn(r, env, zone)
+        row.needs, row.next, row.zoneName = "Ready", stop, destination or row.zoneName
+      elseif isReady then
         row.needs = HubShelfData.HAND_IN
         local hub = place and hubAt(place.map, place.x, place.y)
         row.next = place and (place.name .. (hub and hub ~= place.name and (", " .. hub) or "")) or nil
       end
-      Q.have[#Q.have + 1] = row
+      rows[#rows + 1] = row
     end
-    for _, r in ipairs(ready) do put(r, true) end
-    for _, r in ipairs(open) do put(r, false) end
+    for _, key in ipairs({ "have", "elsewhere" }) do
+      local open, ready = logSplit(sectionOf(secs, key == "have" and "log" or key))
+      for _, r in ipairs(ready) do put(Q[key], r, true) end
+      for _, r in ipairs(open) do put(Q[key], r, false) end
+    end
     -- each tab's names over its own rows (MF1); the take tab drops the giver its From column shows (MF2)
     local function name(rows, withFrom)
       local ids, from = {}, {}
@@ -759,11 +838,19 @@ local function questTabs(zc, zone, map, env)
     end
     name(Q.take, true)
     name(Q.have, false)
+    name(Q.elsewhere, false)
     zc.quests = Q
   end
   -- what is left to do moves with the log, not with the build (View.todo is never cached): read on every model
-  for _, row in ipairs(Q.have) do
-    if not row.ready and row.quest then
+  for _, row in ipairs(Q[heldView] or EMPTY) do
+    if heldView == "elsewhere" and NS.HubCardsData then
+      row.tracked = NS.HubCardsData.trackedOf(row, env)
+      if not row.ready then
+        local destination
+        row.needs, row.next, row.objective, row.progress, destination = NS.HubCardsData.awayObjective(row, env)
+        row.zoneName = destination or row.filingZone
+      end
+    elseif not row.ready and row.quest then
       row.needs = todoOf(row.quest, env)
       row.next = nextPlace(row.quest, env, Q.where)
     end
@@ -798,7 +885,7 @@ end
 -- Never once the scan is through.
 ---------------------------------------------------------------------------------------------------------------
 
-local questView = "take"           -- the chip chosen on the "You can take" tab (kept for the session)
+local questView = "take"           -- the chip chosen on the "All quests" tab (kept for the session)
 local theirsFolded = false         -- the other faction's quests folded away in the never list
 function HubShelfData.questView() return questView end
 function HubShelfData.setQuestView(key)
@@ -844,6 +931,10 @@ end
 local function stateOf(q, env)
   local R = NS.Rules
   if not (isTable(R) and isFn(R.state)) then return nil end
+  -- Variants missing from View and the prerequisites checked below follow the same rule as questSections.
+  if isTable(env.mark) and env.mark[q.id] == "done" then
+    env = setmetatable({ mark = {} }, { __index = env })
+  end
   local ok, st, reasons = pcall(R.state, q, env)
   if not ok then return nil end
   return st, reasons
@@ -986,11 +1077,8 @@ local function zoneIds(zone)
 end
 
 -- the work of one zone's status lists, made again when View's build changed (the env moved: a quest handed in, a level)
-local function statusWork(zc, zone, map, env)
-  local V = NS.View
-  if not (isTable(V) and isFn(V.rows)) then return nil end
-  local ok, secs = pcall(V.rows, zone, env, { all = true })
-  if not ok or not isTable(secs) then return nil end
+local function statusWork(zc, zone, map, env, secs)
+  if not secs then return nil end
   local sw = zc.status
   if sw and sw.secs == secs and sw.env == env then return sw end
   local ids, set = zoneIds(zone)
@@ -1051,21 +1139,56 @@ local function statusWork(zc, zone, map, env)
   return sw
 end
 
+-- Classify against the full zone before narrowing to the giver. Share the cached split
+-- between the shelf, the hover and the click, even when a mark represents part of a group.
+local function offerLists(Q, env)
+  if not Q then return EMPTY, EMPTY end
+  local G = NS.HubGroups
+  if not (G and G.splitOffers and HubShelfData.STATUS_AS == "chips") then return Q.take, EMPTY end
+  if not Q.special then Q.ordinary, Q.special = G.splitOffers(Q.take, env) end
+  return Q.ordinary, Q.special
+end
+
+-- A hover and a press use the same lists as the chips, including a lock whose prerequisite
+-- can never be met. Reading the cached sources leaves the selected tab and the scan alone.
+function HubShelfData.giverView(zone, env, mark, ids)
+  if not zone or not ids then return end
+  local zc, z = keep(zone), zoneOf(zone)
+  local map = z and z.map or tonumber(zone:match("^m(%d+)$"))
+  local secs = questSections(zc, zone, env)
+  local Q = questTabs(zc, zone, map, env, secs)
+  local sw = statusWork(zc, zone, map, env, secs)
+  if not Q or not sw then return end
+  local take, special = offerLists(Q, env)
+  local sources = { take = take, special = special, have = Q.have, elsewhere = Q.elsewhere,
+    notyet = sw.lists.notyet.src, never = sw.lists.never.src, done = sw.lists.done.src }
+  local function has(key)
+    for _, row in ipairs(sources[key]) do if ids[row.id] then return true end end
+  end
+  local prefer = ({ lock = "notyet", turnin = "have", progress = "have", done = "done", never = "never" })[mark] or "take"
+  if has(prefer) then return prefer end
+  for _, key in ipairs({ "take", "special", "have", "notyet", "never", "done", "elsewhere" }) do
+    if has(key) then return key end
+  end
+end
+
 -- one row of a status list from View's row r (or the scan's { q, st, reasons })
 local function statusRow(kind, r, env, zone, map, hubs)
   local q = r.q or questRecord(r.id, env)
   local m = isTable(r.mark) and r.mark or nil
   local giver = isTable(r.giver) and r.giver or (q and giverOf(q, map)) or nil
   local diff = m and m.diff or nil
+  local level, levelColour = r.level, m and m.levelColour
   if not diff and q then
     local R = NS.Rules
     if isTable(R) and isFn(R.colour) then
-      local okC, c = pcall(R.colour, q, env, "open")
-      diff = okC and c or nil
+      local okC, c, _, lv, key = pcall(R.colour, q, env, "open")
+      if okC then diff, level, levelColour = c, lv, key end
     end
   end
   local row = { id = r.id, kind = "quest", link = { kind = "quest", id = r.id },
-    name = (q and q.name) or r.name or ("Quest " .. tostring(r.id)), chain = chainOf(r), level = q and q.level or r.level,
+    name = (q and q.name) or r.name or ("Quest " .. tostring(r.id)), chain = chainOf(r),
+    level = level or (q and q.level), levelColour = levelColour,
     from = giver and giver.name or nil, quest = q, status = kind,
     where = (r.area and hubs[r.area]) or (giver and hubAt(giver.map, giver.x, giver.y)) or nil,
     at = giver and giver.map == map and spot(zone, giver) or nil }
@@ -1232,6 +1355,15 @@ local function creatureRow(r, zone, map)
   return row
 end
 
+-- Resolve one ID without changing the current tab, waiting on its scan or applying its text filter.
+function HubShelfData.creatureAt(id, zone)
+  local PD = NS.WikiPlaceData
+  if not (isTable(PD) and isFn(PD.creatureAt) and type(zone) == "string") or placeHidden(zone) then return nil end
+  local map = tonumber(zone:match("^m(%d+)$"))
+  local r = map and PD.creatureAt(tonumber(id), map)
+  if r and type(r.name) == "string" then return creatureRow(r, zone, map) end
+end
+
 local function nameKey(r) return tostring(r.name or "") end
 local function byName(a, b)
   local na, nb = nameKey(a), nameKey(b)
@@ -1370,10 +1502,9 @@ local function gatherRows(zone, map)
     for _, r in ipairs(g.rows or EMPTY) do
       local n = r.object and pts[r.object] or nil
       local skill = tonumber(r.skill)
-      local mark = n and n.skillMark or "~"
       local row = { id = r.object or ("fish:" .. tostring(map)), kind = "node", name = r.name or "a node no table names",
-        type = kind[1], object = r.object, gives = r.gives, spawns = r.spawns,
-        needs = skill and (kind[3] .. " " .. (mark ~= "" and (mark .. " ") or "") .. skill) or nil,
+        type = kind[1], object = r.object, gives = r.gives, spawns = r.spawns, skill = skill,
+        needs = skill and (kind[3] .. " " .. skill) or nil,
         where = tonumber(r.spawns) and (num(r.spawns) .. (r.spawns == 1 and " spot" or " spots") .. " in this zone") or nil }
       if kind[2] then
         row.link = { kind = "profession", id = kind[2] }
@@ -1417,7 +1548,7 @@ local function placeRows(zone, map)
     local L = (LI and LI.ready and isFn(PD.levels)) and PD.levels(d.key) or nil
     local lv = (L and not L.none and L.lo) and ((L.lo == L.hi) and tostring(L.lo) or (L.lo .. " to " .. L.hi)) or nil
     local row = { id = d.key, kind = "place", name = d.name,
-      type = (DOOR_WORD[d.kind] or "Dungeon") .. (lv and (", levels ~ " .. lv) or ""),
+      type = (DOOR_WORD[d.kind] or "Dungeon") .. (lv and (", levels " .. lv) or ""),
       what = (d.x and d.y) and format("door at %.0f, %.0f", d.x, d.y) or "door on this map", door = d.kind,
       link = (d.kind == "dungeon" or d.kind == "raid") and { kind = "dungeon", id = d.key } or nil,
       at = (d.x and d.y) and { zone = zone, points = { { d.x, d.y } } } or nil }
@@ -1487,39 +1618,14 @@ local function openInstance(zone)
   return ok and isTable(I) and isTable(I.byKey) and I.byKey[zone] or nil
 end
 
--- the dungeon page's words for where a boss is (its Bosses table's Place column, WikiDungeon's placeText): the row's
--- own note ("floor 2", "floors 1 to 6, unsure", "on the minimap view", "not placed"), "logged" when it has a place and
--- no note; on the data's other picture set (Scholomance), the floors of that set; then the source's mark ("F" a WoW
--- Forever source, "~" the original game's). A copy, kept equal to the page's by hubshelf_test (WikiDungeon.lua is not
--- this slice's file: the page's function is local there)
-local function floorList(fs)
-  if #fs == 1 then return "floor " .. fs[1] end
-  local head = {}
-  for i = 1, #fs - 1 do head[i] = tostring(fs[i]) end
-  return "floor " .. concat(head, ", ") .. " or " .. fs[#fs]
-end
+-- One wording for boss locations on the dungeon page and the shelf.
 local function bossWhere(r, os)
   local WDg = NS.WikiDungeon
   if isTable(WDg) and isFn(WDg.placeText) then
     local ok, t = pcall(WDg.placeText, r, os)
     if ok then return t end
   end
-  local b = isTable(r.boss) and r.boss or EMPTY
-  local p = isTable(b.floorPlace) and b.floorPlace or (isTable(b.place) and b.place or nil)
-  local text = r.note or ((r.placed or p) and "logged" or nil)
-  if os and isTable(b.floorPlace) and isTable(b.floorPlace.floors) then
-    local fs = {}
-    for _, n in ipairs(b.floorPlace.floors) do
-      for i, f in ipairs(os.floors) do if f.n == n then fs[#fs + 1] = i end end
-    end
-    table.sort(fs)
-    if #fs > 0 then text = floorList(fs) end
-  end
-  if text == nil or text == "not placed" then return text end
-  local mk = p and (p.source == "eg-link" and "F" or (p.source and "~" or nil)) or nil
-  if mk == "~" then return "~ " .. text end
-  if mk then return text .. " " .. mk end
-  return text
+  return r.note
 end
 
 -- a quest the dungeon page would list (WikiDungeon.questIds' rule: not "not in the game yet", not left out)
@@ -1668,14 +1774,16 @@ local function outdoorTabs()
   local out = {}
   for _, key in ipairs(HubShelfData.TABS) do
     out[#out + 1] = key
-    if key == "have" then out[#out + 1] = "notyet" out[#out + 1] = "never" out[#out + 1] = "done" end
+    if key == "take" then
+      for _, k in ipairs({ "have", "notyet", "never", "done" }) do out[#out + 1] = k end
+    end
   end
   return out
 end
 -- the status list a model shows: the chip chosen on the take tab, or (the "tabs" variant) the tab itself
 local function shownStatus(tab)
   if HubShelfData.STATUS_AS == "tabs" then return STATUS_KEY[tab] and tab or nil end
-  if tab == "take" and questView ~= "take" then return questView end
+  if tab == "take" and STATUS_KEY[questView] then return questView end
   return nil
 end
 HubShelfData.shownStatus = shownStatus
@@ -1801,7 +1909,8 @@ end
 HubShelfData.FIND_TABS = { take = true, have = true, mob = true, npc = true, item = true, prof = true, place = true }
 HubShelfData.FIND_KEYS = {
   take = { "name", "from" }, notyet = { "name", "from" }, never = { "name", "from" }, done = { "name", "from" },
-  have = { "name", "next" }, mob = { "name" }, npc = { "name", "does" }, item = { "name", "source" },
+  have = { "name", "next" }, elsewhere = { "name", "next", "zoneName", "objective" },
+  mob = { "name" }, npc = { "name", "does" }, item = { "name", "source" },
   prof = { "name", "prof", "from" }, place = { "name", "type" },
 }
 HubShelfData.EMPTY.find = "Nothing here matches \"%s\"."
@@ -1870,7 +1979,7 @@ function HubShelfData.narrow(rows, text, test, memoKey, sig)
 end
 
 -- a table list's test: the texts of its FIND_KEYS columns (the column's own text or value function, else the field)
-function HubShelfData.rowTest(listKey)
+function HubShelfData.rowTest(listKey, env)
   local keys = HubShelfData.FIND_KEYS[listKey] or { "name" }
   local by = {}
   for _, c in ipairs(HubShelfData.columns(listKey) or EMPTY) do if isTable(c) and c.key then by[c.key] = c end end
@@ -1885,6 +1994,11 @@ function HubShelfData.rowTest(listKey)
       if type(s) == "string" and HubShelfData.holds(needle, s) then return true end
       if key == "name" and type(r.base) == "string" and r.base ~= r.name and HubShelfData.holds(needle, r.base) then return true end
     end
+    local G = NS.HubGroups
+    if r.kind == "quest" and (listKey == "take" or STATUS_KEY[listKey]) and G and isFn(G.classify) then
+      local group = G.classify(r.id, env)
+      if group and HubShelfData.holds(needle, group.title) then return true end
+    end
     return false
   end
 end
@@ -1897,37 +2011,17 @@ local function findText(find, tab)
 end
 HubShelfData.findText = findText
 
--- (M1-094, 2026-12-15; notes/hub-groups.md) Crowded quests folded into one row: the books (design B: progress and the
--- three nearest, on the "You can take" list), the cloth hand-ins, the Felwood flowers and the other groups HubGroups
--- finds (design A: one row that opens into a small table). The take list and the status list shown get their rows
--- folded; every count a player reads (the tab's label, the chips) counts a folded group as ONE row (HubGroups.count),
--- except Done's "N of M", which stays the zone's quests (a fraction of quests, not of rows). No HubGroups loaded, or
--- a fold that raises: the rows as they were (said once through NS.caught).
-local function foldQuestGroups(m, tab, take, sw, ids, count, ready, env, zone, map)
+-- Special searches quest IDs before folding. The other status lists show plain rows during search.
+local function foldQuestGroups(m, tab, sw, env, zone, map)
   local G = NS.HubGroups
-  if not (isTable(G) and isFn(G.fold) and isFn(G.count)) then return end
-  local okC, nTake = pcall(G.count, take, env)
-  if okC and type(nTake) == "number" then count.take = nTake end
-  -- (review M1-M3) what the take list folds here, published for the map's marks (one source: the same rows and rule)
-  -- (review of M1-088 L4) while the take tab's search is on, the shelf folds nothing: nothing is published, so no map
-  -- mark says "one row on the shelf"
-  if isFn(G.publish) and isTable(take) and ready.take ~= false then
-    pcall(G.publish, zone, (m.finding and tab == "take") and {} or take, env)
-  end
-  if sw then
-    local L = sw.lists
-    for _, k in ipairs({ "notyet", "never" }) do
-      if ready[k] then
-        local okK, n = pcall(G.count, only(L[k].src, ids), env)
-        if okK and type(n) == "number" then count[k] = n end
-      end
-    end
-  end
-  local list = shownStatus(tab) or (tab == "take" and "take") or nil
-  -- (M1-088) a search on the tab: no group is folded; every quest that matches is its own line (one inside a group too)
-  if m.finding then return end
-  if not list or m.ready == false or not isTable(m.rows) or #m.rows == 0 then return end
-  local okF, out = pcall(G.fold, m.rows, env, { list = list, zone = zone, map = map, all = sw and sw.secs or nil })
+  if not (isTable(G) and isFn(G.fold)) or HubShelfData.LOG_VIEW[m.view] then return end
+  local list = m.view == "special" and "special" or shownStatus(tab)
+  if (m.finding or m.showing) and list ~= "special" then return end
+  if not list or m.ready == false or not isTable(m.rows) or (#m.rows == 0 and not m.supply) then return end
+  local okF, out = pcall(G.fold, m.rows, env, { list = list, zone = zone, map = map, all = sw and sw.secs or nil,
+    reveal = m.finding or m.showing ~= nil, giver = m.showing ~= nil,
+    needle = m.found and HubShelfData.needle(m.found.text),
+    holds = HubShelfData.holds, supply = m.supply })
   if okF and isTable(out) then
     m.rows = out
   elseif not okF and isFn(NS.caught) then
@@ -1942,7 +2036,7 @@ function HubShelfData.model(state, env, tabKey, find)
   local z = zone and zoneOf(zone) or nil
   local map = isTable(z) and type(z.map) == "number" and z.map or (zone and tonumber(zone:match("^m(%d+)$"))) or nil
   local hidden = zone ~= nil and placeHidden(zone)
-  -- (S26) a dungeon's or raid's boss list: the ninth tab, first; read once per zone kept (one list, its creatures by
+  -- (S26) a dungeon's or raid's boss list: the eighth tab, first; read once per zone kept (one list, its creatures by
   -- the page's resolver, the quest ties: a few ms the first time, measured in hubshelf_test)
   local zc = (zone and not hidden) and keep(zone) or nil
   local bosses = nil
@@ -1955,7 +2049,10 @@ function HubShelfData.model(state, env, tabKey, find)
     end
     bosses = zc.bosses or nil
   end
-  local tab = pickTab(zone, tabKey, bosses ~= nil)
+  -- Older model readers can still ask for "have" directly without changing the player's active chip.
+  local directLog = HubShelfData.LOG_VIEW[tabKey] and tabKey or nil
+  local tab = directLog and "take" or pickTab(zone, tabKey, bosses ~= nil)
+  local heldView = directLog or (tab == "take" and HubShelfData.LOG_VIEW[questView] and questView or nil)
   local keys = {}
   if bosses then keys[1] = HubShelfData.BOSS end
   for _, key in ipairs(outdoorTabs()) do keys[#keys + 1] = key end
@@ -1977,23 +2074,45 @@ function HubShelfData.model(state, env, tabKey, find)
     shown = { zone = zone, tab = tab, map = map, env = env }
     if bosses then
       count.boss, ready.boss = #bosses, true
-      if tab == HubShelfData.BOSS then m.rows, m.note = bosses, HubShelfData.BOSS_NOTE end
+      if tab == HubShelfData.BOSS then m.rows = bosses end
     end
-    -- the two quest tabs: counted always (one View.rows call)
-    local Q = questTabs(zc, zone, map, env)
+    local secs = questSections(zc, zone, env)
+    local Q = questTabs(zc, zone, map, env, secs, heldView)
     local ids, giver = markerFilter(state, env)
-    local take, have = only(Q and Q.take or EMPTY, ids), only(Q and Q.have or EMPTY, ids)
+    local G = NS.HubGroups
+    local take, special = offerLists(Q, env)
+    if Q and Q.special and G and G.publish and HubShelfData.STATUS_AS == "chips" then G.publish(zone, special, env) end
+    local have = only(Q and Q.have or EMPTY, ids)
+    take, special = only(take, ids), only(special, ids)
+    count.special, ready.special = #special, true
     count.take, count.have, ready.take, ready.have = #take, #have, true, true
+    local elsewhere = only(Q and Q.elsewhere or EMPTY, ids)
+    count.elsewhere, ready.elsewhere = #elsewhere, true
     if ids then
       m.showing = { label = giver }
       if tab == "take" then m.empty = format(HubShelfData.EMPTY.takeOf, giver) end
-      if tab == "have" then m.empty = format(HubShelfData.EMPTY.haveOf, giver) end
     end
-    if tab == "take" then m.rows = take elseif tab == "have" then m.rows = have end
+    if heldView then
+      m.rows = heldView == "have" and have or elsewhere
+      m.view, m.columns = heldView, HubShelfData.columns(heldView)
+      m.empty = ids and format(HubShelfData.EMPTY.haveOf, giver) or HubShelfData.EMPTY[heldView]
+    elseif tab == "take" and questView == "special" and HubShelfData.STATUS_AS == "chips" then
+      m.view, m.columns, m.rows = "special", {}, special
+      m.empty = ids and format(HubShelfData.EMPTY.statusOf, giver) or HubShelfData.EMPTY.special
+      if searched then
+        local test = HubShelfData.rowTest("take", env)
+        m.supply = G.supplySearch(special, env, HubShelfData.needle(searched), HubShelfData.holds)
+        local rows, n, of = HubShelfData.narrow(special, searched, function(row, needle)
+          return test(row, needle) or G.matches(row, env, needle, HubShelfData.holds, m.supply)
+        end, "tab:special")
+        m.rows, m.found = rows, { n = n, of = of, text = searched }
+        if n == 0 and not m.supply then m.empty = format(HubShelfData.EMPTY.find, searched) end
+      end
+    elseif tab == "take" then m.rows = take end
 
     -- (M1-090..092) the status lists: their counts (Not yet and Done at once, Never once the scan is through), and the
     -- list shown (a chip of the take tab, or the "tabs" variant's tab), built a slice a step by step()
-    local sw = statusWork(zc, zone, map, env)
+    local sw = statusWork(zc, zone, map, env, secs)
     if sw then
       local L = sw.lists
       count.notyet, ready.notyet = #only(L.notyet.src, ids), true
@@ -2001,7 +2120,7 @@ function HubShelfData.model(state, env, tabKey, find)
       if sw.scanned then count.never, ready.never = #only(L.never.src, ids), true end
       m.doneOf = sw.forMe
       local sk = shownStatus(tab)
-      if sk then
+      if sk and not heldView then
         local Lk = L[sk]
         m.view, m.columns, m.empty = sk, HubShelfData.columns(sk), HubShelfData.EMPTY[sk]
         if ids then m.empty = format(HubShelfData.EMPTY.statusOf, giver) end
@@ -2009,7 +2128,8 @@ function HubShelfData.model(state, env, tabKey, find)
           m.ready, m.wait, m.rows = false, HubShelfData.WAIT[sk], {}
         else
           local rows = only(Lk.rows, ids)
-          if sk == "never" and (Lk.theirs or 0) > 0 then
+          -- Search and marker results include every matching ID. Restore the player's fold when cleared.
+          if sk == "never" and not searched and not ids and (Lk.theirs or 0) > 0 then
             local other = HubShelfData.SIDE_NAME[env.side == "A" and "H" or "A"]
             m.fold = { label = format(HubShelfData.THEIRS_FOLD, other), n = Lk.theirs, folded = theirsFolded }
             if theirsFolded then
@@ -2025,8 +2145,8 @@ function HubShelfData.model(state, env, tabKey, find)
     end
     if not sw then for _, k in ipairs({ "notyet", "never", "done" }) do count[k], ready[k] = 0, true end end
     -- (M1-094) crowded quests folded into one row each (HubGroups): the rows shown and the counts
-    foldQuestGroups(m, tab, take, sw, ids, count, ready, env, zone, map)
-    -- the chips of the take tab (the "chips" variant): the four lists, their counts, the one chosen
+    foldQuestGroups(m, tab, sw, env, zone, map)
+    -- One shelf tab with two scopes. The last two counts concern the log.
     if HubShelfData.STATUS_AS ~= "tabs" and tab == "take" then
       m.view = m.view or "take"
       m.views = {}
@@ -2034,7 +2154,8 @@ function HubShelfData.model(state, env, tabKey, find)
         local n = (k == "take") and count.take or count[k]
         local rd = (k == "take") or ready[k] == true
         m.views[i] = { key = k, label = HubShelfData.STATUS_LABELS[k], short = HubShelfData.STATUS_SHORT[k],
-          n = rd and n or nil, of = (k == "done" and rd and m.doneOf) or nil, on = (m.view == k) or nil, ready = rd }
+          n = rd and n or nil, of = (k == "done" and not ids and rd and m.doneOf) or nil, on = (m.view == k) or nil, ready = rd,
+          log = HubShelfData.LOG_VIEW[k], found = m.view == k and m.found or nil }
       end
     end
 
@@ -2089,6 +2210,7 @@ function HubShelfData.model(state, env, tabKey, find)
       if zc.jobFailed then
         -- the job's slice failed (reported through NS.caught): never stepped again, the tab says so
         job = nil
+        m.jobFailed = true
         m.note = (tab == "item" and "Items: " or "Recipes: ") .. HubShelfData.NO_DATA
         m.empty = m.note
       elseif not job then
@@ -2117,19 +2239,23 @@ function HubShelfData.model(state, env, tabKey, find)
   do local P = NS.HubPicks local okN, pn = pcall(function() return P.note(zone) end) if okN and type(pn) == "string" and pn ~= "" then m.note = m.note and (m.note .. "; " .. pn) or pn end end
   -- (M1-088) the shown list narrowed by the tab's own search (the rows already built; nothing read again). found = { n,
   -- of, text }: the tab's label (or the chip of the list shown) says "n/of"; nothing left: the empty line names the text
-  if searched and zone and not hidden and m.ready ~= false then
+  if searched and not m.found and zone and not hidden and m.ready ~= false then
     local listKey = m.view or tab
-    local out, n, of = HubShelfData.narrow(m.rows, searched, HubShelfData.rowTest(listKey), "tab:" .. tostring(listKey))
+    -- Held rows change destinations without a new row array or character version.
+    local memo = not HubShelfData.LOG_VIEW[listKey] and ("tab:" .. tostring(listKey))
+    local out, n, of = HubShelfData.narrow(m.rows, searched, HubShelfData.rowTest(listKey, env), memo)
     m.rows, m.found = out, { n = n, of = of, text = searched }
     if n == 0 then m.empty = format(HubShelfData.EMPTY.find, searched) end
     for _, v in ipairs(m.views or EMPTY) do if v.on then v.found = m.found end end
   end
+  -- The tab count still includes every offer. The chips above are disjoint.
+  if count.special then count.take = count.take + count.special end
   for i, key in ipairs(keys) do
     m.tabs[i] ={ key = key, label = HubShelfData.LABELS[key], n = ready[key] and count[key] or nil, ready = ready[key] }
     -- the tab's label says "n/of" when no chip of its own says it (the take tab's status chips do)
     if m.found and key == tab and not (isTable(m.views) and #m.views > 0) then m.tabs[i].found = m.found end
     -- (the "tabs" variant) Done says "N of M" in its one label
-    if key == "done" and ready.done and m.doneOf then
+    if key == "done" and ready.done and not m.showing and m.doneOf then
       m.tabs[i].label = HubShelfData.LABELS.done .. " " .. format(HubShelfData.DONE_OF, count.done or 0, m.doneOf)
       m.tabs[i].n = nil
     end

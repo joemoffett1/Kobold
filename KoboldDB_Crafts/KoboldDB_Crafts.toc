@@ -12,4 +12,5 @@ DataVersion.lua
 DataRecipes.lua
 DataSellers.lua
 DataTrainers.lua
+DataPlaces.lua
 Crafts.lua

@@ -1,3 +1,4 @@
+if KoboldsShinyDataError then return end
 -- KoboldsShiny collector
 -- Read-only, always on. Saves what the game itself shows about professions, so Kobold works from Forever's own
 -- data instead of lists scraped from web sites:

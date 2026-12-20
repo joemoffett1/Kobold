@@ -106,17 +106,6 @@ function P.shiftDown()
   return ok and v == true
 end
 
--- the game's own link of an item (never one built of pieces): GetItemInfo's second answer
-local function itemLink(id)
-  local CI = rawget(_G, "C_Item")
-  local f = isTable(CI) and CI.GetItemInfo or nil
-  if not isFn(f) then f = rawget(_G, "GetItemInfo") end
-  if not isFn(f) then return nil end
-  local ok, _, link = pcall(f, id)
-  if ok and type(link) == "string" and link:find("|Hitem:", 1, true) then return link end
-  return nil
-end
-
 -- Shift-click with the chat box open: the item's link put in the box the player already has open. -> ok, why.
 -- Through NS.Game.chatLink, the ONE place (Game.lua; noauto_test allows it here, called only from P.pressRow): true
 -- only on the game's own true. Refused, false or nil: false and why; the press is then a plain click (the item's page).
@@ -218,6 +207,7 @@ local function buildRow(o, col, i)
   call(r.price, "SetJustifyH", "RIGHT")
   r.who = text(b, P.FONT.cell, Sk.C.hubDim)
   r.chip = Sk.chip(b, P.WORDS.onMap, function() guard("on map", P.pressRow, o.frame, col.key, i, "map") end)
+  Sk.font(Sk.state[r.chip].fs, "small", 9)
   -- (M1-097) the person a row names (a recipe's seller or dropper, a trainer): a small box over the name, a level up
   local HS = NS.HubShelf
   if isTable(HS) and isFn(HS.personBox) then
@@ -225,16 +215,22 @@ local function buildRow(o, col, i)
     local pb = r.personBox.b
     -- (review M1) only a plain left click picks the person; the right button and a shift-click are the row's (one line)
     if isFn(pb.SetScript) then
-      pb:SetScript("OnClick", function(_, button) if button == "RightButton" then guard("a row's menu", P.menuRow, o.frame, col.key, i) elseif NS.HubShelf.linkHeld() then guard("a row", P.pressRow, o.frame, col.key, i) elseif button == nil or button == "LeftButton" then guard("a person's name", P.pressPerson, o.frame, col.key, i) end end)
+      pb:SetScript("OnClick", function(_, button) if button == "RightButton" then guard("a row's menu", P.menuRow, o.frame, col.key, i) elseif button == "LeftButton" and NS.HubShelf.linkHeld() then guard("a row", P.pressRow, o.frame, col.key, i) elseif button == nil or button == "LeftButton" then guard("a person's name", P.pressPerson, o.frame, col.key, i) end end)
     end
   end
   o.made = o.made + 1
   P.made = P.made + 1
   if isFn(b.SetScript) then
     -- (M1-096) the right button: the wiki menu (P.menuRow); the left: as before (one line: noauto_test rule 10)
-    b:SetScript("OnClick", function(_, button) if button == "RightButton" then guard("a row's menu", P.menuRow, o.frame, col.key, i) elseif button == nil or button == "LeftButton" then guard("a row", P.pressRow, o.frame, col.key, i) end end)
-    b:SetScript("OnEnter", function() guard("a row's tooltip", P.enterRow, o.frame, col.key, i) end)
-    b:SetScript("OnLeave", function() call(r.hover, "Hide") pcall(Sk.tipHide) end)
+    b:SetScript("OnClick", function(_, button) if button == "RightButton" then guard("a row's menu", P.menuRow, o.frame, col.key, i) elseif button == "LeftButton" then guard("a row", P.pressRow, o.frame, col.key, i) end end)
+    b:SetScript("OnEnter", function() r.over = true guard("a row's tooltip", P.enterRow, o.frame, col.key, i) end)
+    local function leave()
+      if r.over then pcall(Sk.tipHide) end
+      r.over = nil
+      call(r.hover, "Hide")
+    end
+    b:SetScript("OnLeave", leave)
+    b:SetScript("OnHide", leave)
   end
   -- (M1-096) the wiki key's subject (a trainer, a recipe's item, a herb or ore), and on a recipe the corner spot
   local WM = NS.WikiMenu
@@ -253,6 +249,11 @@ local function buildCol(o, key)
   local Sk = K()
   local col = { key = key, rows = {}, top = 0, list = {}, fit = 0 }
   col.frame = make(o, "Frame", o.frame)
+  col.header = NS.WikiList.headingStrip(col.frame, function()
+    NS.HubShelf.dropEvery("a profession heading")
+    col.top = 0
+    P.drawColumn(o, col, o.m)
+  end)
   local okClip = isFn(col.frame.SetClipsChildren) and pcall(col.frame.SetClipsChildren, col.frame, true)
   col.clips = okClip == true
   col.headBg = Sk.rect(col.frame, Sk.C.hubShade, "BACKGROUND", nil, (Sk.HUB_ALPHA or {}).hubShade)
@@ -384,6 +385,44 @@ end
 
 local function toneInk(fs, tone) ink(fs, P.TONE[tone] or "hubDim") end
 
+local function recipePrice(row)
+  if not row.drop then return row.buy end
+  local best = row.droppers and row.droppers[1]
+  return best and tonumber(best.chance)
+end
+
+-- The profession banner keeps its count, note and search. Each list has its own heading strip and order.
+-- Lay out the titles and the cells from the same slots so they stay together while the player scrolls.
+local function headings(col, m)
+  local w = col.w
+  local name = { key = "name", title = "NAME", x = 0, w = w }
+  if col.key == "left" then
+    name.w = w - min(125, floor(w / 2))
+    return { name, { key = "upTo", title = "TEACHES", x = name.w, w = w - name.w, align = "RIGHT" } }
+  end
+  local nodes, recipes = m.rightKind ~= "recipes", m.rightKind ~= "nodes"
+  local whoW = recipes and w >= 560 and min(150, max(90, floor(w * 0.22))) + 10 or 0
+  local priceW = recipes and w >= 380 and 102 or 0
+  local mapW = nodes and priceW == 0 and 82 or 0
+  local spotsW = nodes and 72 or 0
+  local needW = min(100, floor(w / 4))
+  name.x = D().SIZE.rowIcon + 6
+  name.w = w - name.x - whoW - priceW - mapW - spotsW - needW
+  local out = { name }
+  local x = name.x + name.w
+  if nodes then
+    out[#out+1] = { key = "count", title = "SPOTS", x = x, w = spotsW }
+    x = x + spotsW
+  end
+  out[#out+1] = { key = "level", title = "SKILL", x = x, w = needW }
+  if priceW > 0 then
+    out[#out+1] = { key = "price", title = "PRICE / %", x = x + needW, w = priceW, align = "RIGHT",
+      sort = recipePrice, sortGroup = function(r) return r.drop and 2 or 1 end }
+  end
+  if whoW > 0 then out[#out+1] = { key = "who", title = "FROM", x = w - whoW, w = whoW } end
+  return out
+end
+
 -- the rows of one column (whole rows from col.top), each drawn by its kind
 local function paintRows(o, col, m)
   local Sk = K()
@@ -393,11 +432,7 @@ local function paintRows(o, col, m)
   local fit = o.fit
   col.top = D().scrollTo(col.top, #list, fit, 0)
   local rank = m.rank
-  -- the slots of the right column's words: as wide as the widest text shown (the client's measure), so the "needs"
-  -- and the prices stand in one line down the column
-  local showWho = cw >= 560
-  local showPrice = cw >= 380
-  local needW, priceW = 0, 0
+  local slots = col.slots
   local shown = {}
   for k = 1, fit do
     local row = list[col.top + k]
@@ -410,13 +445,14 @@ local function paintRows(o, col, m)
     if k <= fit and not r then r = buildRow(o, col, k) col.rows[k] = r end
     if r then
       r.data = row
+      if r.over and row then guard("a row's tooltip", P.enterRow, o.frame, col.key, k) end
       if not row then
         call(r.b, "Hide")
         r.person = nil
       else
         call(r.b, "Show")
         call(r.b, "ClearAllPoints")
-        call(r.b, "SetPoint", "TOPLEFT", col.frame, "TOPLEFT", 0, -(Z.head + (k - 1) * Z.row))
+        call(r.b, "SetPoint", "TOPLEFT", col.frame, "TOPLEFT", 0, -(Z.head + Z.titles + (k - 1) * Z.row))
         call(r.b, "SetSize", cw, Z.row)
         for _, t in ipairs({ r.icon, r.name, r.sub, r.need, r.price, r.who }) do call(t, "ClearAllPoints") call(t, "Hide") end
         r.person = nil
@@ -460,39 +496,33 @@ local function paintRows(o, col, m)
               call(r.icon, "Show")
             end
           end
-          local right = r.b
-          local rightPt, rightX = "RIGHT", -6
           if row.kind == "node" then
             Sk.place(r.chip, "RIGHT", r.b, "RIGHT", -6, 0)
             call(r.chip, "Show")
-            right, rightPt, rightX = r.chip, "LEFT", -8
           else
-            if showWho then
+            if slots.who then
               call(r.who, "SetText", row.who or "")
-              call(r.who, "SetPoint", "RIGHT", r.b, "RIGHT", -6, 0)
-              local whoW = min(150, max(90, floor(cw * 0.22)))
+              call(r.who, "SetPoint", "LEFT", r.b, "LEFT", slots.who.x + 5, 0)
+              local whoW = slots.who.w - 10
               call(r.who, "SetWidth", whoW)
               call(r.who, "Show")
               r.person = P.personOf(o, row)
               if r.person then NS.HubShelf.showPerson(r.personBox, r.who, row.who or "", r.person.name, whoW) end
-              right, rightPt, rightX = r.who, "LEFT", -8
             end
-            if showPrice then
+            if slots.price then
               call(r.price, "SetText", row.price or "")
               ink(r.price, row.drop and "hubDim" or "hubGold")
-              priceW = max(priceW, width(r.price))
-              call(r.price, "SetPoint", "RIGHT", right, rightPt, rightX, 0)
+              call(r.price, "SetPoint", "LEFT", r.b, "LEFT", slots.price.x + 5, 0)
+              call(r.price, "SetWidth", slots.price.w - 10)
               call(r.price, "Show")
-              right, rightPt, rightX = r.price, "LEFT", -10
             end
           end
           local words, tone = D().need(row, rank, function(spell) return P.known(spell, o.env) end)
           call(r.need, "SetText", words)
           toneInk(r.need, tone)
-          needW = max(needW, width(r.need))
-          call(r.need, "SetPoint", "RIGHT", right, rightPt, rightX, 0)
+          call(r.need, "SetPoint", "LEFT", r.b, "LEFT", slots.level.x + 5, 0)
+          call(r.need, "SetWidth", slots.level.w - 10)
           call(r.need, "Show")
-          r.needRight = { right, rightPt, rightX }
           call(r.name, "SetText", row.name or "")
           if row.kind == "recipe" then
             local q = tonumber(row.quality)
@@ -505,41 +535,30 @@ local function paintRows(o, col, m)
           else
             ink(r.name, "hubText")
           end
-          call(r.name, "SetPoint", "LEFT", r.b, "LEFT", 6 + Z.rowIcon + 5, 0)
+          call(r.name, "SetPoint", "LEFT", r.b, "LEFT", slots.name.x + 5, 0)
+          call(r.name, "SetWidth", max(1, slots.name.w - 10))
           call(r.name, "Show")
-          if row.kind == "node" and row.spots ~= "" then
+          if slots.count and row.kind == "node" and row.spots ~= "" then
             call(r.sub, "SetText", row.spots)
-            call(r.sub, "SetPoint", "LEFT", r.name, "RIGHT", 4, 0)
-            call(r.sub, "SetPoint", "RIGHT", r.need, "LEFT", -6, 0)
+            call(r.sub, "SetPoint", "LEFT", r.b, "LEFT", slots.count.x + 5, 0)
+            call(r.sub, "SetWidth", slots.count.w - 10)
             call(r.sub, "Show")
           end
         end
       end
     end
   end
-  -- second pass: the slots made as wide as their widest text; the names cut before the "needs" slot
-  for k = 1, fit do
-    local r, row = col.rows[k], shown[k]
-    if r and row and row.kind ~= "creature" then
-      if showPrice and row.kind == "recipe" then call(r.price, "SetWidth", priceW + P.SLACK) end
-      call(r.need, "SetWidth", needW + P.SLACK)
-      call(r.need, "SetJustifyH", "LEFT")
-      if row.kind == "recipe" then
-        -- the name's box ends at the "needs" slot: the game cuts it there (whole in the tooltip)
-        call(r.name, "SetPoint", "RIGHT", r.need, "LEFT", -10, 0)
-      else
-        -- a herb's name then its "65 spots": the name as wide as it is (the client's measure), at most what leaves
-        -- the spots 50 before the "needs" slot
-        local s = K().state[r.chip]
-        local chipW = (s and s.fs and width(s.fs) or 30) + 2 * 9
-        local room = cw - (6 + Z.rowIcon + 5) - 6 - chipW - 8 - needW - 6
-        local nameW = max(30, min(P.nameRoom(width(r.name)), room - P.MIN_SUB))
-        call(r.name, "SetWidth", nameW)
-        if room - nameW - 10 < P.MIN_SUB then call(r.sub, "Hide") end
-      end
-    end
-  end
   col.shown = shown
+end
+
+function P.drawColumn(o, col, m)
+  local Z = D().SIZE
+  local cols = headings(col, m)
+  col.slots = {}
+  for _, c in ipairs(cols) do col.slots[c.key] = c end
+  col.header:Layout(cols, Z.head, m.loading and 0 or Z.titles)
+  col.list = col.header:ordered(col.filtered)
+  paintRows(o, col, m)
 end
 
 local function placeCol(o, col, x, w, m, title, n, note, clear)
@@ -636,8 +655,9 @@ local function paintCols(o, m)
     if rw > 0 then colLine(R, P.WORDS.reading) end
     L.list, R.list = {}, {}
   end
-  if lw > 0 then paintRows(o, L, m) else L.shown = {} end
-  if rw > 0 then paintRows(o, R, m) else R.shown = {} end
+  L.filtered, R.filtered = L.list, R.list
+  if lw > 0 then P.drawColumn(o, L, m) else L.shown = {} end
+  if rw > 0 then P.drawColumn(o, R, m) else R.shown = {} end
 end
 
 local function paint(frame, ctx)
@@ -710,11 +730,28 @@ end
 -- (M1-088) the shelf's search box: on the columns' head (under the band); the lines start under the head
 local function findSpot()
   local Z = D().SIZE
-  return Z.band + 1, Z.head, Z.band + 1 + Z.head
+  return Z.band + 1, Z.head, Z.band + 1 + Z.head + Z.titles
 end
 P.findSpot = findSpot
 
 P.build, P.layout, P.paint, P.hide, P.count, P.busy = build, layout, paint, hide, count, busy
+
+-- (M1-236) the small face taken late: a cell's label (the whole name, or its short form) and a column's head were
+-- chosen and cut by the fall back's widths. Every body that was painted draws ITSELF again from the model it last
+-- drew (no slice of work, nothing read): its host may never paint it again. Once for the file, over its bodies.
+do
+  local Sk = K()
+  if isTable(Sk) and isFn(Sk.onSmallFace) then
+    Sk.onSmallFace(function()
+      for _, o in pairs(objs) do
+        if isTable(o.m) then
+          paintCells(o, o.m)
+          paintCols(o, o.m)
+        end
+      end
+    end)
+  end
+end
 
 ---------------------------------------------------------------------------------------------------------------
 -- Presses, hover, the wheel
@@ -751,7 +788,7 @@ function P.enterCell(frame, i)
   local Sk = K()
   local lines = { d.name }
   if d.n ~= nil then lines[#lines + 1] = { text = D().countWords(d), colour = { 1, 1, 1 } } end
-  if d.mine then lines[#lines + 1] = { text = "Your skill: " .. tostring(d.rank), colour = { 0.72, 0.72, 0.72 } } end
+  if d.mine then lines[#lines + 1] = { text = "Your skill: " .. tostring(d.rank), colour = Sk.rewardColour("skill") } end
   lines[#lines + 1] = { text = P.WORDS.cellTip, colour = { 1, 0.82, 0 } }
   pcall(Sk.tipShow, c.b, lines)
 end
@@ -770,7 +807,7 @@ function P.pressRow(frame, key, i, part)
   P.log.presses = P.log.presses + 1
   local H = NS.Hub
   if row.kind == "recipe" then
-    if part ~= "page" then   -- the helper reads the game's link modifier itself, as the Items tab's (M1-086 M4)
+    if part == nil then   -- only a recipe row, never a map chip
       local ok = P.chatLink(row.id)
       if ok then P.log.last = "link " .. tostring(row.id) return true end
     end

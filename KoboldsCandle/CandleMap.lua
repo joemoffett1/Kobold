@@ -1,7 +1,9 @@
 -- Kobold's Candle: the map widget (PLAN.md M5, 2.6, contract in 5b "Map").
 --
 --   (opts.onMiss = fn(): a left click on the map that hit no zone of it; the window clears its marker filter)
---   local map = NS.Map.create(parent, { onZone = fn(zoneKey), onGiver = fn(giverKey, hubKey),
+--   local map = NS.Map.create(parent, { onZone = fn(zoneKey [, battlegroundParent]), onGiver = fn(giverKey, hubKey),
+--                                       onLeaveZone = fn(map) before a new map replaces the zone and resets its zoom,
+--                                       onPlace = fn(name or nil) for the footer while hovering a zone,
 --                                       countText = fn(zoneKey) -> text | nil })
 --   map.frame                      the widget's frame (the page anchors it)
 --   map:Layout(w, h)               any size from 240 x 160; the map keeps its shape inside it, centred
@@ -9,7 +11,8 @@
 --   map:Show(art) / map:ShowArt(art)    an ART MAP (2026-11-20): a picture made of 12 tiles given by path or number,
 --                                  art = { art = key, name, tiles = { 12 }, w = 1002, h = 668, zoneKey, floor, floors,
 --                                  note }; drawn by the same paint as a zone map (zoom, pan, hit rect, layers'
---                                  toPixel, the reset all work), with no zones to click, no givers, no pins, no route
+--                                  toPixel, the reset all work), with no zones to click, no givers, no quest pins, no route
+--   opts.neighbourArt = true      show nearby outdoor paintings in the main window only
 --   opts.why = fn(zoneKey) -> text | nil  asked for a zone with no map: plainer words than "No map for X." (P2-030)
 --   opts.art = fn(zoneKey) -> art | nil   asked by every Show of a zone key (picks, Up, history): an answer is drawn
 --                                  as that zone's map in place of its own (a dungeon's zone has no map on Forever)
@@ -246,6 +249,7 @@ function Map.toPixel(x, y, cw, ch) return (x / 100) * cw, (y / 100) * ch end
 -- fitted box times z, moved so that (cx, cy) sits at the fitted box's centre; the frame clips the rest.
 Map.ZOOM_STEPS = { 1, 1.25, 1.6, 2, 2.5, 3.2, 4 }
 Map.ZOOM_MAX = 4
+Map.ZOOM_TIME = 0.16         -- seconds from the last wheel notch to the exact step
 Map.DRAG_PX = 4              -- a press that moves farther than this (units) before its release is a drag, not a click
 Map.SLIP_PX = 12             -- ... except on the whole map (1x), where nothing can be dragged: a press that slipped less
                              -- than this is still a click (S22, 2026-12-13; notes/hub-mapclick.md, candidate 4)
@@ -483,7 +487,7 @@ end
 Map.worldMap = worldMap
 
 -- an art map: twelve tiles of the art's own, the shape it gives (1002 x 668 for the client's dungeon maps), nothing
--- else drawn on it (no zones, givers, pins, route, entrance ring): its places have no coordinates the game knows
+-- else drawn on it except personal pins: its places have no coordinates the game knows
 Map.ART_TILES = 12
 -- the piece textures of ours that were last told a turn (SetRotation): weak keys, nothing written onto a texture
 local turnedTex = setmetatable({}, { __mode = "k" })
@@ -492,6 +496,7 @@ local turnedTex = setmetatable({}, { __mode = "k" })
 -- for SetRotation or nil; level 0..15 = the draw order): a dungeon put together from the minimap's own pieces.
 local function validArt(a)
   if not (isTable(a) and isTable(a.tiles)) then return false end
+  if isTable(a.cave) and isTable(a.bounds) then return true end
   if isTable(a.pieces) then return #a.pieces > 0 and (tonumber(a.w) or 0) > 0 and (tonumber(a.h) or 0) > 0 end
   return #a.tiles >= Map.ART_TILES
 end
@@ -503,7 +508,9 @@ local function artModel(m, model)
   model.name = type(a.name) == "string" and a.name or (m.zoneKey and dbZone(m.zoneKey) and dbZone(m.zoneKey).name) or ""
   local w, h = tonumber(a.w) or Map.DEFAULT_LAYER.w, tonumber(a.h) or Map.DEFAULT_LAYER.h
   model.layer = { w = w, h = h, tileW = tonumber(a.tileW) or 256, tileH = tonumber(a.tileH) or 256 }
-  if isTable(a.pieces) then
+  if a.cave and a.bounds then
+    model.tiles = {} -- the cave's minimap pictures use the same crop and turn as on its zone
+  elseif isTable(a.pieces) then
     model.tiles, model.rooms = {}, a.pieces
   else
     model.tiles = Map.layerTiles(model.layer)
@@ -511,6 +518,9 @@ local function artModel(m, model)
   end
   model.pieces, model.pieceCounts, model.hoverOnly, model.revealTiles = {}, {}, 0, {}
   model.children, model.labels, model.hubs, model.givers, model.pins = {}, false, {}, {}, {}
+  if isTable(NS.Pins) and isFn(NS.Pins.artKey) and isFn(NS.Pins.onMap) then
+    model.pins = NS.Pins.onMap(NS.Pins.artKey(a))
+  end
   model.note = type(a.note) == "string" and a.note or nil
   return model
 end
@@ -535,10 +545,9 @@ end
 
 -- the rectangle of a zone's map in world yards, with its ground: a Terrain zone, or nil (no data folder, a continent
 -- or the world, a map with no rectangle, a place on neither continent)
-function Map.terrainOf(mapID, mapType)
+local function groundArea(mapID)
   local Tn, d = TerrainLogic(), DB()
   if not (Tn and d and isFn(d.ground) and isFn(d.mapWorld)) or type(mapID) ~= "number" then return nil end
-  if type(mapType) ~= "number" or mapType < mapTypes().zone then return nil end
   local ok1, i1, n1, w1 = pcall(d.mapWorld, mapID, 0, 0)
   local ok2, i2, n2, w2 = pcall(d.mapWorld, mapID, 100, 100)
   if not (ok1 and ok2) or type(i1) ~= "number" or i1 ~= i2 then return nil end
@@ -548,6 +557,128 @@ function Map.terrainOf(mapID, mapType)
   if not zone then return nil end
   zone.map, zone.ground = mapID, ground
   return zone
+end
+
+function Map.terrainOf(mapID, mapType)
+  if type(mapType) ~= "number" or mapType < mapTypes().zone then return nil end
+  return groundArea(mapID)
+end
+
+-- Forever UiMap parents (M1-153). Doors can be in different zones. Darkspear
+-- has no door and is a quest zone even without the optional PvP data.
+local battleground = { [1424] = 1459, [1413] = 1460, [1417] = 1461, [1414] = 2524 }
+Map.battleground = battleground
+local function canEnter(parent, id, kind, T)
+  return kind == T.continent or kind == T.zone or (kind == 6 and battleground[parent] == id)
+end
+
+local function childRect(parent, id)
+  local ok, l, r, t, b = call("C_Map", "GetMapRectOnMap", id, parent)
+  l, r, t, b = tonumber(l), tonumber(r), tonumber(t), tonumber(b)
+  if not (ok and l and r and t and b and r > l and b > t) then return nil end
+  -- Maps on different ground can return a placeholder or off-map bounds.
+  if battleground[parent] == id and (l < 0 or t < 0 or r > 1 or b > 1 or (r - l == 1 and b - t == 1)) then return nil end
+  return { l = l, r = r, t = t, b = b }
+end
+
+-- There is no polygon for a zone. Approximate joins where two sets of
+-- painted pieces meet. Sample the original pieces, never their individual
+-- texture tiles. Taper each piece towards its usually transparent corners.
+local COLS, ROWS = 90, 60
+local function samplePiece(grid, zone, x, y, w, h)
+  local cx, cy = (x + w / 2) * COLS, (y + h / 2) * ROWS
+  local rx, ry = w * COLS / 2, h * ROWS / 2
+  for j = math.max(0, math.ceil(cy - ry)), math.min(ROWS, math.floor(cy + ry)) do
+    local dy = (j - cy) / ry
+    for i = math.max(0, math.ceil(cx - rx)), math.min(COLS, math.floor(cx + rx)) do
+      local dx = (i - cx) / rx
+      local weight = 1 - dx * dx - dy * dy
+      local key = j * (COLS + 1) + i
+      if weight > (grid.weight[key] or 0) then
+        grid.zone[key], grid.weight[key] = zone, weight
+      end
+    end
+  end
+end
+
+local function borderDots(grid)
+  local points, seam = {}, {}
+  for j = 1, ROWS - 1 do
+    for i = 1, COLS - 1 do
+      local key = j * (COLS + 1) + i
+      local z, left, up = grid[key], grid[key - 1], grid[key - COLS - 1]
+      if z and ((left and z ~= left) or (up and z ~= up)) then
+        seam[key] = true
+        points[#points + 1] = { x = i, y = j }
+      end
+    end
+  end
+  -- Smooth the staircase across a few samples without sampling the client.
+  for _, p in ipairs(points) do
+    local x, y, n = 0, 0, 0
+    for j = p.y - 2, p.y + 2 do
+      for i = p.x - 2, p.x + 2 do
+        if seam[j * (COLS + 1) + i] then x, y, n = x + i, y + j, n + 1 end
+      end
+    end
+    p.x, p.y = (x / n - 0.5) / COLS, (y / n - 0.5) / ROWS
+  end
+  return points
+end
+
+-- M1-117. The reveal pieces are the zone's own painting with a feathered alpha
+-- boundary. Its opaque rectangular parchment would cover other zones. Project
+-- just the reveals, below our own, using the exact same rectangles as the marks.
+-- The shipped pieces are in the 1002 x 668 reference layer (PLAN 7).
+local function neighbourArt(id)
+  local marks, layer = NS.Marks, Map.DEFAULT_LAYER
+  if not (isTable(marks) and isFn(marks.neighbours) and isFn(marks.toMap) and isTable(NS.DataMaps)) then return end
+  local tiles, labels = {}, {}
+  local grid = { zone = {}, weight = {} }
+  local neighbours = marks.neighbours(id, env())
+  if #neighbours == 0 then return end
+  for _, row in ipairs(NS.DataMaps[id] or {}) do
+    local p = Map.parsePiece(row)
+    if p then samplePiece(grid, id, p.x / layer.w, p.y / layer.h, p.w / layer.w, p.h / layer.h) end
+  end
+  for _, zone in ipairs(neighbours) do
+    local l, top = marks.toMap(zone.map, 0, 0, id)
+    local r, bottom = marks.toMap(zone.map, 100, 100, id)
+    local list = NS.DataMaps[zone.map]
+    if l and r and r > l and bottom > top and isTable(list) then
+      local sx, sy = (r - l) / (100 * layer.w), (bottom - top) / (100 * layer.h)
+      local area, cx, cy = 0, 0, 0
+      for _, row in ipairs(list) do
+        local p = Map.parsePiece(row)
+        if p then samplePiece(grid, zone.map, l / 100 + sx * p.x, top / 100 + sy * p.y, sx * p.w, sy * p.h) end
+        for _, t in ipairs(Map.pieceTiles(p, layer.tileW, layer.tileH)) do
+          local x, y = l / 100 + sx * t.x, top / 100 + sy * t.y
+          local w, h = sx * t.w, sy * t.h
+          -- Clip to the canvas once, including the unused tail of each power-of-two file.
+          local x0, x1 = math.max(0, x), math.min(1, x + w)
+          local y0, y1 = math.max(0, y), math.min(1, y + h)
+          if t.file and t.file > 0 and x1 > x0 and y1 > y0 then
+            tiles[#tiles + 1] = { file = t.file, l = x0, t = y0, r = x1, b = y1,
+              u0 = (x0 - x) / w * t.u, u1 = math.min(t.u, (x1 - x) / w * t.u),
+              v0 = (y0 - y) / h * t.v, v1 = math.min(t.v, (y1 - y) / h * t.v) }
+            local a = (x1 - x0) * (y1 - y0)
+            area, cx, cy = area + a, cx + (x0 + x1) * a, cy + (y0 + y1) * a
+          end
+        end
+      end
+      -- Approximate caption anchor only, never a hit area. Ignore tiny slivers.
+      if area > 0.005 then
+        local mi = mapInfo(zone.map)
+        local y = cy / (2 * area)
+        -- A narrow slice of the north or south neighbour: keep the caption
+        -- towards the edge so it stays away from the host's places.
+        if top < 0 and y < 0.1 then y = y / 2 end
+        if bottom > 100 and y > 0.9 then y = (1 + y) / 2 end
+        labels[#labels + 1] = { name = mi and mi.name or zone.name, x = cx / (2 * area), y = y }
+      end
+    end
+  end
+  if #tiles > 0 then return { tiles = tiles, labels = labels, points = borderDots(grid.zone) } end
 end
 
 local function buildModel(m)
@@ -577,6 +708,8 @@ local function buildModel(m)
   model.name = mapName(m.mapID)
   model.type = info and info.type or nil
   model.parent = info and info.parent or nil
+  local bg = battleground[m.mapID]
+  if bg then model.battleground = { id = bg, name = mapName(bg) } end
   if not hasMapCalls() then
     model.kind, model.why = "empty", "The map is not available in this client."
     return model
@@ -620,6 +753,10 @@ local function buildModel(m)
     model.note = "Drawn from what you have explored: parts of " .. model.name .. " may look unexplored."
   end
 
+  if m.opts.neighbourArt and model.type == T.zone then
+    model.neighbourArt = m.model and m.model.mapID == m.mapID and m.model.neighbourArt or neighbourArt(m.mapID)
+  end
+
   -- zones (or continents) to click
   model.children = {}
   -- what the game answered, kept raw for /candle view clicks (S22): how many maps it listed under this one, of
@@ -641,11 +778,12 @@ local function buildModel(m)
   if okC and isTable(kids) and api("C_Map", "GetMapRectOnMap") then
     for _, k in ipairs(kids) do
       local cid, ct = isTable(k) and tonumber(k.mapID), isTable(k) and tonumber(k.mapType)
-      if cid and cid ~= m.mapID and (ct == T.continent or ct == T.zone) then
-        local okR, l, r, t, b = call("C_Map", "GetMapRectOnMap", cid, m.mapID)
-        l, r, t, b = tonumber(l), tonumber(r), tonumber(t), tonumber(b)
-        if not (okR and l and r and t and b and r > l and b > t) then raw.noRect = raw.noRect + 1 end
-        if okR and l and r and t and b and r > l and b > t then
+      if cid and cid ~= m.mapID and canEnter(m.mapID, cid, ct, T) then
+        local rect = childRect(m.mapID, cid)
+        if not rect then
+          raw.noRect = raw.noRect + 1
+        else
+          if cid == bg then model.battleground = nil end
           local key = "m" .. cid
           local count
           if isFn(m.opts.countText) then
@@ -653,13 +791,14 @@ local function buildModel(m)
             if okN and type(txt) == "string" and txt ~= "" then count = txt end
           end
           model.children[#model.children + 1] = { id = cid, key = key, type = ct,
-            name = type(k.name) == "string" and k.name or mapName(cid), rect = { l = l, r = r, t = t, b = b }, count = count }
+            name = type(k.name) == "string" and k.name or mapName(cid), rect = rect, count = count }
         end
       end
     end
   end
   model.labels = model.type ~= nil and model.type < T.zone   -- names on the world and continents only
   model.terrain = Map.terrainOf(m.mapID, model.type)          -- the detailed ground's rectangle, or nil (P2-031)
+  if model.type == T.continent then model.land = groundArea(m.mapID) end
 
   -- quest givers and pins
   model.hubs, model.givers = {}, {}
@@ -699,6 +838,7 @@ local function take(m, name, make)
     p.list[p.used] = o
   end
   o:Show()
+  o.kOn = true                    -- what cullFrames and moveMarks last gave it (M1-223: they only change what changed)
   return o
 end
 local function resetPools(m)
@@ -755,11 +895,63 @@ local function hideTip()
   if isTable(rawget(_G, "GameTooltip")) then pcall(GameTooltip.Hide, GameTooltip) end
 end
 
+-- M1-106. The footer belongs to the window, never the tooltip. Thumbnails have no onPlace.
+function proto:setPlace(name)
+  if name == self.placeName then return end
+  self.placeName = name
+  if isFn(self.opts.onPlace) then pcall(self.opts.onPlace, name) end
+end
+
+function proto:clearPlace()
+  self.askModel = nil
+  self:setPlace(nil)
+end
+
+-- A separate short-lived driver for the optional area index. Stop when this zone is ready,
+-- even if it has no points. A late data part can replace the list under a resting cursor.
+local function readPlaces(self)
+  local P = NS.WikiPlaceData
+  P.fresh()
+  if P.hasAreas() and not P.areaIndexStep(P.AREA_SLICE) then return false end
+  self.places.points = P.cursorPoints(self.mapID, self.model.name)
+  self.askModel = nil
+  return true
+end
+function proto:preparePlaces(defer)
+  local model, P, WD = self.model, NS.WikiPlaceData, NS.WikiData
+  if not isFn(self.opts.onPlace) or not (P and isFn(P.cursorPoints) and WD and isFn(WD.dataOf)) then return end
+  local zone = model.kind == "map" and model.mapID and model.type == mapTypes().zone
+  if zone and self.places and self.places.map == model.mapID and not WD.stale(self.places) then return end
+  self:setPlace(nil)
+  self.places = zone and { map = model.mapID, of = WD.dataOf() } or nil
+  local function step()
+    local ok, done = pcall(readPlaces, self)
+    if not ok or done then pcall(self.markLayer.SetScript, self.markLayer, "OnUpdate", nil) end
+  end
+  pcall(self.markLayer.SetScript, self.markLayer, "OnUpdate", zone and step or nil)
+  if zone and not defer then step() end
+end
+
+-- The canvas normally supplies the point. When a mark has the mouse, use the window's
+-- coordinate reading instead, without ever changing that mark's highlight or tooltip.
+function proto:pollHover(fx, fy, covered)
+  if covered and (not self.places or (not fx and not self.placeName)) then return end
+  if self.places and NS.WikiData.stale(self.places) then self:preparePlaces(true) end
+  if self.wheelHeld or (self.press and self.press.moved) or self.glide then return end
+  -- S22: never ask the game again for a resting cursor on the same canvas.
+  if fx == self.askX and fy == self.askY and self.model == self.askModel and self.canvas.kW == self.askW then return end
+  self.askX, self.askY, self.askModel, self.askW = fx, fy, self.model, self.canvas.kW
+  self.hoverAsks = (self.hoverAsks or 0) + 1
+  self:HoverAt(fx, fy, covered)
+end
+
 function Map.create(parent, opts)
   local m = setmetatable({ opts = isTable(opts) and opts or {}, markers = true, pools = {}, w = 360, h = 300,
                            mapID = nil, zoneKey = nil, highlight = nil, route = nil, spot = nil, hover = nil,
                            history = {}, zoom = 1, cx = 0.5, cy = 0.5, press = false, lastUp = false,
-                           over = false, views = 0 }, proto)
+                           over = false, views = 0,
+                           -- counted work (M1-223): pins dressed, pins regrouped, marks and pins moved
+                           work = { dressed = 0, grouped = 0, moved = 0 } }, proto)
   local f = CreateFrame("Frame", nil, parent)
   m.frame = f
   pcall(f.SetClipsChildren, f, true)
@@ -783,32 +975,34 @@ function Map.create(parent, opts)
     if elapsed < 0.05 then return end
     elapsed = 0
     if not m.over then return end
-    local fx, fy = cursorFrac(c)
-    -- the game is asked what is under the cursor only when something moved: the cursor, the map shown or its size
-    -- (S22: a mouse resting on a zone map asked 20 times a second once areaAt asked there too)
-    if fx == m.askX and fy == m.askY and m.model == m.askModel and c.kW == m.askW then return end
-    m.askX, m.askY, m.askModel, m.askW = fx, fy, m.model, c.kW
-    m.hoverAsks = (m.hoverAsks or 0) + 1
-    m:HoverAt(fx, fy)
+    m:pollHover(cursorFrac(c))
   end
   m.onUpdate = onUpdate
+  -- The map frame drives the glide. The canvas's hover / drag driver can stop when the pointer leaves.
+  m.glideTick = function(_, dt) m:advanceZoom(dt) end
   c:SetScript("OnMouseWheel", function(_, delta)
     if not m:wheelWanted() then return end         -- an empty state or a popup open: the map does not zoom (W6)
     local fx, fy = cursorFrac(c)
-    m:ZoomAt(fx, fy, delta)
+    m:ZoomAt(fx, fy, delta, true)
   end)
-  c:SetScript("OnMouseDown", function(_, button)
+  -- Objective buttons sit over the canvas. Keep one pan driver and one drag threshold for both.
+  function m:beginPress(button, spot)
     m:count("down")               -- every press that reached the map, for /candle view (S22)
     if button ~= "LeftButton" then return end
     local x, y = cursorUnits(f)
-    m.press = { x = x, y = y, cx = m.cx, cy = m.cy, moved = false }
-    c:SetScript("OnUpdate", onUpdate)
-  end)
-  c:SetScript("OnMouseUp", function(_, button)
+    m.press = { x = x, y = y, cx = m.cx, cy = m.cy, moved = false, spot = spot }
+    if isFn(c.SetScript) then pcall(c.SetScript, c, "OnUpdate", onUpdate) end
+  end
+  function m:endPress(button, spot)
     local fx, fy = cursorFrac(c)
-    m:release(fx, fy, button)
-    if not m.over and not m.press then c:SetScript("OnUpdate", nil) end
-  end)
+    local how = m:release(fx, fy, button, spot)
+    if not m.over and not m.press and isFn(c.SetScript) then pcall(c.SetScript, c, "OnUpdate", nil) end
+    return how
+  end
+  if isFn(c.SetScript) then
+    pcall(c.SetScript, c, "OnMouseDown", function(_, button) m:beginPress(button) end)
+    pcall(c.SetScript, c, "OnMouseUp", function(_, button) m:endPress(button) end)
+  end
   c:SetScript("OnEnter", function()
     m.over = true
     m:count("enter")              -- the mouse came onto the map, for /candle view (S22)
@@ -817,12 +1011,17 @@ function Map.create(parent, opts)
     -- a press whose release never came (the window hidden with the button held, the release over another frame):
     -- entered again without the button down, it is forgotten, so the map does not follow a cursor with no button
     -- held and the next click is a click (review W3)
-    if m.press and m:buttonUp() then m:CancelPress("entered without the button") end
+    if m.press and m:buttonUp() then
+      local dragged = m.press.moved
+      m:CancelPress("entered without the button")
+      if dragged then m:dragEnded() end            -- a drag with no release still ends once (M1-223)
+    end
     c:SetScript("OnUpdate", onUpdate)
     onUpdate(c, 0)
   end)
   c:SetScript("OnLeave", function()
     m.over = false
+    m.askModel = nil
     if not m.press then c:SetScript("OnUpdate", nil) end   -- a drag keeps its driver until the release
     m:HoverAt(nil)
   end)
@@ -882,8 +1081,20 @@ function Map.create(parent, opts)
   m.terr = { on = false, queue = { first = 1, last = 0 }, ground = {}, cave = {}, painted = {}, dims = {}, sets = 0 }
   m.filler = CreateFrame("Frame", nil, f)
   m.fillTick = function() m:terrainFill() end
-  pcall(f.SetScript, f, "OnHide", function() m:terrainOff("hidden") end)
-  pcall(f.SetScript, f, "OnShow", function() if m.model then m:terrainSync(true) end end)
+  pcall(f.SetScript, f, "OnHide", function()
+    m:CancelZoom()
+    m:clearPlace()
+    m:neighbourSync(true, false)
+    m:terrainOff("hidden")
+  end)
+  pcall(f.SetScript, f, "OnShow", function()
+    -- hidden mid-glide (OnHide stopped it): the marks were only moved, so the map is painted whole (M1-223)
+    if m.model and m.movedOnly then m:paint()
+    elseif m.model then
+      m:neighbourSync(true, not m:detailOn())
+      m:terrainSync(true)
+    end
+  end)
   m.model = false
   return m
 end
@@ -942,13 +1153,15 @@ function proto:Show(arg, keepHistory)
     if dbZone(k) then key = k end
   end
   local other = self.mapID ~= id or self.zoneKey ~= key or artSig(self.art) ~= artSig(art)
-  if not keepHistory and (self.mapID or self.zoneKey or self.art) and other then
+  if not keepHistory and (self.mapID or self.zoneKey or self.art) and other and not (self.art and self.art.cave) then
+    if self.zoneKey and isFn(self.opts.onLeaveZone) then pcall(self.opts.onLeaveZone, self) end
     local h = self.history
     h[#h + 1] = { self.mapID, self.zoneKey, self.art }
     if #h > 20 then table.remove(h, 1) end
   end
   if self.mapID ~= id or art then self.route = nil end
   if other then                                           -- another map: the whole of it again (MAPWIN)
+    self:CancelZoom()
     self.zoom, self.cx, self.cy, self.press, self.lastUp = 1, 0.5, 0.5, false, false
   end
   if not self.spot or self.spot.map ~= id or art then self.spot = nil end
@@ -961,6 +1174,7 @@ end
 -- What a right click (or Up) goes to: the parent map; nothing on the top map; else (no map info, or a place
 -- without a map) the map shown before, else the world. -> "parent" | "back" | "world" | nil, target
 function proto:upTarget()
+  if self.art and self.art.cave then return "cave", self.art.returnTo end
   local m = self.model
   local T = mapTypes()
   if m and m.parent and m.parent > 0 then
@@ -977,6 +1191,11 @@ end
 
 function proto:Up()
   local how, target = self:upTarget()
+  if how == "cave" then
+    self:Show(target.map, true)
+    self:SetView(target.zoom, target.cx, target.cy, "map")
+    return self.mapID
+  end
   if how == "parent" then return self:Show(target) end
   if how == "back" then
     table.remove(self.history)
@@ -1003,6 +1222,7 @@ function proto:Refresh()
     model = { kind = "empty", mapID = self.mapID, zoneKey = self.zoneKey, name = "", why = "The map could not be drawn: " .. tostring(model) }
   end
   self.model = model
+  self:preparePlaces()
   self:paint()
 end
 
@@ -1036,17 +1256,13 @@ end
 -- What shows: { zoom, cx, cy, x, y, w, h (the part shown, in the frame: the fitted box), left, top, cw, ch (the
 -- canvas), vx, vy (the part shown's top left in canvas units) }
 function proto:View()
-  local cw0, ch0, ox, oy = self:baseBox()
-  local cw, ch, left, top = self:canvasBox()
-  return { zoom = self.zoom or 1, cx = self.cx or 0.5, cy = self.cy or 0.5, x = ox, y = oy, w = cw0, h = ch0,
-           left = left, top = top, cw = cw, ch = ch, vx = ox - left, vy = oy - top, map = self.mapID, zone = self.zoneKey,
-           drawn = self.model and self.model.kind == "map" or false, art = self.art and self.art.art or nil }
+  return self:ViewInto({})
 end
 
 -- a map point (0..1) -> pixels in the part shown, or nil outside it
 function proto:toView(x, y)
-  local cw0, ch0 = self:baseBox()
-  return Map.toView(x, y, cw0, ch0, self.zoom or 1, self.cx or 0.5, self.cy or 0.5)
+  local w, h = self:baseBox()
+  return Map.toView(x, y, w, h, self.zoom, self.cx, self.cy)
 end
 
 -- View into a table of the caller's (no new table: the window's per-frame paths reuse one, review W9) -> t
@@ -1089,6 +1305,7 @@ function proto:syncWheel()
 end
 -- HoldWheel(true): a popup of the host's is open (the zone picker, the Marks menu); the wheel never zooms the map
 function proto:HoldWheel(on)
+  if self.wheelHeld ~= (on == true) then self:clearPlace() end
   self.wheelHeld = on == true
   return self:syncWheel()
 end
@@ -1117,26 +1334,35 @@ end
 -- Every open is fresh (owner, 2026-11-19): the whole map at 1x, no press, no half double click (review W2). -> true
 -- when the view changed
 function proto:ClearView()
+  self:CancelZoom()
   self:CancelPress("fresh")
   self.lastUp = false
+  if self.art and self.art.cave then self:Show(self.art.returnTo.map, true) return true end
   if (self.zoom or 1) == 1 and self.cx == 0.5 and self.cy == 0.5 then return false end
   if self.model and self.model.kind == "map" then return self:ResetView("fresh") end
   self.zoom, self.cx, self.cy = 1, 0.5, 0.5
   return true
 end
 
+local function inView(self, fx, fy)
+  local h = 0.5 / (self.zoom or 1)
+  local w = h
+  return type(fx) == "number" and type(fy) == "number" and fx >= 0 and fx <= 1 and fy >= 0 and fy <= 1
+    and fx >= self.cx - w and fx <= self.cx + w and fy >= self.cy - h and fy <= self.cy + h
+end
+
 -- the map point under the cursor while it is over the part shown -> fx, fy (0..1), or nil
 function proto:CursorAt()
   if not (self.model and self.model.kind == "map") then return nil end
   local fx, fy = cursorFrac(self.canvas)
-  if type(fx) ~= "number" or type(fy) ~= "number" then return nil end
-  local z, h = self.zoom or 1, 0.5 / (self.zoom or 1)
-  if fx < self.cx - h or fx > self.cx + h or fy < self.cy - h or fy > self.cy + h or fx < 0 or fx > 1 or fy < 0 or fy > 1 then return nil end
-  return fx, fy, z
+  if not inView(self, fx, fy) then return nil end
+  return fx, fy, self.zoom or 1
 end
 
--- the canvas put at the zoom and pan; its mouse area cut to the part shown; frames of ours outside it hidden
-function proto:placeCanvas()
+-- the canvas put at the zoom and pan; its mouse area cut to the part shown; frames of ours outside it hidden.
+-- noCull: a paint, which places (and then culls) the frames itself
+function proto:placeCanvas(noCull)
+  if self.placeName then self:clearPlace() end
   local c = self.canvas
   local cw, ch, left, top = self:canvasBox()
   local cw0, ch0, ox, oy = self:baseBox()
@@ -1150,11 +1376,20 @@ function proto:placeCanvas()
   local ins = self.insets                       -- one table, filled again (review W9: a new one per drag frame)
   if not isTable(ins) then ins = {} self.insets = ins end
   ins[1], ins[2], ins[3], ins[4] = l, r, t, b
-  self:cullFrames()
+  if not noCull then self:cullFrames() end
   return cw, ch
 end
 
--- givers and pins (frames of ours that take the mouse) are shown only when their place is in the part shown
+-- a pooled frame shown or hidden, told to the game only when that changed (o.kOn: set by take, which shows it)
+local function showOnly(o, on)
+  if rawget(o, "kOn") ~= on then
+    o:SetShown(on)
+    o.kOn = on
+  end
+end
+
+-- givers and pins (frames of ours that take the mouse) are shown only when their place is in the part shown.
+-- M1-223: a frame is told only when it crosses the edge (2,500 pins made 2,500 calls on every drag frame)
 local CULLED = { "giver", "pin" }
 function proto:cullFrames()
   local n = 0
@@ -1166,7 +1401,7 @@ function proto:cullFrames()
         local o = p.list[i]
         if type(o.kx) == "number" then
           local on = type(o.ky) == "number" and o.kx >= vx and o.kx <= vx + vw and o.ky >= vy and o.ky <= vy + vh
-          o:SetShown(on)
+          showOnly(o, on)
           if not on then n = n + 1 end
         end
       end
@@ -1181,37 +1416,103 @@ local function tell(self, how)
   if isFn(self.opts.onView) then pcall(self.opts.onView, how, self) end
 end
 
+function proto:CancelZoom()
+  if not self.glide then return end
+  self.glide = nil
+  if isFn(self.frame.SetScript) then pcall(self.frame.SetScript, self.frame, "OnUpdate", nil) end
+end
+
+-- Ease out from the view actually on screen. Recompute the centre at each size so the cursor's map
+-- point stays put, even on a diagonal. The last frame uses the step itself and the normal settled paint.
+function proto:advanceZoom(dt)
+  local g = self.glide
+  if not g or type(dt) ~= "number" or dt <= 0 then return end
+  g.elapsed = g.elapsed + dt
+  local t = g.elapsed / Map.ZOOM_TIME
+  local z = t >= 1 and g.target or g.z + (g.target - g.z) * t * (2 - t)
+  local cx, cy = Map.zoomAbout(g.z, g.cx, g.cy, z, g.fx, g.fy)
+  self:SetView(z, cx, cy, t >= 1 and "zoom" or "glide")
+end
+
 -- SetView(zoom, cx, cy [, how]): the zoom (1 to ZOOM_MAX) and centre, clamped; a new zoom paints again, a pan only
 -- moves the canvas. how ("zoom", "pan", "reset" ...) is passed to opts.onView(how, map). -> true when it changed
 function proto:SetView(z, cx, cy, how)
+  local ending = self.glide and how ~= "glide" and how ~= "pan"
+  if ending then self:CancelZoom() end
   if not (self.model and self.model.kind == "map") then return false end
   z = math.max(1, math.min(self:maxZoom(), tonumber(z) or 1))
   if z == 1 then cx, cy = 0.5, 0.5 end
   cx, cy = Map.clampCentre(cx, z), Map.clampCentre(cy, z)
-  local zoomed = math.abs(z - (self.zoom or 1)) > 1e-6
+  -- a glide stopped before its settled paint (M1-223: movedOnly) is painted whole by the next view change
+  local zoomed = ending or (self.movedOnly and not self.glide) or math.abs(z - (self.zoom or 1)) > 1e-6
   local moved = math.abs(cx - self.cx) > 1e-9 or math.abs(cy - self.cy) > 1e-9
   if not zoomed and not moved then return false end
+  if self.glide and how == "pan" then
+    -- Carry only the actual (clamped) pan into the remaining glide. The same screen offset at the
+    -- glide's starting size is a different fraction of the map.
+    local g = self.glide
+    g.cx, g.cy = g.cx + (cx - self.cx) * z / g.z, g.cy + (cy - self.cy) * z / g.z
+  end
   self.zoom, self.cx, self.cy = z, cx, cy
   if zoomed then
-    self:paint()
+    -- Rebase a held drag at its last processed position. Either frame's OnUpdate may run first.
+    local p = self.press
+    if p then p.cx, p.cy, p.anchorX, p.anchorY = cx, cy, p.lastX, p.lastY end
+    self:paint(how == "glide")
   else
     self:placeCanvas()
+    if self.edgeShown then self:neighbourSync(false, true) end
     -- a pan: with detailed ground shown, one range check; pieces are worked out again only when the view crossed
     -- into a new row or column of squares (nothing at all on a map without the detail)
     if self.terr.on then self:terrainSync(false) end
+    -- M1-223: while the map is dragged or still gliding the pins are not regrouped; the release (or the glide's
+    -- settled paint) does it once
+    if self.glide or (self.press and self.press.moved) then self.regroup = true else self:groupPins() end
   end
   tell(self, how or (zoomed and "zoom" or "pan"))
   return true
 end
 
--- one wheel notch at the map point (fx, fy) (nil: about the centre) -> the new zoom
-function proto:ZoomAt(fx, fy, delta)
+-- The pins regrouped once a drag is over, when a drag frame left them as they were (M1-223). Not while the glide
+-- runs: its last frame paints and regroups anyway. -> true when they were regrouped
+function proto:settleGroups()
+  if not self.regroup or self.glide then return false end
+  self:groupPins()
+  return true
+end
+
+-- A drag is over (let go, or its press dropped while zoomed): the pins regrouped once, then the host told "panEnd",
+-- where it regroups its own marks (M1-223)
+function proto:dragEnded()
+  self:settleGroups()
+  if (self.zoom or 1) > 1 then tell(self, "panEnd") end
+end
+
+-- One notch about a map point (nil: the centre). Wheel events count steps from the pending destination,
+-- but start each glide from the current picture. Direct requests (commands, positioning a page) stay instant.
+function proto:ZoomAt(fx, fy, delta, smooth)
   if not (self.model and self.model.kind == "map") then return self.zoom end
   local z = self.zoom or 1
-  local z2 = Map.zoomStep(z, delta, self:maxZoom())
-  if math.abs(z2 - z) < 1e-6 then return z end
+  local g = smooth and self.glide
+  local from = g and g.target or z
+  -- Once the map has moved, a reversal must head back immediately, even after a long burst.
+  -- Opposite notches arriving before the next frame simply cancel each other.
+  if g and g.elapsed > 0 and (from - z) * (tonumber(delta) or 0) < 0 then from = z end
+  local z2 = Map.zoomStep(from, delta, self:maxZoom())
+  if z2 == from then return from end
+  if g and g.elapsed == 0 and z2 == z then
+    self:CancelZoom()
+    return z
+  end
   if type(fx) == "number" and (fx < 0 or fx > 1) then fx = nil end
   if type(fy) == "number" and (fy < 0 or fy > 1) then fy = nil end
+  if smooth and z2 ~= z and isFn(self.frame.SetScript) then
+    local running = self.glide or pcall(self.frame.SetScript, self.frame, "OnUpdate", self.glideTick)
+    if running then
+      self.glide = { z = z, cx = self.cx, cy = self.cy, target = z2, elapsed = 0, fx = fx or self.cx, fy = fy or self.cy }
+      return z2
+    end
+  end
   local cx, cy = Map.zoomAbout(z, self.cx, self.cy, z2, fx or self.cx, fy or self.cy)
   self:SetView(z2, cx, cy, "zoom")
   return self.zoom
@@ -1229,17 +1530,32 @@ function proto:dragTo(x, y)
   if not p.moved then
     if d2 < Map.DRAG_PX * Map.DRAG_PX then return end
     p.moved = true
+    self:clearPlace()
     hideTip()
   end
+  if p.lastX == x and p.lastY == y then return end
+  p.lastX, p.lastY = x, y
   if (self.zoom or 1) <= 1 then return end
   local cw, ch = self.canvas.kW, self.canvas.kH
   if not cw or cw <= 0 or ch <= 0 then return end
+  dx, dy = x - (p.anchorX or p.x), y - (p.anchorY or p.y)
   self:SetView(self.zoom, p.cx - dx / cw, p.cy + dy / ch, "pan")
 end
 
+-- All routes, including PassClick from an objective or giver, use the same modifier at release.
+function proto:pinClick(button)
+  local ctrl = rawget(_G, "IsControlKeyDown")
+  if button ~= "LeftButton" or not isFn(ctrl) then return false end
+  local ok, down = pcall(ctrl)
+  return ok and (down == true or down == 1)
+end
+
 -- a button let go over the map: the end of a drag (no click), a double click while zoomed (back to 1x), else a click
-local function doRelease(self, fx, fy, button)
+local function doRelease(self, fx, fy, button, spot)
   local p = self.press
+  local pin = self:pinClick(button)
+  -- Even a quick drag can end on a button before OnUpdate gets a turn.
+  if button == "LeftButton" and p and (spot or p.spot or pin) then self:dragTo(cursorUnits(self.frame)) end
   -- the press is the LEFT button's: another button let go does not end it (review W5). During a left drag that
   -- other button does nothing; with the left button held still it is its own click (a right click goes up a map,
   -- whose Show drops the press)
@@ -1256,14 +1572,20 @@ local function doRelease(self, fx, fy, button)
     -- lost this way did nothing and left no trace). Zoomed in, or moved far, it is a drag as before.
     if (self.zoom or 1) > 1 or far > Map.SLIP_PX then
       self:count("drag")
-      if (self.zoom or 1) > 1 then tell(self, "panEnd")
+      if (self.zoom or 1) > 1 then self:dragEnded()
       else self:noteClick(button, fx, fy, nil, string.format("the press moved %.0f units before it was let go: a drag, not a click", far)) end
       self.lastUp = false
       return "drag"
     end
     slip = far
   end
-  if button == "LeftButton" and (self.zoom or 1) > 1 then
+  -- The button owns a stationary press only if it still shows the same spot at release. A drag crossing
+  -- the button boundary or a badge recycled during the press must never open a quest or click the map.
+  if spot or (p and p.spot) then
+    self.lastUp = false
+    return (p and p.spot == spot) and "badge" or "ignored"
+  end
+  if button == "LeftButton" and not pin and (self.zoom or 1) > 1 then
     local t, x, y = now(), cursorUnits(self.frame)
     local last = self.lastUp
     if t and last and t - last.t <= Map.DOUBLE_CLICK and (type(x) ~= "number" or type(last.x) ~= "number"
@@ -1281,10 +1603,10 @@ local function doRelease(self, fx, fy, button)
   return "click", r
 end
 -- Guarded as clickAt is (S22, review): an error anywhere on the way of a release is counted, logged, saved and said
--- once, and the press is dropped so the next click is a click. -> "click" | "drag" | "reset" | "ignored" | "error"
-function proto:release(fx, fy, button)
+-- once, and the press is dropped so the next click is a click. -> "click" | "badge" | "drag" | "reset" | "ignored" | "error"
+function proto:release(fx, fy, button, spot)
   self:count("up")
-  local ok, how, r = pcall(doRelease, self, fx, fy, button)
+  local ok, how, r = pcall(doRelease, self, fx, fy, button, spot)
   if ok then return how, r end
   self.press, self.lastUp = false, false
   self:fault("map release", how, button, fx, fy)
@@ -1298,7 +1620,7 @@ function proto:afterClick(button, r)
 end
 
 -- A click that landed on a frame of ours lying over the map and is not that frame's own (a right click on a quest
--- mark, any click on an objective badge or a pin): handed to the map as if the frame were not there (S22). In the
+-- mark, a modified or right click on an objective badge, a left click on a pin): handed to the map (S22). In the
 -- game a frame that takes the mouse is taken to keep every button: KNOWN from the code of another addon written for
 -- Forever (its map pins pass the right button on by a call of their own), NOT seen by us. via: what it landed on,
 -- for the click log. -> what ClickAt answers
@@ -1317,28 +1639,175 @@ function proto:PassClick(button, via)
   return nil
 end
 
-function proto:paint()
+-- Gold dots use the canvas clip. They follow a pan without any Lua work.
+function proto:neighbourBorder(art, cw, ch)
+  local points = art and art.points
+  if points == self.edgePoints and self.edgeW == cw and self.edgeH == ch then return end
+  self.edgePoints, self.edgeW, self.edgeH = points, cw, ch
+  local dots = self.edgeDots or {}
+  self.edgeDots = dots
+  local n = points and math.min(384, #points) or 0
+  for i = 1, n do
+    local p = points[1 + math.floor((i - 1) * #points / n)]
+    local dot = dots[i]
+    if not dot then
+      dot = tex(self.canvas, "ARTWORK", 2)
+      pcall(dot.SetTexture, dot, Map.ART.dot)
+      pcall(dot.SetVertexColor, dot, 1, 0.89, 0.61, 0.94)
+      dot:SetSize(3, 3)
+      dots[i] = dot
+    end
+    dot:ClearAllPoints()
+    dot:SetPoint("CENTER", self.canvas, "TOPLEFT", p.x * cw, -p.y * ch)
+    dot:Show()
+  end
+  for i = n + 1, #dots do dots[i]:Hide() end
+end
+
+-- Each clipped tile has a stable slot on this map. A drag changes only
+-- visibility: no map lookups, rebuilding tile lists or rebinding kept files.
+function proto:neighbourSync(resize, painted)
+  local art = painted and self.model and self.model.neighbourArt
+  if art and resize and isFn(self.frame.IsVisible) then
+    local ok, visible = pcall(self.frame.IsVisible, self.frame)
+    if ok and visible == false then art = nil end
+  end
+  if not art and not self.edgeShown then return end
+  self.edgeShown = art and true or false
+  local cw, ch = self.canvas.kW, self.canvas.kH
+  local vx, vy, vw, vh = self:shownBox()
+  local slots = self.edgeTiles or {}
+  self.edgeTiles = slots
+  for i = 1, math.max(#slots, art and #art.tiles or 0) do
+    local tile, slot = art and art.tiles[i], slots[i]
+    if not slot then slot = {} slots[i] = slot end
+    if tile and tile.l * cw < vx + vw and tile.r * cw > vx and tile.t * ch < vy + vh and tile.b * ch > vy then
+      if not slot.region then slot.region = tex(self.canvas, "BORDER") end
+      local x = slot.region
+      if resize or tile ~= slot.tile then
+        x:ClearAllPoints()
+        x:SetPoint("TOPLEFT", self.canvas, "TOPLEFT", tile.l * cw, -tile.t * ch)
+        x:SetSize((tile.r - tile.l) * cw, (tile.b - tile.t) * ch)
+      end
+      if tile ~= slot.tile then
+        local ok, set = pcall(x.SetTexture, x, tile.file)
+        x:SetShown(ok and set ~= false and pcall(x.SetTexCoord, x, tile.u0, tile.u1, tile.v0, tile.v1))
+        slot.tile = tile
+      end
+    elseif slot.tile then
+      slot.region:Hide()
+      pcall(slot.region.SetTexture, slot.region, nil)
+      slot.tile = nil
+    end
+  end
+
+  if resize then self:neighbourBorder(art, cw, ch) end
+  self:neighbourCaptions(resize)
+end
+
+-- Keep the caption near its anchor. Try a small shift if it would sit
+-- under a quest marker. If the whole area is busy the markers win.
+local offsets = { {0, 0}, {0, -22}, {0, 22}, {-24, 0}, {24, 0} }
+local function captionAnchor(a, cw, ch, markers, radius)
+  local y = math.max(12, math.min(ch - 12, a.y * ch))
+  if not markers then return a.x * cw, y end
+  for _, offset in ipairs(offsets) do
+    local x, py = a.x * cw + offset[1], y + offset[2]
+    if x >= a.half and x + a.half <= cw and py >= 9 and py + 9 <= ch then
+      local clear = true
+      for _, mark in ipairs(markers) do
+        if mark.placed and math.abs(x - mark.px) < a.half + radius and math.abs(py - mark.py) < 8 + radius then
+          clear = false
+          break
+        end
+      end
+      if clear then return x, py end
+    end
+  end
+end
+
+-- Captions stay fixed to the painting through pans and disappear before the view cuts them.
+function proto:neighbourCaptions(resize, markers, radius)
+  -- The window owns this pool and updates its entries in place. A refresh
+  -- from Pins or a reopen can happen without a fresh marker placement.
+  if markers then self.captionMarks, self.captionRadius = markers, radius end
+  local art = self.edgeShown and self.model.neighbourArt
+  local cw, ch = self.canvas.kW, self.canvas.kH
+  local vx, vy, vw, vh = self:shownBox()
+  local captions = self.edgeNames or {}
+  self.edgeNames = captions
+  for i = 1, math.max(#captions, art and #art.labels or 0) do
+    local a, f = art and art.labels[i], captions[i]
+    if a and cw >= 300 then
+      if not f then
+        f = self.canvas:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        pcall(f.SetShadowColor, f, 0, 0, 0, 1)
+        pcall(f.SetShadowOffset, f, 1, -1)
+        captions[i] = f
+      end
+      if resize or a.half == nil then
+        f:SetText(a.name)
+        local ok, width = pcall(f.GetStringWidth, f)
+        a.half = (ok and tonumber(width) or 0) / 2 + 4
+        a.px, a.py = captionAnchor(a, cw, ch, self.captionMarks, self.captionRadius)
+        if a.px then
+          f:ClearAllPoints()
+          f:SetPoint("CENTER", self.canvas, "TOPLEFT", a.px, -a.py)
+        end
+      end
+      local x, y = a.px, a.py
+      local shown = x ~= nil and x - a.half >= vx and x + a.half <= vx + vw and y - 9 >= vy and y + 9 <= vy + vh
+      if shown then
+        for j = 1, i - 1 do
+          local b = art.labels[j]
+          if b.shown and math.abs(x - b.px) < a.half + b.half and math.abs(y - b.py) < 18 then shown = false end
+        end
+      end
+      if resize or a.shown ~= shown then f:SetShown(shown) end
+      a.shown = shown
+    elseif f and resize then f:Hide() end
+  end
+end
+
+-- The marks a glide frame only moves (M1-223): what the last whole paint drew of them stays drawn
+local MOVED = { "giver", "hubRing", "pin" }
+
+function proto:paint(gliding)
   local m = self.model
   if not m then return end
-  resetPools(self)
-  local c = self.canvas
-  if m.kind ~= "map" then self.zoom, self.cx, self.cy = 1, 0.5, 0.5 end
-  local cw, ch, _, _, s = self:canvasBox()
-  self:placeCanvas()
-  self.title:SetText(m.name or "")
-  self.hiTex:Hide()
-  for _, t in ipairs(self.outline) do t:Hide() end
-  self.spotTex:Hide()
-
-  local isEmpty = m.kind ~= "map"
-  self.empty:SetShown(isEmpty)
-  if isEmpty then
-    self.empty:SetText(m.why or "")
-    self.empty:SetWidth(math.max(120, self.w - 24))
+  if gliding and m.kind ~= "map" then gliding = false end
+  if not gliding then self.movedOnly = false end
+  local kept = nil
+  if gliding then
+    kept = {}
+    for _, name in ipairs(MOVED) do kept[name] = self.pools[name] and self.pools[name].used or 0 end
   end
-  self.up:SetShown(self:upTarget() ~= nil)
-  self.note:SetText(m.note or "")
-  self.note:SetWidth(math.max(100, self.w - 100))
+  resetPools(self)
+  if kept then for name, n in pairs(kept) do if self.pools[name] then self.pools[name].used = n end end end
+  local c = self.canvas
+  if m.kind ~= "map" then
+    self:CancelZoom()
+    self.zoom, self.cx, self.cy = 1, 0.5, 0.5
+  end
+  local cw, ch, _, _, s = self:canvasBox()
+  self:placeCanvas(true)          -- the marks are placed (and culled) below, at this size
+  local painted = not self:detailOn()
+  self:neighbourSync(true, painted)
+  local isEmpty = m.kind ~= "map"
+  if not gliding then
+    self.title:SetText(m.name or "")
+    self.hiTex:Hide()
+    for _, t in ipairs(self.outline) do t:Hide() end
+    self.spotTex:Hide()
+    self.empty:SetShown(isEmpty)
+    if isEmpty then
+      self.empty:SetText(m.why or "")
+      self.empty:SetWidth(math.max(120, self.w - 24))
+    end
+    self.up:SetShown(self:upTarget() ~= nil)
+    self.note:SetText(m.note or "")
+    self.note:SetWidth(math.max(100, self.w - 100))
+  end
 
   if not isEmpty then
     -- base art
@@ -1347,8 +1816,10 @@ function proto:paint()
       x:ClearAllPoints()
       x:SetSize(t.w * s, t.h * s)
       x:SetPoint("TOPLEFT", c, "TOPLEFT", t.x * s, -t.y * s)
-      pcall(x.SetTexCoord, x, 0, t.u, 0, t.v)
-      if t.file then pcall(x.SetTexture, x, t.file) end
+      if not gliding then
+        pcall(x.SetTexCoord, x, 0, t.u, 0, t.v)
+        if t.file then pcall(x.SetTexture, x, t.file) end
+      end
     end
     -- a map put together from pieces (a dungeon new in Forever, P2-030): each piece a texture of ours, drawn by its
     -- file number, centred where the data puts it, lower pieces first. A piece the client refuses is counted; with
@@ -1361,7 +1832,11 @@ function proto:paint()
         local x = take(self, "room", function() return tex(c, "BACKGROUND", 0) end)
         made[#made + 1] = x
         x:ClearAllPoints()
-        x:SetSize(r.w * s, r.h * s)
+        -- Ground centres and widths are rounded separately to tenths of a yard.
+        -- Extend each edge half a UI unit to cover hairline gaps at any zoom.
+        -- Indoor pieces keep their exact sizes and turns.
+        local overlap = r.ground and 1 or 0
+        x:SetSize(r.w * s + overlap, r.h * s + overlap)
         x:SetPoint("CENTER", c, "TOPLEFT", r.x * s, -r.y * s)
         pcall(x.SetDrawLayer, x, "BACKGROUND", math.max(-8, math.min(7, (tonumber(r.level) or 0) - 8)))
         -- The turn FIRST, the quarter turn (SetTexCoord's eight numbers) LAST (review fix 2026-11-24): on a client
@@ -1395,14 +1870,16 @@ function proto:paint()
     -- With the detailed ground shown they are left out (owner, P2-031-D2: zoomed in, everything shows, explored or
     -- not; they would lie over the ground). The painted base stays under the ground pieces: it shows through
     -- where the data has no piece (open sea) and while pieces are still being set.
-    for _, t in ipairs(self:detailOn() and {} or m.revealTiles) do
+    for _, t in ipairs(painted and m.revealTiles or {}) do
       local x = t.top and take(self, "revealTop", function() return tex(c, "ARTWORK", 1) end)
         or take(self, "reveal", function() return tex(c, "ARTWORK", 0) end)
       x:ClearAllPoints()
       x:SetSize(t.w * s, t.h * s)
       x:SetPoint("TOPLEFT", c, "TOPLEFT", t.x * s, -t.y * s)
-      pcall(x.SetTexCoord, x, 0, t.u, 0, t.v)
-      pcall(x.SetTexture, x, t.file)
+      if not gliding or self.terr.on then  -- reveal tiles return on crossing out of detailed ground
+        pcall(x.SetTexCoord, x, 0, t.u, 0, t.v)
+        pcall(x.SetTexture, x, t.file)
+      end
     end
     -- zone names and counts on the world and continents
     if m.labels and self:baseBox() >= 300 then           -- the map's own width shown, not the zoomed canvas
@@ -1427,15 +1904,22 @@ function proto:paint()
       self.spotTex:SetPoint("CENTER", c, "TOPLEFT", px, -py)
       self.spotTex:Show()
     end
+    self:paintCaves(cw, ch, gliding)
     self:paintRoute(cw, ch)
-    self:paintMarkers()
-    self:paintPins(cw, ch)
+    if gliding then
+      self:moveMarks(cw, ch)       -- M1-223: moved, not dressed or regrouped; culled as they move
+    else
+      self:paintMarkers()
+      self:paintPins(cw, ch)
+      self:groupPins()
+    end
     if self.hover then self:showHover(self.hover) end
-    if (self.zoom or 1) > 1 then self:cullFrames() end
+    if not gliding and (self.zoom or 1) > 1 then self:cullFrames() end
   end
   hideUnused(self)
-  self.terr.sig = self:switchSig()
+  if not gliding then self.terr.sig = self:switchSig() end
   self:terrainSync(true)           -- the detailed ground and caves at this zoom, or all of it put away (P2-031)
+  if gliding then return end
   self:paintLegend()
   self:syncWheel()                 -- a map with no picture declines the wheel (review W6)
 end
@@ -1469,6 +1953,7 @@ end
 -- a zoom deeper than the map now allows (the switch turned off, a larger box) comes back to the deepest allowed
 function proto:fitZoom()
   local cap = self:maxZoom()
+  if self.glide and self.glide.target > cap then self.glide.target = cap end
   if (self.zoom or 1) <= cap + 1e-6 then return false end
   self.zoom = cap
   self.cx, self.cy = Map.clampCentre(self.cx, cap), Map.clampCentre(self.cy, cap)
@@ -1516,15 +2001,88 @@ local function place(t, c, x, y, w, h)
   tcall(t, "SetSize", w, h)
 end
 
+local function cavePicture(t, p)
+  tcall(t, "SetTexture", p.file, Map.CAVE_WRAP, Map.CAVE_WRAP, Map.CAVE_FILTER)
+  tcall(t, "SetTexCoord", 0, p.u1, p.v0, 1)
+  tcall(t, "SetRotation", Map.CAVE_TURN_SENSE * p.turn)
+end
+
+-- M1-118. The outline marks the known extent, not a guessed path through a cave.
+local function caveOutline(self, x, y, w, h)
+  local function edge(l, top, width, height)
+    local t = take(self, "caveEdge", function()
+      local line = tex(self.canvas, "ARTWORK", 1)
+      tcall(line, "SetColorTexture", 1, 0.78, 0.32, 0.92)
+      return line
+    end)
+    place(t, self.canvas, l, top, width, height)
+  end
+  edge(x, y, w, 2)
+  edge(x, y+h-2, w, 2)
+  edge(x, y, 2, h)
+  edge(x+w-2, y, 2, h)
+end
+
+local function caveInterior(self, art, cw, ch, gliding)
+  local Tn, area, zone = TerrainLogic(), art.cave, art.bounds
+  if area.issue then
+    local x, y, w, h = Tn.boxOn(zone, area.cave)
+    caveOutline(self, x*cw, y*ch, w*cw, h*ch)
+    return
+  end
+  local pictures = area.cave.pictures
+  for i, p in ipairs(pictures) do
+    local t = take(self, "caveRoom", function() return tex(self.canvas, "BACKGROUND") end)
+    local x, y, w, h = Tn.picture(zone, p)
+    place(t, self.canvas, x*cw, y*ch, w*cw, h*ch)
+    if not gliding then
+      tcall(t, "SetDrawLayer", "BACKGROUND", Tn.pictureStep(i, #pictures, 16) - 8)
+      cavePicture(t, p)
+    end
+  end
+end
+
+function proto:paintCaves(cw, ch, gliding)
+  local m, Tn, d = self.model, TerrainLogic(), DB()
+  if m.art and m.art.cave and m.art.bounds then return caveInterior(self, m.art, cw, ch, gliding) end
+  local zone = m.terrain or m.land
+  local z = self.zoom or 1
+  m.showCaves = zone and Tn and d and isFn(d.caves) and self:terrainSwitch("detail") and z > 1
+  if not m.showCaves then return end
+  if not zone.areas then
+    local caves = m.land and d.outsideCaves(zone.continent) or d.caves(zone.map)
+    zone.caveMaps = m.land and {} or d.caveMaps(zone.map)
+    zone.areas, zone.caves = Tn.caveAreas(zone, caves, zone.caveMaps, d.allCaveMaps(), d.caveFlagged)
+  end
+  -- Wide displays hit the canvas limit before the usual fade. Show outlines by 8x
+  -- (or the last step, if earlier), even for the smallest caves. No mouse frame:
+  -- normal pins, quest badges, wheel zoom and drag still take precedence.
+  local close = z >= math.min(m.land and 2 or 8, self:maxZoom())
+  local painted = self:detailOn() and self:terrainSwitch("painted")
+  for _, a in ipairs(zone.areas) do
+    local alpha = Tn.caveAlpha(zone, z, a.side)
+    a.visible = close or alpha > 0
+    if a.visible and not (a.floors and #a.floors == 1 and painted and alpha > 0) then
+      local r = a.rect
+      caveOutline(self, r.l*cw, r.t*ch, (r.r-r.l)*cw, (r.b-r.t)*ch)
+    end
+  end
+end
+
+function proto:nextCaveFloor()
+  local a = self.art
+  if not (a and a.cave and a.floors > 1) then return false end
+  self:Show(TerrainLogic().caveArt(a.cave, a.floor % a.floors + 1, a.returnTo), true)
+  tell(self, "map")
+  return true
+end
+
 -- One waiting picture is set and shown. The calls and their order are the probe's, the only ones seen working on
 -- this client (2026-11-26): the file, then the crop, then the turn; the place was given when it was queued.
 local function fillOne(self, e)
   local t = e.tex
   if e.kind == "cave" then
-    local p = e.pic
-    tcall(t, "SetTexture", p.file, Map.CAVE_WRAP, Map.CAVE_WRAP, Map.CAVE_FILTER)
-    tcall(t, "SetTexCoord", 0, p.u1, p.v0, 1)
-    tcall(t, "SetRotation", Map.CAVE_TURN_SENSE * p.turn)
+    cavePicture(t, e.pic)
   elseif e.kind == "painted" then
     tcall(t, "SetTexture", e.file)
     tcall(t, "SetTexCoord", 0, e.u, 0, e.v)
@@ -1685,11 +2243,7 @@ function proto:terrainSync(force)
 
   -- the caves made of minimap pictures (behind their own switch, off until one has been compared in game: D7)
   local caveList, pics, caveCut = {}, {}, 0
-  if self:terrainSwitch("caves") and d and isFn(d.caves) then
-    if zone.caves == nil then
-      local ok, list = pcall(d.caves, zone.map)
-      zone.caves = ok and isTable(list) and list or {}
-    end
+  if self:terrainSwitch("caves") and zone.caves then
     caveList, caveCut = Tn.caves(zone.caves, zone, z, cx, cy, paintedMaps)
     for _, e in ipairs(caveList) do
       local n = #e.cave.pictures
@@ -1813,6 +2367,26 @@ function proto:giverMenu(g)
   return items
 end
 
+-- Let a drag pan from a widget button. Finish the press before forwarding a click, whichever script fires first.
+local function buttonClicks(map, btn, action)
+  local blocked = false
+  local function finish(_, button)
+    if button == "LeftButton" and map.press then blocked = map:endPress(button, btn) ~= "badge" end
+  end
+  btn:SetScript("OnMouseDown", function(_, button)
+    if button == "LeftButton" then
+      blocked = false
+      map:beginPress(button, btn)
+    end
+  end)
+  btn:SetScript("OnMouseUp", finish)
+  btn:SetScript("OnClick", function(b, button)
+    finish(b, button)
+    if button == "LeftButton" and blocked then blocked = false return end
+    action(b, button)
+  end)
+end
+
 function proto:paintMarkers()
   local m = self.model
   if not m or m.kind ~= "map" then return end
@@ -1833,6 +2407,7 @@ function proto:paintMarkers()
       ring:SetSize(sz, sz)
       ring:ClearAllPoints()
       ring:SetPoint("CENTER", self.markLayer, "TOPLEFT", hx, -hy)
+      ring.kHubX, ring.kHubY = hub.x, hub.y              -- for a glide frame's move (M1-223)
     end
     for _, g in ipairs(hub.givers) do
       local b = take(self, "giver", function()
@@ -1841,7 +2416,7 @@ function proto:paintMarkers()
         btn.dot:SetAllPoints(btn)
         pcall(btn.RegisterForClicks, btn, "LeftButtonUp", "RightButtonUp")
         btn.giver = false
-        btn:SetScript("OnClick", function(selfBtn, button) self:clickGiver(selfBtn.giver, button, selfBtn) end)
+        buttonClicks(self, btn, function(selfBtn, button) self:clickGiver(selfBtn.giver, button, selfBtn) end)
         btn:SetScript("OnEnter", function(selfBtn) self:hoverGiver(selfBtn.giver, selfBtn) end)
         btn:SetScript("OnLeave", hideTip)
         return btn
@@ -1872,6 +2447,101 @@ end
 Map.spotsOf = spotsOf
 Map.MULTI_SIZE = 0.75        -- a spot of a several-spot entry is drawn this much smaller (guessed)
 
+function proto:pinFocus(id)
+  local pool = self.pools.pin
+  if not pool then return end
+  for i = 1, pool.used do
+    local b = pool.list[i]
+    if b.pin then NS.Pins.group(b, b.pin, rawget(b, "kOffset"), id and b.pin.id == id) end
+  end
+end
+
+-- (M1-230, the owner's chosen picture) The pictured pins in view grouped: one subject's nearby spots are ONE badge
+-- and small squares, a dotted line from each square to the badge (Marks.grouping: screen units, so a zoom changes
+-- the groups). Run by a whole paint and once when a drag or a glide is over, never while the map moves: the lines
+-- are each square's own textures and move with it.
+function proto:groupPins()
+  self.regroup = false
+  local pool = self.pools.pin
+  if not pool or not NS.Pins or not NS.Pins.group then return end
+  local vx, vy, vw, vh = self:shownBox()
+  local work = self.work
+  local points, at = {}, {}
+  for i = 1, pool.used do
+    local b = pool.list[i]
+    if NS.Pins.SYMBOL[b.pin.kind] and b.kx >= vx and b.kx <= vx + vw and b.ky >= vy and b.ky <= vy + vh then
+      at[#at + 1] = b
+      points[#points + 1] = { x = b.kx, y = -b.ky, key = b.pin.id }
+    end
+  end
+  if #at == 0 then return end
+  -- a grouped subject's badge is a several-spot pin's size (paintPin): its box ends the dotted lines
+  local size = math.max(10, math.floor(((self:baseBox()) < 300 and 16 or 20) * Map.MULTI_SIZE + 0.5))
+  local out = NS.Marks.grouping(points, { radius = NS.Marks.groupRadius(vw) + 15, halfW = size * 0.85, halfH = size / 2 })
+  for i, b in ipairs(at) do
+    NS.Pins.group(b, b.pin, out[i] or nil)
+    work.grouped = work.grouped + 1
+  end
+end
+
+-- A glide frame (M1-223): the givers, their rings and the pins drawn by the last paint are only moved to the new
+-- size, and shown or hidden at the edge of the part shown. Nothing is dressed, regrouped or made; the glide's last
+-- frame is a whole paint. The same rules as paintMarkers, paintPin and cullFrames: a pin's own anchor is Pins.move's.
+function proto:moveMarks(cw, ch)
+  local work = self.work
+  self.movedOnly = true            -- until a whole paint: groups and the marks out of view are as before the glide
+  local vx, vy, vw, vh = self:shownBox()
+  local cull = (self.zoom or 1) > 1                -- as paint: at 1x every mark shows
+  local function on(x, y) return not cull or (x >= vx and x <= vx + vw and y >= vy and y <= vy + vh) end
+  local layer = self.markLayer
+  local p = self.pools.giver
+  for i = 1, p and p.used or 0 do
+    local b = p.list[i]
+    local g = b.giver
+    if isTable(g) then
+      local gx, gy = Map.toPixel(g.x, g.y, cw, ch)
+      b.kx, b.ky = gx, gy
+      local shown = on(gx, gy)
+      showOnly(b, shown)
+      if shown then
+        b:ClearAllPoints()
+        b:SetPoint("CENTER", layer, "TOPLEFT", gx, -gy)
+        work.moved = work.moved + 1
+      end
+    end
+  end
+  local q = self.pools.hubRing
+  for i = 1, q and q.used or 0 do
+    local r = q.list[i]
+    local hx, hy = rawget(r, "kHubX"), rawget(r, "kHubY")
+    if type(hx) == "number" and type(hy) == "number" then
+      hx, hy = Map.toPixel(hx, hy, cw, ch)
+      r:ClearAllPoints()
+      r:SetPoint("CENTER", layer, "TOPLEFT", hx, -hy)
+    end
+  end
+  local pins, Pn = self.pools.pin, NS.Pins
+  local move = isTable(Pn) and isFn(Pn.move) and Pn.move or nil
+  for i = 1, pins and pins.used or 0 do
+    local b = pins.list[i]
+    local sx, sy = rawget(b, "kSpotX"), rawget(b, "kSpotY")
+    if type(sx) == "number" and type(sy) == "number" then
+      local px, py = Map.toPixel(sx, sy, cw, ch)
+      b.kx, b.ky = px, py
+      local shown = on(px, py)
+      showOnly(b, shown)
+      if shown then
+        if move then pcall(move, b, self.pinLayer, px, py)
+        else
+          b:ClearAllPoints()
+          b:SetPoint("CENTER", self.pinLayer, "TOPLEFT", px, -py)
+        end
+        work.moved = work.moved + 1
+      end
+    end
+  end
+end
+
 function proto:paintPins(cw, ch)
   local m = self.model
   for _, pin in ipairs(m.pins or {}) do
@@ -1888,9 +2558,11 @@ function proto:paintPin(pin, cw, ch, sx, sy, multi)
       local btn = CreateFrame("Button", nil, self.pinLayer)
       pcall(btn.RegisterForClicks, btn, "LeftButtonUp", "RightButtonUp")
       btn.pin = false
-      btn:SetScript("OnClick", function(selfBtn, button)
-        -- a right click removes the pin (its menu of Remove pin / Clear pins went with the old kit)
-        if button == "RightButton" and isTable(NS.Pins) and isFn(NS.Pins.remove) and selfBtn.pin then
+      buttonClicks(self, btn, function(selfBtn, button)
+        -- Quest pins keep right-click removal. A personal pin leaves both plain clicks to the map.
+        if selfBtn.pin and selfBtn.pin.kind == "personal" then
+          self:PassClick(button, "a personal pin")
+        elseif button == "RightButton" and isTable(NS.Pins) and isFn(NS.Pins.remove) and selfBtn.pin then
           pcall(NS.Pins.remove, selfBtn.pin.id)
         elseif button ~= "RightButton" then
           self:PassClick("LeftButton", "a pin")       -- a left click is not the pin's: the map under it takes it (S22)
@@ -1903,8 +2575,10 @@ function proto:paintPin(pin, cw, ch, sx, sy, multi)
       return btn
     end)
     b.pin = pin
-    local px, py = Map.toPixel(sx or pin.x, sy or pin.y, cw, ch)
+    b.kSpotX, b.kSpotY = sx or pin.x, sy or pin.y           -- its spot, for a glide frame's move (M1-223)
+    local px, py = Map.toPixel(b.kSpotX, b.kSpotY, cw, ch)
     b.kx, b.ky = px, py
+    self.work.dressed = self.work.dressed + 1
     local size = (self:baseBox()) < 300 and 16 or 20     -- the same size on screen at every zoom (MAPWIN)
     if multi then size = math.max(10, math.floor(size * Map.MULTI_SIZE + 0.5)) end
     if isTable(NS.Pins) and isFn(NS.Pins.dress) then
@@ -1939,7 +2613,7 @@ end
 -- ---- hover and clicks ---------------------------------------------------------------------------------------------------
 
 -- A map the game names under the cursor that is not one of the zones listed for the map shown (S22, 2026-12-13): a
--- neighbour drawn on a zone map, a city on its zone, a zone the list left out. Only a continent or a zone, never the
+-- neighbour drawn on a zone map, a city on its zone, a zone or battleground the list left out. Never the
 -- map shown. Its rectangle when the game gives a sound one (for the outline), else none. Kept for the model's life.
 -- NOT seen in game: that the game names such maps on a zone map is KNOWN only from another addon's code for Forever.
 -- -> the area, or nil and why it is not opened ("the map shown", "the map above, not opened by a left click",
@@ -1956,13 +2630,11 @@ local function otherArea(self, m, id, info)
   local mi = mapInfo(id)
   local ct = mi and mi.type or tonumber(info.mapType)
   a = "a map of type " .. tostring(ct) .. ", not a zone or a continent"
-  if ct == T.continent or ct == T.zone then
+  if canEnter(m.mapID, id, ct, T) then
     local key = "m" .. id
     a = { id = id, key = key, type = ct, other = true,
           name = (mi and mi.name) or (type(info.name) == "string" and info.name) or mapName(id) }
-    local okR, l, r, t, b = call("C_Map", "GetMapRectOnMap", id, m.mapID)
-    l, r, t, b = tonumber(l), tonumber(r), tonumber(t), tonumber(b)
-    if okR and l and r and t and b and r > l and b > t then a.rect = { l = l, r = r, t = t, b = b } end
+    a.rect = childRect(m.mapID, id)
     if isFn(self.opts.countText) then
       local okN, txt = pcall(self.opts.countText, key)
       if okN and type(txt) == "string" and txt ~= "" then a.count = txt end
@@ -1980,6 +2652,12 @@ function proto:areaAt(fx, fy)
   local m = self.model
   self.asked, self.askedWhy = nil, nil
   if not m or m.kind ~= "map" or m.art or type(m.mapID) ~= "number" or type(fx) ~= "number" then return nil end
+  if m.showCaves and type(fy) == "number" then
+    for _, a in ipairs((m.terrain or m.land).areas) do
+      local r = a.rect
+      if a.visible and fx >= r.l and fx <= r.r and fy >= r.t and fy <= r.b then return a end
+    end
+  end
   -- the game's own answer first: the child map under the point (its real shape, not the rectangle)
   local has = api("C_Map", "GetMapInfoAtPosition") ~= nil
   local ok, info = call("C_Map", "GetMapInfoAtPosition", m.mapID, fx, fy)
@@ -2007,7 +2685,7 @@ function proto:showHover(a)
   local ok, file, atlas, pctX, pctY, tx, ty, sx, sy = call("C_Map", "GetMapHighlightInfoAtPosition", self.mapID,
     self.hoverX or cx, self.hoverY or cy)
   file, pctX, pctY, tx, ty, sx, sy = tonumber(file), tonumber(pctX), tonumber(pctY), tonumber(tx), tonumber(ty), tonumber(sx), tonumber(sy)
-  if ok and file and file > 0 and pctX and pctY and tx and ty and sx and sy and tx > 0 and ty > 0 then
+  if not a.cave and ok and file and file > 0 and pctX and pctY and tx and ty and sx and sy and tx > 0 and ty > 0 then
     a.highlight = "texture"
     local t = self.hiTex
     pcall(t.SetTexture, t, file)
@@ -2031,8 +2709,15 @@ function proto:showHover(a)
   end
 end
 
-function proto:HoverAt(fx, fy)
+function proto:HoverAt(fx, fy, covered)
+  if not inView(self, fx, fy) then fx, fy = nil, nil end
   local a = self:areaAt(fx, fy)
+  local name
+  if not a and fx and self.places and not self.wheelHeld and not (self.press and self.press.moved) and not self.glide then
+    name = NS.WikiPlaceData.cursorName(self.places.points, 100 * fx, 100 * fy)
+  end
+  self:setPlace(name)
+  if covered then return end
   self.hoverX, self.hoverY = fx, fy
   local changed = a ~= self.hover
   self.hover = a
@@ -2041,7 +2726,7 @@ function proto:HoverAt(fx, fy)
     if a then
       local lines = { a.name }
       if a.count then lines[#lines + 1] = a.count end
-      lines[#lines + 1] = paint("dim", "Click to open. Right click: the map above.")
+      lines[#lines + 1] = paint("dim", a.issue and "Click to view the outline." or "Click to open. Right click: the map above.")
       setTip(self.canvas, lines)
     else
       hideTip()
@@ -2266,7 +2951,10 @@ function proto:clickReport(names)
       if not who and isFn(names) then local ok, v = pcall(names, fr) if ok and type(v) == "string" then who = v end end
       if not who then
         for _, pin in ipairs(isTable(self.pools.pin) and isTable(self.pools.pin.list) and self.pools.pin.list or {}) do
-          if pin == fr then who = "A PIN OF THE MAP (its right click removes the pin)" end
+          if pin == fr then
+            who = pin.pin and pin.pin.kind == "personal" and "A PERSONAL PIN (Ctrl-left-click to remove)"
+              or "A PIN OF THE MAP (its right click removes the pin)"
+          end
         end
       end
       who = who or "ANOTHER FRAME"
@@ -2280,6 +2968,53 @@ function proto:clickReport(names)
   return out
 end
 
+-- A mark can sit above a personal pin. Hit-test in canvas units so a Ctrl-click handed on by the mark
+-- can still remove the pin, even zoomed or projected onto a parent map.
+local function personalPin(self, fx, fy)
+  local m, pins, canvas = self.model, NS.Pins, self.canvas
+  if not m or m.kind ~= "map" or (m.roomsBad or 0) > 0 or not isTable(pins) then return nil, "no map for a pin" end
+  if type(fx) ~= "number" or type(fy) ~= "number" or not (fx >= 0 and fx <= 1 and fy >= 0 and fy <= 1)
+      or not self:canvasShows(fx * canvas.kW, fy * canvas.kH) then return nil, "no visible pin position" end
+  local closest, distance
+  for _, p in ipairs(m.pins) do
+    if p.kind == "personal" then
+      local x, y = Map.toPixel(p.x, p.y, canvas.kW, canvas.kH)
+      local d = (x - fx * canvas.kW)^2 + (y - fy * canvas.kH)^2
+      if d <= pins.RADIUS^2 and (not distance or d < distance) and self:canvasShows(x, y) then
+        closest, distance = p, d
+      end
+    end
+  end
+  hideTip()
+  if closest then
+    pins.remove(closest.id)
+    return nil, "removed pin " .. closest.text
+  end
+  local key, area = m.mapID, m.name
+  if m.art then
+    key = pins.artKey(m.art)
+    if (m.art.floors or 1) > 1 then area = area .. ", floor " .. (m.art.floor or 1) end
+  end
+  local id, why = pins.add({ kind = "personal", map = key, area = area, x = fx * 100, y = fy * 100 })
+  return nil, id and ("pinned " .. pins.get(id).text) or why
+end
+
+-- A named link and a canvas hit use the same path. Tell the host which map
+-- to restore for a battleground, even on a continent with no quest list.
+function proto:enterMap(id)
+  local parent = battleground[self.mapID] == id and self.mapID or nil
+  hideTip()
+  -- Show resets the camera before onZone can bookmark the map being left.
+  local from = { mapID = self.mapID, art = self.art, zoom = self.zoom, cx = self.cx, cy = self.cy, parent = parent }
+  self:Show(id)
+  if self.zoneKey and isFn(self.opts.onZone) then
+    self.enteringFrom = from
+    pcall(self.opts.onZone, self.zoneKey, parent)
+    self.enteringFrom = nil
+  end
+  return id
+end
+
 function proto:clickAt(fx, fy, button)
   local m = self.model
   if button == "RightButton" then
@@ -2289,6 +3024,7 @@ function proto:clickAt(fx, fy, button)
     if not how then return nil, "no map above" end
     return self:Up(), nil, how
   end
+  if self:pinClick(button) then return personalPin(self, fx, fy) end
   if m and m.kind ~= "map" then
     if m.entrance then
       local e = m.entrance
@@ -2297,6 +3033,11 @@ function proto:clickAt(fx, fy, button)
       return e.map
     end
     return nil, "no map drawn (" .. tostring(m.kind) .. ")"
+  end
+  -- Mouse-transparent marks belong to the host. A release reaches here only after drag and zoom handling.
+  if button == "LeftButton" and fx and fy and isFn(self.opts.onEntrance) then
+    local opened = self.opts.onEntrance(self, fx, fy)
+    if opened then return nil, opened end
   end
   local a = self:areaAt(fx, fy)
   if not a then
@@ -2308,10 +3049,13 @@ function proto:clickAt(fx, fy, button)
     else why = "no zone under the cursor" end
     return nil, why
   end
-  hideTip()
-  self:Show(a.id)
-  if self.zoneKey and isFn(self.opts.onZone) then pcall(self.opts.onZone, self.zoneKey) end
-  return a.id
+  if a.cave then
+    hideTip()
+    local back = { map = self.zoneKey or self.mapID, zoom = self.zoom, cx = self.cx, cy = self.cy }
+    self:Show(TerrainLogic().caveArt(a, 1, back), true)
+    return self.art.art
+  end
+  return self:enterMap(a.id)
 end
 
 -- the quest lines of a giver or a hub
@@ -2345,6 +3089,7 @@ end
 
 function proto:clickGiver(g, button, owner)
   if not g then return end
+  if self:pinClick(button) then return self:PassClick(button, "a giver") end
   if button == "RightButton" then
     -- the giver's menu (Show route, Pin on map) went with the old kit; its items are still worked out
     self.lastMenu = self:giverMenu(g)

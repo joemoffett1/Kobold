@@ -60,9 +60,9 @@
 --   Wiki.num, money, pct, levels, rarity, noData, spellName   the page words every page kind shares
 --   sections may carry `loading` (still gathering: a quiet line); the info box `model` and `tooltip` (WikiPage)
 -- Added by the review of M1-039 (the prototype's layout):
---   a list section's `groups = { { title, sub, rows, limit } }` (the prototype's grouped table: one column head, a
+--   a list section's `groups = { { title, sub, rows, limit } }` (each group has headings and a
 --   small sub-head over each group; normalise sets `rows` to all of them) and `more = { text, name, key }` (a link
---   under the block: Wiki.pick(name, key), e.g. "show all 108 drops")
+--   under the block: Wiki.pick(name, key), e.g. include unlisted factions)
 --   Wiki.mergeLines(rows, key)      one line per thing, the prototype's best (Wiki.rankLess); Wiki.faint(text)
 --   Wiki.sliceSort(list, less)      a merge sort in slices -> step() (true while more is to do)
 
@@ -118,7 +118,7 @@ function Wiki.register(kind, def)
       local variant = c.variant
       if variant == nil then variant = c[4] end
       d.children[#d.children + 1] = { title = c.title or c[1], kind = c.kind or c[2] or kind, id = c.id or c[3],
-        variant = variant }
+        variant = variant, allIds = c.allIds == true }
     end
   end
   -- def.redirect = fn(id, variant) -> kind, id, variant | nil (M1-043, additive): a page that is another kind's page
@@ -150,6 +150,30 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 local hist, pos = {}, 0
+local tree = { shut = false, open = {} }
+local saving = {}
+
+-- The host and the page painter get one chance to save before *any* move,
+-- including links that never call Hub.go. Never put a widget or job in visit.
+function Wiki.beforeLeave(fn) if isFn(fn) then saving[#saving + 1] = fn end end
+function Wiki.visit() return hist[pos] and hist[pos].visit end
+
+local function save()
+  local e = hist[pos]
+  if not e then return end
+  e.tree = tree
+  for _, fn in ipairs(saving) do
+    local ok, err = pcall(fn, e.visit, e.kind, e.id)
+    if not ok and isFn(NS.caught) then pcall(NS.caught, "saving the book", err) end
+  end
+end
+
+local function cancel(e, sameVisit)
+  local w = e.work
+  if sameVisit and w and w.sharedAcrossTabs then return end
+  e.work = nil
+  if w and isFn(w.cancel) then pcall(w.cancel) end
+end
 local built = { entry = false, model = false }     -- the current page's model, built once per visit
 local building = nil                               -- the entry whose build runs now (Wiki.wait ties work to it)
 
@@ -216,7 +240,7 @@ end
 function Wiki.current()
   local e = hist[pos]
   if not e then return nil end
-  return { kind = e.kind, id = e.id, variant = e.variant, tab = e.tab }
+  return { kind = e.kind, id = e.id, variant = e.variant, tab = e.tab, search = e.search }
 end
 
 function Wiki.history()
@@ -225,22 +249,69 @@ function Wiki.history()
   return out, pos
 end
 
-function Wiki.open(kind, id, variant, tab)
+-- (M1-204 review) The source of the drop row whose item link is being followed ({ holder, id, how }; nil clears
+-- it): the item visit opened next keeps it as bookmark.source, and the item page opens its sources on that creature
+-- or chest. The caller clears it again after the move, so it never reaches a later, unrelated visit.
+local pendingFrom
+function Wiki.from(source)
+  pendingFrom = isTable(source) and { holder = source.holder, id = source.id, how = source.how } or nil
+end
+
+function Wiki.open(kind, id, variant, tab, search)
   if not str(kind) then return false end
   local rd = registry[kind] and registry[kind].redirect      -- M1-043 (additive): one step to another kind's page
   if rd then
     local ok, k2, i2, v2 = pcall(rd, id, variant)
     if ok and str(k2) and k2 ~= kind then kind, id, variant = k2, i2, v2 end
   end
-  local e = { kind = kind, id = id, variant = variant, tab = tab, picks = {} }
+  local e = { kind = kind, id = id, variant = variant, tab = tab, picks = {}, search = search, visit = {} }
+  if pendingFrom and kind == "item" then e.bookmark = { source = pendingFrom } end
+  pendingFrom = nil
+  -- Selecting a rank updates this page. Back should leave the ability, not
+  -- walk every rank the player tried.
+  local prior = hist[pos]
+  if kind == "creature" and prior and (prior.kind == "place" or prior.kind == "hub") then
+    e.bookmark = { fromZone = prior.id }
+  elseif kind == "creature" and prior and prior.kind == "creature" and prior.bookmark
+      and str(variant) and variant:match("^m%d+$") then
+    e.bookmark = { localQuery = prior.bookmark.localQuery }
+  end
+  -- Opening a zone from progress drills into that exact set of quests.
+  if kind == "quests" and variant and prior and prior.kind == "questProgress" and prior.variant ~= "chains" then
+    local filters = { zone = variant }
+    for k, v in pairs(prior.picks.index or {}) do
+      if k ~= "zone" and k ~= "topZones" then filters[k] = v end
+    end
+    e.picks.index = filters
+  end
+  -- Crossing from a guide to a boss or another fight keeps the right list in
+  -- place. Each visit owns its copy, so editing a search cannot rewrite Back.
+  if kind == "dungeon" and prior and prior.kind == kind and prior.bookmark
+      and (prior.id == id or prior.bookmark.scope == "all" or prior.bookmark.scope == id)
+      and str(variant) and variant:match("^boss:") then
+    e.bookmark = {}
+    for _, k in ipairs({ "scope", "floor", "query", "offset" }) do e.bookmark[k] = prior.bookmark[k] end
+  end
+  if kind == "spell" and prior and prior.kind == kind and prior.id == id then
+    if prior.variant ~= variant then
+      cancel(prior)
+      prior.variant, built.entry = variant, false
+    end
+    if search then prior.search = search end
+  end
   if same(hist[pos], e) then
     if tab ~= nil and hist[pos].tab ~= tab then
+      cancel(hist[pos], true)
       hist[pos].tab = tab
       built.entry = false
     end
     tell("page")
     return true
   end
+  save()
+  local open = {}
+  for k, v in pairs(tree.open) do open[k] = v end
+  tree = { shut = tree.shut, open = open }
   for i = #hist, pos + 1, -1 do
     local x = hist[i]
     hist[i] = nil                                    -- what was forward of here goes (its work with it)
@@ -258,12 +329,19 @@ function Wiki.open(kind, id, variant, tab)
   return true
 end
 
+-- A link in Quest Chain or Tree returns to this place in this history entry.
+function Wiki.rememberQuestScroll(offset)
+  if built.entry == hist[pos] and built.model and built.model.tables then built.model.tables.scroll = offset end
+end
+
 function Wiki.canBack() return pos > 1 end
 function Wiki.canForward() return pos < #hist end
 
 function Wiki.back()
   if pos <= 1 then return false end
+  save()
   pos = pos - 1
+  tree = hist[pos].tree or tree
   built.entry = false
   leaveOthers()
   tell("page")
@@ -272,7 +350,9 @@ end
 
 function Wiki.forward()
   if pos >= #hist then return false end
+  save()
   pos = pos + 1
+  tree = hist[pos].tree or tree
   built.entry = false
   leaveOthers()
   tell("page")
@@ -281,11 +361,20 @@ end
 
 function Wiki.rebuild() built.entry = false end
 
+-- A view holding a large, disposable result set can drop it when its
+-- window closes. Leave the visit itself (including bookmarks) intact.
+function Wiki.suspend(model)
+  if model ~= built.model or built.entry ~= hist[pos] then return end
+  cancel(built.entry)
+  built.entry, built.model = false, false
+end
+
 -- The current page's tab: kept in its history entry (back / forward / refresh keep it). The page is built again.
 function Wiki.setTab(key)
   local e = hist[pos]
   if not e then return false end
   if e.tab == key then return true end
+  cancel(e, true)
   e.tab = key
   built.entry = false
   tell("tab")
@@ -294,11 +383,30 @@ end
 
 -- A picker's choice on the current page (a floor): kept in its history entry; the page is built again and repainted
 -- in place (its scroll and lists kept, as Wiki.refresh).
-function Wiki.pick(name, key)
+function Wiki.pick(name, key, tab)
   local e = hist[pos]
   if not e or name == nil then return false end
+  cancel(e, true)
   e.picks = e.picks or {}
   e.picks[name] = key
+  -- A summary link can filter another tab of this visit in one paint.
+  if tab ~= nil then
+    e.tab = tab
+    if e.tables then e.tables[tab] = nil end
+  end
+  built.entry = false
+  -- Trade tabs change the breadcrumb as well as the page body.
+  tell(name == "tradeTab" and "page" or tab ~= nil and "tab" or "refresh")
+  return true
+end
+-- (M1-192 beside M1-191) Several choices of the current page made by one press, in one build: { name = key };
+-- false clears one, as Wiki.pick(name, false) does.
+function Wiki.pickSet(set)
+  local e = hist[pos]
+  if not e or type(set) ~= "table" or next(set) == nil then return false end
+  cancel(e, true)
+  e.picks = e.picks or {}
+  for name, key in pairs(set) do e.picks[name] = key end
   built.entry = false
   tell("refresh")
   return true
@@ -311,7 +419,7 @@ function Wiki.picks()
 end
 
 -- The current page's data filled in later (WikiData's slices: ready / wait / progress): build its model again and
--- repaint it in place. The window keeps the page's scroll and each list's sort and "show all" (by the list's place on
+-- repaint it in place. The window keeps the page's scroll and each list's sort and filter (by the list's place on
 -- the page), never touches the search box, and is not opened by it. -> true when a page is shown in the stack.
 -- (review of M1-035: the block-refresh entry point for the async pages)
 function Wiki.refresh()
@@ -340,7 +448,8 @@ local function linkOf(l)
   if variant == nil then variant = l[3] end
   -- tab (M1-049 follow-up, additive): a link to a page's own tab; a click opens Wiki.open(kind, id, variant, tab)
   -- (on the page shown it only picks the tab: notes/wiki-class.md)
-  return { kind = kind, id = l.id ~= nil and l.id or l[2], variant = variant, quality = tonumber(l.quality), tab = l.tab }
+  return { kind = kind, id = l.id ~= nil and l.id or l[2], variant = variant, quality = tonumber(l.quality), tab = l.tab,
+    questReward = l.questReward }
 end
 Wiki.linkOf = linkOf
 
@@ -357,7 +466,9 @@ local function factOf(f)
   local label = f.label or f[1]
   if not str(label) then return nil end
   return { label = label, value = textOf(f.value ~= nil and f.value or f[2]), link = linkOf(f.link or f[3]),
-    icon = iconOf(f.icon) }
+    choice = isTable(f.choice) and f.choice or nil,
+    copper = tonumber(f.copper), auction = tonumber(f.auction),
+    icon = iconOf(f.icon), factionName = f.factionName, change = f.change, tip = isTable(f.tip) and f.tip or nil }
 end
 
 -- facts: a list of lines, each a list of facts; a flat list of facts is one line
@@ -381,6 +492,7 @@ Wiki.factLines = factLines
 
 -- "loading": a block whose data is still being gathered (one quiet line, never "no data yet"; M1-039)
 local SECTION_KINDS = { list = true, text = true, facts = true, empty = true, map = true, loading = true,
+  characters = true,                             -- two pickers with compatible choices and previews
   grid = true,                                   -- grid: icons placed on a grid (a talent tree; M1-049)
   doors = true }                                 -- doors: the home page's picture doors (M1-050, WikiHome.lua)
 
@@ -431,9 +543,24 @@ local function sectionList(list, picks)
       -- prototype's battleground cards
       if x.title then x.titleLink = linkOf(s.titleLink) end
       if kind == "list" then
+        x.key = textOf(s.key)
+        if isTable(s.toolbar) and isTable(s.toolbar.controls) and isFn(s.toolbar.change) then
+          x.toolbar = s.toolbar
+        end
+        x.rowKey = isFn(s.rowKey) and s.rowKey or nil
+        x.filterHint = textOf(s.filterHint)
+        x.clearPickOnFilter = textOf(s.clearPickOnFilter)
+        x.acquisition = isTable(s.acquisition) and s.acquisition or nil
+        x.gather = isTable(s.gather) and s.gather or nil       -- (M1-192) an item's nodes by zone (WikiPage gatherList)
         x.columns = isTable(s.columns) and s.columns or {}
+        local fold = s.questFold
+        if isTable(fold) and tonumber(fold.id) and (fold.key == "chain" or fold.key == "graph") then
+          x.questFold = { id = tonumber(fold.id), key = fold.key, summary = textOf(fold.summary) }
+        end
         x.rows = isTable(s.rows) and s.rows or {}
         x.limit = tonumber(s.limit)
+        x.maxVisible = tonumber(s.maxVisible)
+        x.initialId = s.initialId
         x.empty = textOf(s.empty)
         x.expandText = isFn(s.expandText) and s.expandText or nil
         x.link = isFn(s.link) and s.link or nil       -- fn(row, key) -> { kind, id }: a link cell's page
@@ -446,7 +573,7 @@ local function sectionList(list, picks)
           local gs, all = {}, {}
           for _, g in ipairs(s.groups) do
             if isTable(g) and isTable(g.rows) and #g.rows > 0 then
-              gs[#gs + 1] = { title = textOf(g.title), sub = textOf(g.sub), rows = g.rows, limit = tonumber(g.limit) }
+              gs[#gs + 1] = { key = textOf(g.key), title = textOf(g.title), sub = textOf(g.sub), rows = g.rows, limit = tonumber(g.limit) }
               for _, r in ipairs(g.rows) do all[#all + 1] = r end
             end
           end
@@ -459,11 +586,15 @@ local function sectionList(list, picks)
       elseif kind == "map" then
         local p = isTable(s.map) and s.map or {}
         x.map = { zone = textOf(p.zone), x = tonumber(p.x), y = tonumber(p.y), label = textOf(p.label), map = p.map,
-          floor = p.floor,
+          floor = p.floor, embed = isTable(p.embed) and p.embed or nil, preview = p.preview,
           -- M1-046: a dungeon floor's art map (NS.Dungeon.artMap) and its numbered marks { { x, y, text, unsure } }
           art = isTable(p.art) and p.art or nil, marks = isTable(p.marks) and p.marks or nil,
           layer = p.layer }    -- M1-045: the WikiMap layer Show on map switches on (a gathering profession's nodes)
         x.height = tonumber(s.height)
+      elseif kind == "characters" then
+        if isTable(s.race) and isTable(s.class) and isTable(s.race.list) and isTable(s.class.list) then
+          x.summary, x.race, x.class = textOf(s.summary), s.race, s.class
+        else x.kind = "empty" end
       elseif kind == "grid" then
         -- a grid of icons (a talent tree, M1-049): cells = { { x, y (0-based), icon, badge, spell, link, cur } },
         -- cols / rows the grid's size; a cell's spell shows the game's own spell tooltip, its link opens a page
@@ -494,9 +625,12 @@ local function sectionList(list, picks)
         x.what = textOf(s.what)
       end
       x.picker = pickerOf(s.picker, picks)
-      -- more: a link under the block that is a choice of the page ("show all 108 drops"): Wiki.pick(name, key)
+      -- more: a link under the block that is a choice of the page: Wiki.pick(name, key)
       if isTable(s.more) and textOf(s.more.text) and s.more.name ~= nil then
-        x.more = { text = textOf(s.more.text), name = s.more.name, key = s.more.key }
+        -- tab: the tab the pick opens (Wiki.pick's third value); active: the link drawn as the current choice
+        -- (M1-224: both read by WikiPage's moreLink, dropped here before)
+        x.more = { text = textOf(s.more.text), name = s.more.name, key = s.more.key, tab = s.more.tab,
+          active = s.more.active == true or nil }
       end
       out[#out + 1] = x
     end
@@ -510,11 +644,21 @@ function Wiki.normalise(m, fallbackTitle, ctx)
   m = isTable(m) and m or {}
   ctx = isTable(ctx) and ctx or {}
   local out = {
-    title = textOf(m.title) or fallbackTitle or "Untitled",
+    title = textOf(m.title) or fallbackTitle or "Untitled", titleItem = tonumber(m.titleItem),
     tag = textOf(m.tag), sub = textOf(m.sub), lead = textOf(m.lead),
     quality = tonumber(m.quality), titleColour = rgb(m.titleColour), icon = iconOf(m.icon),
+    -- M1-224: a quest's difficulty colour key ("green", "grey"...) for the sub line's "Level N" (WikiPage head)
+    levelColour = type(m.levelColour) == "string" and m.levelColour or nil,
     facts = factLines(m.facts), sections = {}, notes = {}, infobox = nil,
     placeholder = m.placeholder == true, broken = m.broken,
+    gear = isTable(m.gear) and m.gear or nil,
+    offers = isTable(m.offers) and m.offers or nil,
+    fieldGuide = textOf(m.fieldGuide),
+    questIndex = isTable(m.questIndex) and m.questIndex or nil,
+    ribbon = pickerOf(m.ribbon, ctx.picks),
+    tradeTabs = pickerOf(m.tradeTabs, ctx.picks),
+    questTrees = isTable(m.questTrees) and m.questTrees or nil,
+    encounter = isTable(m.encounter) and m.encounter or nil,
     bare = m.bare == true or nil,                -- M1-050: no page header (the home page: doors only)
   }
   out.sections = sectionList(m.sections, ctx.picks)
@@ -549,13 +693,20 @@ function Wiki.normalise(m, fallbackTitle, ctx)
   local notes = m.notes
   if type(notes) == "string" then notes = { notes } end
   for _, n in ipairs(isTable(notes) and notes or {}) do if str(n) then out.notes[#out.notes + 1] = n end end
+  -- The expanded place map supplies its own facts and result rail.
   local ib = m.infobox
+  if out.tab == "map" and out.sections[1] and out.sections[1].map and out.sections[1].map.embed then
+    out.lead, out.facts, ib = nil, {}, nil
+  end
   if isTable(ib) then
-    local box = { title = textOf(ib.title), groups = {} }
+    local box = { title = textOf(ib.title), groups = {}, summaryFirst = ib.summaryFirst == true, detail = ib.detail == true or nil,
+      labelShare = tonumber(ib.labelShare),
+      stackedNote = textOf(ib.stackedNote),
+      progress = isTable(ib.progress) and ib.progress or nil, note = textOf(ib.note) }
     if isTable(ib.picture) then
       local p = ib.picture
       box.picture = { zone = textOf(p.zone), x = tonumber(p.x), y = tonumber(p.y), label = textOf(p.label),
-        map = p.map }
+        map = p.map, preview = p.preview }
     end
     box.portrait = iconOf(ib.portrait)
     -- a creature's figure (a model frame of ours; none drawn when the game has no model loaded) and an item's own
@@ -563,10 +714,16 @@ function Wiki.normalise(m, fallbackTitle, ctx)
     if isTable(ib.model) and (tonumber(ib.model.creature) or tonumber(ib.model.display)) then
       box.model = { creature = tonumber(ib.model.creature), display = tonumber(ib.model.display) }
     end
-    if isTable(ib.tooltip) and tonumber(ib.tooltip.item) then box.tooltip = { item = tonumber(ib.tooltip.item) } end
+    if isTable(ib.tooltip) and tonumber(ib.tooltip.item) then
+      box.tooltip = { item = tonumber(ib.tooltip.item), kind = textOf(ib.tooltip.kind),
+        icon = iconOf(ib.tooltip.icon), variant = ib.tooltip.variant }
+    end
     for _, g in ipairs(isTable(ib.groups) and ib.groups or {}) do
       if isTable(g) then
-        local grp = { title = textOf(g.title), rows = {} }
+        -- (M1-189) count: words at the heading's right; lines: the group's own list of link rows (WikiPage boxLines)
+        -- entries (M1-191): a group of linked entries with their own lines (an item's quests), drawn by WikiPage
+        local grp = { title = textOf(g.title), rows = {}, count = g.count and textOf(g.count) or nil,
+          lines = isTable(g.lines) and g.lines or nil, entries = isTable(g.entries) and g.entries or nil }
         for _, r in ipairs(isTable(g.rows) and g.rows or {}) do
           local f = factOf(r)
           if f then grp.rows[#grp.rows + 1] = f end
@@ -614,7 +771,19 @@ function Wiki.page(e)
   if not d then return Wiki.placeholder(e) end
   local picks = {}
   if isTable(e.picks) then for k, v in pairs(e.picks) do picks[k] = v end end
-  local ctx = { tab = e.tab, picks = picks }
+  -- A crate link starts on its matching order. Seed once per visit so
+  -- changing the tab or clearing the selection survives later repaints.
+  if e.kind == "crate" and not picks.tradeTab then
+    picks.tradeTab, picks.crate = "crates", e.id
+    if e.variant == "A" or e.variant == "H" then picks.tradeSide = e.variant end
+    if e.visit then e.picks = picks end
+  end
+  -- Keep only navigation state, never rows or frames, on a history entry.
+  e.bookmark = e.bookmark or {}
+  if (e.kind == "quests" or e.kind == "questProgress") and e.bookmark.draft then
+    e.picks.index, picks.index, e.bookmark.draft = e.bookmark.draft, e.bookmark.draft, nil
+  end
+  local ctx = { tab = e.tab, picks = picks, bookmark = e.bookmark, full = e.visit ~= nil }
   building = e
   local ok, m = pcall(d.build, e.id, e.variant, ctx)
   building = nil
@@ -623,7 +792,16 @@ function Wiki.page(e)
     return Wiki.normalise({ title = plainTitle(e), lead = Wiki.BROKEN, broken = tostring(m) })
   end
   if not isTable(m) then return Wiki.placeholder(e) end
-  return Wiki.normalise(m, plainTitle(e), ctx)
+  local model = Wiki.normalise(m, plainTitle(e), ctx)
+  if m.profile and NS.WikiCreature then NS.WikiCreature.profile(model, m.profile, ctx) end
+  -- Table positions belong to a single visit and tab. Only scalar fields
+  -- per section survive navigation, never the data or its widgets.
+  e.tables = e.tables or {}
+  local tab = model.tab or e.tab or false
+  e.tables[tab] = e.tables[tab] or {}
+  model.tables = e.tables[tab]
+  model.visit = e.visit
+  return model
 end
 
 function Wiki.model()
@@ -679,7 +857,7 @@ end
 -- The side tree
 ---------------------------------------------------------------------------------------------------------------
 
-local tree = { shut = false, open = {} }      -- open[key] = true | false: the player's own choice for a section
+
 
 function Wiki.treeShut() return tree.shut end
 function Wiki.setTreeShut(v) tree.shut = v == true tell("tree") end
@@ -714,6 +892,9 @@ end
 
 function Wiki.tree()
   local e = hist[pos]
+  local function currentChild(c)
+    return same(c, e) or (c.allIds and e and e.kind == c.kind and c.variant == e.variant)
+  end
   local curSec = sectionOf(e)
   local rows = {}
   for _, s in ipairs(Wiki.SECTIONS) do
@@ -722,7 +903,7 @@ function Wiki.tree()
     -- of its own under the section (the prototype's tree: "NPCs and monsters", then "Scarlet Spellbinder")
     local here = e ~= nil and curSec == s.key and not (e.kind == s.key and e.id == nil)
     if here then
-      for _, c in ipairs(kids) do if same(c, e) then here = false end end
+      for _, c in ipairs(kids) do if currentChild(c) then here = false end end
     end
     local hasKids = #kids > 0 or here
     local open = hasKids and isOpen(s.key, curSec)
@@ -732,7 +913,7 @@ function Wiki.tree()
     if open then
       for _, c in ipairs(kids) do
         rows[#rows + 1] = { depth = 1, key = s.key, title = c.title, kind = c.kind, id = c.id, variant = c.variant,
-          cur = e ~= nil and same(c, e) }
+          cur = e ~= nil and currentChild(c) }
       end
       if here then
         local m = Wiki.model()
@@ -766,6 +947,7 @@ function Wiki.money(c)
   c = tonumber(c)
   if not c then return nil end
   c = math.floor(c + 0.5)
+  if c > 0 and NS.Skin and NS.Skin.coins then return NS.Skin.coins(c) end
   local g, s, k = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
   local out = {}
   if g > 0 then out[#out + 1] = Wiki.num(g) .. "g" end
@@ -789,10 +971,7 @@ function Wiki.pct(v)
   return s .. "%"
 end
 
--- One line per thing (M1-039 review, must-fix 1): WikiData keeps one line per source (a count of WoW Forever's
--- players, the original game's list...); the prototype's data had one line per item and way, the best one by its
--- export's rule (tools/export_db.py rank_drop): a counted WoW Forever line first, then any WoW Forever line, then the
--- highest chance. Wiki.mergeLines(rows, key) -> the winners, in that order (rows are not copied: they are shared).
+-- Display order only. Never use the highest percentage to decide between competing records.
 -- key(row) -> the thing the line is about (an item and its way). Kept per list while its length is the same.
 local function rankLess(a, b)
   local an, bn = a.n ~= nil, b.n ~= nil
@@ -804,6 +983,20 @@ local function rankLess(a, b)
   return (tonumber(a.item or a.id) or 0) < (tonumber(b.item or b.id) or 0)
 end
 Wiki.rankLess = rankLess
+-- Some gathering spells describe the same method on the same creature. Keep the most substantial
+-- count without adding overlapping samples. For tied evidence keep the row, but withhold the number.
+local function preferred(a, b)
+  local an, bn = tonumber(a.n) or 0, tonumber(b.n) or 0
+  if an ~= bn then return an > bn and a or b end
+  if (a.label == "open") ~= (b.label == "open") then return a.label == "open" and a or b end
+  if a.chance == b.chance or a.disputed then return a end
+  if a.chance == nil then return b end
+  if b.chance == nil then return a end
+  local copy = {}
+  for k, v in pairs(a) do copy[k] = v end
+  copy.chance, copy.disputed = nil, true
+  return copy
+end
 local merged = setmetatable({}, { __mode = "k" })
 function Wiki.mergeLines(rows, key)
   if not isTable(rows) then return {} end
@@ -815,9 +1008,12 @@ function Wiki.mergeLines(rows, key)
   for _, r in ipairs(rows) do
     local k = key(r)
     if k ~= nil then
+      if r.quest ~= nil or r.group ~= nil or r.difficulty ~= nil then
+        k = tostring(k) .. ":" .. tostring(r.quest) .. ":" .. tostring(r.group) .. ":" .. tostring(r.difficulty)
+      end
       local b = best[k]
       if b == nil then best[k] = r order[#order + 1] = k
-      elseif rankLess(r, b) then best[k] = r end
+      else best[k] = preferred(b, r) end
     end
   end
   local out = {}
@@ -926,13 +1122,21 @@ end
 -- NS.WikiData.hidden(kind, id) and KoboldDB.hidden(kind, id) (M1-041's part), each a function answering true or a
 -- table { [kind] = { [id] = true } }. Neither there: false.
 Wiki.HIDDEN = "Not known to be in WoW Forever."
-function Wiki.hidden(kind, id)
+function Wiki.hidden(kind, id, env)
+  local M = NS.Model
+  if kind == "quest" and M and isFn(M.notInGameHidden) then
+    env = env or (isFn(NS.env) and NS.env())
+    if M.notInGameHidden(id, env) then return true end
+  end
   local WD = NS.WikiData
   local K = rawget(_G, "KoboldDB")
   for _, h in ipairs({ isTable(WD) and WD.hidden or false, isTable(K) and K.hidden or false }) do
     if isFn(h) then
-      local ok, v = pcall(h, kind, id)
-      if ok and v == true then return true end
+      local ok, v, why = pcall(h, kind, id)
+      if ok and v == true then
+        if kind == "quest" and M and isFn(M.questExcluded) then return M.questExcluded(id, v, why) end
+        return true
+      end
     elseif isTable(h) and isTable(h[kind]) and h[kind][id] then
       return true
     end

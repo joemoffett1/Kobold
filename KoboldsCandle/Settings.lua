@@ -21,7 +21,7 @@
 --
 --   NS.Settings.open() / close() / toggle() / shown()
 --   NS.Settings.model() -> { { key, title, sub, rows = { row ... } } ... }   every section and row, shown or not
---     row = { key, label, kind = "switch" | "choice" | "info" | "buttons", shown = bool, need = what is absent,
+--     row = { key, label, kind = "switch" | "choice" | "multi" | "info" | "buttons", shown = bool, need = what is absent,
 --             read = "the owner call that gives the value", set = "the owner call a change goes through",
 --             value, text (the value in words), line (the explanation), grey (why it cannot be changed now, or nil),
 --             values = { { v, text } } (choice), actions = { { text, run } } (buttons) }
@@ -39,14 +39,17 @@
 --                 People.setNames(v) when it exists, else the owner's command (/candle people names <v>, one chat line)
 --   MiniMarks.lua MiniMarks.on() / set(on); the mark size through MiniMarks.size() / setSize(px) when they exist, else
 --                 the owner's command (/candle mini size <px>, one chat line) and its saved value read as it reads it
---   WindowEntry   Window.setMinimap(on); read through Window.minimapShown() when it exists, else the saved
---                 minimap.hide read as WindowEntry reads it
 --   Panel.lua     Panel.rowSize() and Panel.setRowSize(v) (builder LIST's; absent: no row)
 --   Alerts.lua    Alerts.on() and Alerts.set(on) (Alerts.set does not exist today: no row until it does)
 --   Skin.lua      Skin.marksMode(), Skin.setMarksMode(k), then Window.paint() when the window is shown (as
 --                 /candle marks does, without its chat line)
 --   DB.lua        DB.meta (the data's build stamp, read only)
 --   Core.lua      /candle reset through NS.slash("reset"), after the panel asked
+--   HubCardsData.lua  (M1-237) what the quest column beside the map shows: show(key) / setShow(key, on), level() /
+--                 setLevel(k) (Everything, Quiet, Bare), rewards() / setRewards(v), SHOW_GROUPS, LEVELS, REWARDS,
+--                 SHOW_ALWAYS, onShow(fn). A row of kind "multi" is a row of chips lit or dark each on its own
+--                 (value = { [key] = bool }, change(rowKey, chipKey) flips one, change(rowKey, { chipKey, on }) sets
+--                 it); a row with `within` is drawn inside the row it names (the choice "Shown on")
 
 KoboldsCandleNS = KoboldsCandleNS or {}
 local NS = KoboldsCandleNS
@@ -82,6 +85,9 @@ Set.ROW_H = 44           -- a row: label and control, then the quiet line
 Set.ROW_GAP = 4
 Set.SEC_H = 30           -- a section's header
 Set.SUB_H = 16           -- its quiet line, when it has one
+Set.CHIP_LINE = 23       -- (M1-237) a row of several chips: each further line of chips
+Set.CHIP_GAP = 4         -- between two of its chips
+Set.CHIP_PAD = 7         -- a small chip's padding left and right (Skin.chip's small form)
 Set.BAR_W = 8            -- the scroll bar
 Set.WHEEL = 60           -- units a wheel step scrolls
 Set.NAME = "KoboldsCandleSettings"
@@ -93,12 +99,12 @@ Set.COMBAT = "In combat: the keys can be changed when the fight is over."
 ---------------------------------------------------------------------------------------------------------------
 
 local why = {}            -- row key -> the owner's refusal of the last change (shown on the row until a change works)
-local asking = false      -- the reset row is asking "are you sure"
+local asking = false      -- key of the one row asking for confirmation, or false
 local askedAt = nil       -- GetTime() when it asked: clicks on that row are ignored for Set.ASK_GUARD (review F2)
 local hush = false        -- true while "soon" is stepped: the owners' signals do not repaint (review F10)
 local defs = {}           -- row key -> its definition (built by model())
 
-Set.ASK_GUARD = 0.4       -- seconds after "Clear..." asks during which the row takes no click
+Set.ASK_GUARD = 0.4       -- seconds after a question during which the row takes no click
 
 local function clock()
   local f = rawget(_G, "GetTime")
@@ -199,6 +205,7 @@ local LAYER_LINE = {
   notyet = "Quests you cannot take yet, as padlocks.",
   done = "Quests this character has done.",
   unsure = "Quests whose requirements are not known.",
+  low = "Show quests with grey levels. Quests in your log keep their usual marks.",
 }
 local function layerRow(host, l)
   return def({
@@ -277,18 +284,6 @@ local function miniSize()
   return tonumber(MM.MARK_PX) or 14
 end
 
--- the minimap button: WindowEntry has no reader of its own today; minimap.hide is read as it reads it
-local function minimapShown()
-  local Win = owner("Window")
-  if isFn(Win.minimapShown) then
-    local ok, v = try(Win.minimapShown)
-    if ok then return v == true end
-  end
-  local s = isFn(NS.settings) and select(2, try(NS.settings))
-  local m = isTable(s) and s.minimap
-  return not (isTable(m) and m.hide == true)
-end
-
 local ROW_SIZES = { { "compact", "Compact" }, { "normal", "Normal" }, { "roomy", "Roomy" } }
 
 local function stamp()
@@ -298,10 +293,176 @@ local function stamp()
   return m
 end
 
+local function combatLogActions(state)
+  if state == "on" or state == "restore" then
+    return { { text = state == "on" and "Stop" or "Restore", run = function()
+      return NS.Game.setCombatLog(false)
+    end } }
+  end
+  if state ~= "off" then return {} end
+  if asking == "data.combatLog" then
+    return { { text = "Cancel", run = function() asking = false return true end },
+      { text = "Start", run = function()
+        asking = false
+        return NS.Game.setCombatLog(true)
+      end } }
+  end
+  return { { text = "Record...", run = function()
+    asking = "data.combatLog" askedAt = clock() return true
+  end } }
+end
+
+-- (M1-237) "Your quests": what the column beside the map shows. The owner is HubCardsData.lua (the saved answers and
+-- the list of elements, its SHOW_GROUPS); the panel only reads and asks. "How quiet" is the quick start (one chip lit,
+-- or none for the player's own mix); a group of several elements is one row of chips, each lit or dark on its own
+-- (kind "multi"); a group of one is a switch; "Shown on" is a choice drawn inside the row "What a quest gives".
+local function cardsData()
+  local D = owner("HubCardsData")
+  if D and isFn(D.show) and isFn(D.setShow) and isFn(D.level) and isFn(D.setLevel) and isFn(D.rewards)
+      and isFn(D.setRewards) and isTable(D.SHOW_GROUPS) and isTable(D.LEVELS) and isTable(D.REWARDS) then
+    return D
+  end
+  return nil
+end
+-- shown only where the column is: the window's new layout (NS.Hub.on). The old layout has no quest column, and a
+-- section of switches that act on nothing would be noise of its own.
+local function cardsPresent()
+  if not cardsData() then return false, "HubCardsData.show / setShow / level / setLevel" end
+  local Hub = owner("Hub")
+  if not (Hub and isFn(Hub.on)) then return false, "Hub.on" end
+  local ok, on = try(Hub.on)
+  if not (ok and on == true) then return false, "the quest column (the window's new layout is off)" end
+  return true
+end
+local function cardRows()
+  local rows = {}
+  local D = cardsData()
+  local levels = {}
+  for _, l in ipairs(D and D.LEVELS or {}) do levels[#levels + 1] = { l.key, l.label } end
+  rows[#rows + 1] = def({
+    key = "cards.level", label = "How quiet", kind = "choice", values = levels, tall = true,
+    read = "HubCardsData.level()", set = "HubCardsData.setLevel(k)",
+    present = cardsPresent,
+    get = function() return cardsData().level() or "mix" end,
+    words = function(v)
+      for _, c in ipairs(levels) do if c[1] == v then return c[2] end end
+      return "your own mix"
+    end,
+    line = function(v)
+      if v == "mix" then return "Your own mix of the switches below." end
+      return "A quick start. Every switch below can still be changed on its own."
+    end,
+    apply = function(v)
+      local ok, done, whyNot = try(cardsData().setLevel, v)
+      if not ok then return false, "HubCardsData.setLevel failed: " .. tostring(done) end
+      if done ~= true then return false, tostring(whyNot or "refused") end
+      return true
+    end,
+  })
+  for _, g in ipairs(D and D.SHOW_GROUPS or {}) do
+    local els = isTable(g.el) and g.el or {}
+    if #els == 1 then
+      local el = els[1][1]
+      rows[#rows + 1] = def({
+        key = "cards." .. tostring(g.key), label = g.label, kind = "switch", tall = true,
+        read = "HubCardsData.show(\"" .. el .. "\")", set = "HubCardsData.setShow(\"" .. el .. "\", on)",
+        present = cardsPresent,
+        get = function() return cardsData().show(el) == true end,
+        line = function() return g.line end,
+        apply = function(v)
+          local ok, done, whyNot = try(cardsData().setShow, el, v == true)
+          if not ok then return false, "HubCardsData.setShow failed: " .. tostring(done) end
+          if done ~= true then return false, tostring(whyNot or "refused") end
+          return true
+        end,
+      })
+    elseif #els > 1 then
+      local values = {}
+      for i, e in ipairs(els) do values[i] = { e[1], e[2] } end
+      rows[#rows + 1] = def({
+        key = "cards." .. tostring(g.key), label = g.label, kind = "multi", values = values, tall = true,
+        read = "HubCardsData.show(key)", set = "HubCardsData.setShow(key, on)",
+        present = cardsPresent,
+        get = function()
+          local Dn, t = cardsData(), {}
+          for _, c in ipairs(values) do t[c[1]] = Dn.show(c[1]) == true end
+          return t
+        end,
+        line = function() return g.line end,
+        -- v: a chip's key (flipped), or { key, on }
+        apply = function(v)
+          local Dn = cardsData()
+          local key, on = v, nil
+          if isTable(v) then key, on = v[1], v[2] == true else on = not (Dn.show(v) == true) end
+          local mine = false
+          for _, c in ipairs(values) do if c[1] == key then mine = true end end
+          if not mine then return false, "no chip " .. tostring(key) end
+          local ok, done, whyNot = try(Dn.setShow, key, on)
+          if not ok then return false, "HubCardsData.setShow failed: " .. tostring(done) end
+          if done ~= true then return false, tostring(whyNot or "refused") end
+          return true
+        end,
+      })
+      -- (M1-243) the quest colours, drawn inside "Beside a quest's name" where "Name in the level's colour" was: Name
+      -- colour (Yellow, By level) and Level colour (By level, Yellow), side by side on the row's last line
+      if g.key == "name" and isTable(D.COLOURS) and isFn(D.nameColour) and isFn(D.setNameColour)
+          and isFn(D.levelColour) and isFn(D.setLevelColour) then
+        for _, c in ipairs(D.COLOURS) do
+          local get = c.key == "nameColour" and "nameColour" or "levelColour"
+          local put = c.key == "nameColour" and "setNameColour" or "setLevelColour"
+          rows[#rows + 1] = def({
+            key = "cards." .. c.key, label = c.label, kind = "choice", values = c.values, within = "cards.name",
+            read = "HubCardsData." .. get .. "()", set = "HubCardsData." .. put .. "(v)",
+            present = cardsPresent,
+            get = function() return cardsData()[get]() end,
+            line = function(v)
+              local what = c.key == "nameColour" and "A quest's name" or "A quest's level"
+              if v == "yellow" then return what .. " in the game's quest yellow." end
+              return what .. " in the game's colour for its level against yours."
+            end,
+            apply = function(v)
+              local ok, done, whyNot = try(cardsData()[put], v)
+              if not ok then return false, "HubCardsData." .. put .. " failed: " .. tostring(done) end
+              if done ~= true then return false, tostring(whyNot or "refused") end
+              return true
+            end,
+          })
+        end
+      end
+      if g.key == "gives" then
+        rows[#rows + 1] = def({
+          key = "cards.rewards", label = "Shown on", kind = "choice", values = D.REWARDS, within = "cards.gives",
+          read = "HubCardsData.rewards()", set = "HubCardsData.setRewards(v)",
+          present = cardsPresent,
+          get = function() return cardsData().rewards() end,
+          line = function(v)
+            if v == "ready" then return "Only on the quests ready to hand in." end
+            return "On every quest."
+          end,
+          apply = function(v)
+            local ok, done, whyNot = try(cardsData().setRewards, v)
+            if not ok then return false, "HubCardsData.setRewards failed: " .. tostring(done) end
+            if done ~= true then return false, tostring(whyNot or "refused") end
+            return true
+          end,
+        })
+      end
+    end
+  end
+  return rows, D and type(D.SHOW_ALWAYS) == "string" and D.SHOW_ALWAYS or nil
+end
+
 local function build()
   defs = {}
   local secs = {}
-  local function section(key, title, sub, rows) secs[#secs + 1] = { key = key, title = title, sub = sub, rows = rows } end
+  local function section(key, title, sub, rows, note)
+    secs[#secs + 1] = { key = key, title = title, sub = sub, rows = rows, note = note }
+  end
+
+  -- 0. Your quests (M1-237): first, as the round's picture has it
+  local cards, cardsNote = cardRows()
+  section("cards", "Your quests", "The column beside the map. Whatever is switched off here stays in the quest's hover and on its page.",
+    cards, cardsNote)
 
   -- 1. Keys
   section("keys", "Keys", "Candle takes the key only while switched on; the key with a modifier stays the game's.", {
@@ -311,15 +472,19 @@ local function build()
 
   -- 2. Tooltips
   section("tips", "Tooltips", nil, {
-    switchRow("tips.on", "\"Needed for\" lines on the game's tooltips", "Tips", "on", "set", function(v)
-      return v and "Items, creatures and objects your quests need get a line for each quest."
+    switchRow("tips.on", "Quests and item effects in tooltips", "Tips", "on", "set", function(v)
+      return v and "Show quest needs, quest starters and how often item effects trigger."
         or "Off: Candle adds nothing to the game's tooltips."
     end),
   })
 
   -- 3. Candle's map
   local WM = owner("WorldMap")
-  local cmap = {}
+  local cmap = {
+    switchRow("cmap.sounds", "Map sounds", "Window", "mapSounds", "setMapSounds", function()
+      return "Play the game's map sounds when Candle opens and closes."
+    end),
+  }
   local layers = WM and isTable(WM.LAYERS) and WM.LAYERS or (owner("Marks") and owner("Marks").LAYERS) or {}
   for _, l in ipairs(layers) do cmap[#cmap + 1] = layerRow("window", l) end
   cmap[#cmap + 1] = switchRow("people.on", "People and places", "People", "on", "setOn", function(v)
@@ -361,7 +526,7 @@ local function build()
   -- 4. The game's map
   local gmap = {
     switchRow("gmap.on", "Candle's marks on the game's map", "WorldMap", "on", "set", function(v)
-      return v and "Givers, turn-ins and objective places on the game's own map window." or "Off: the game's map shows only its own."
+      return v and "Givers, turn-ins, objective places and enabled pins on the game's map." or "Candle's marks and pins are hidden on the game's map."
     end, {
       set = "WorldMap.set(\"on\", on)",
       apply = function(v)
@@ -391,7 +556,7 @@ local function build()
         return true
       end,
       get = function() return miniSize() end,
-      line = function(v) return "A giver's mark, " .. tostring(v) .. " px; places a little smaller. A guess, not seen in game." end,
+      line = function(v) return "A giver's mark, " .. tostring(v) .. " px; places a little smaller." end,
       apply = function(v)
         local MM = owner("MiniMarks")
         if isFn(MM.setSize) then
@@ -401,22 +566,6 @@ local function build()
         end
         local ok, err = try(MM.command, "size " .. tostring(v))
         if not ok then return false, "/candle mini size failed: " .. tostring(err) end
-        return true
-      end,
-    }),
-    def({
-      key = "mini.button", label = "The minimap button", kind = "switch",
-      read = "Window.minimapShown(), else the saved minimap.hide", set = "Window.setMinimap(on)",
-      present = function()
-        local Win = owner("Window")
-        if not (Win and isFn(Win.setMinimap)) then return false, "Window.setMinimap" end
-        return true
-      end,
-      get = function() return minimapShown() end,
-      line = function(v) return v and "Click it to open or close Candle; drag it round the minimap." or "Off: /candle opens the window." end,
-      apply = function(v)
-        local ok, err = try(owner("Window").setMinimap, v == true)
-        if not ok then return false, "Window.setMinimap failed: " .. tostring(err) end
         return true
       end,
     }),
@@ -471,7 +620,7 @@ local function build()
           n = " (" .. (m.certain + m.likely) .. " quests)"
         end
         if v then return "On: they show everywhere, like any other quest" .. n .. "." end
-        return "Off: hidden from the map, the lists and At my level" .. n .. ". Search still finds them, greyed."
+        return "Off hides them from maps, lists and name searches" .. n .. ". Find a quest by number."
       end,
       apply = function(v)
         local ok, got = try(owner("WorldMap").setShowNotInGame, v == true)
@@ -644,14 +793,46 @@ local function build()
         return true
       end,
       get = function() local m = stamp() return m.built ~= nil and tostring(m.built) or "not stamped" end,
-      line = function()
-        local m = stamp()
-        local parts = {}
-        if m.questiedb ~= nil then parts[#parts + 1] = "QuestieDB " .. tostring(m.questiedb):sub(1, 8) end
-        if m.questie ~= nil then parts[#parts + 1] = "Questie " .. tostring(m.questie):sub(1, 8) end
-        if #parts == 0 then return "In the data addons KoboldDB and KoboldDB_Quests." end
-        return "From " .. table.concat(parts, ", ") .. "."
+      line = function() return "Build date of the installed quest data." end,
+    }),
+    def({
+      key = "data.credits", label = "Credits", kind = "buttons",
+      read = "DB.credits()", set = "Show credits",
+      present = function()
+        return isTable(NS.Credits) and isTable(NS.DB) and isFn(NS.DB.credits) and #NS.DB.credits() > 0, "DB.credits"
       end,
+      get = function() return "" end,
+      line = function() return "Data sources and contributors to Kobold DB." end,
+      actions = function()
+        return { { text = "View credits", run = function()
+          asking = false
+          Set.view.returnOffset, Set.view.off = Set.view.off, 0
+          return true, nil, "all"
+        end } }
+      end,
+    }),
+    def({
+      key = "data.combatLog", label = "Advanced combat logging", kind = "buttons",
+      read = "Game.combatLogState()", set = "Start or stop through Settings",
+      present = function()
+        local g = owner("Game")
+        return g and isFn(g.combatLogState) and isFn(g.setCombatLog), "Game combat logging"
+      end,
+      get = function()
+        local state = NS.Game.combatLogState()
+        if state ~= "off" and asking == "data.combatLog" then asking = false end
+        if state == "other" or state == "manual" then why["data.combatLog"] = nil end
+        return state
+      end,
+      line = function(state)
+        if asking == "data.combatLog" then return "Records player names and realms on disk. The file can grow large." end
+        if state == "on" then return "Recording. Stop before /reload or advanced logging may stay on." end
+        if state == "other" then return "Already recording outside Candle. Use /combatlog to stop." end
+        if state == "restore" then return "Recording stopped. Restore your previous setting." end
+        if state == "manual" then return NS.Game.COMBAT_LOG_HELP end
+        return "Off. Record a fight to a local file with advanced logging enabled."
+      end,
+      actions = combatLogActions,
     }),
     def({
       key = "data.reset", label = "Settings and window layout", kind = "buttons",
@@ -660,13 +841,13 @@ local function build()
         if not isFn(NS.slash) then return false, "NS.slash" end
         return true
       end,
-      get = function() return asking and "asking" or "" end,
+      get = function() return asking == "data.reset" and "asking" or "" end,
       line = function()
-        if asking then return Set.RESET_ASK end
+        if asking == "data.reset" then return Set.RESET_ASK end
         return "Back to the defaults; type /reload afterwards. Characters, goals and readings stay."
       end,
       actions = function()
-        if asking then
+        if asking == "data.reset" then
           return { { text = "Keep them", run = function() asking = false return true end },
             { text = "Clear", run = function()
               asking = false
@@ -675,7 +856,7 @@ local function build()
               return true, nil, "all"
             end } }
         end
-        return { { text = "Clear...", run = function() asking = true askedAt = clock() return true end } }
+        return { { text = "Clear...", run = function() asking = "data.reset" askedAt = clock() return true end } }
       end,
     }),
   })
@@ -684,7 +865,8 @@ end
 
 -- the row as the panel and the status see it now
 local function readRow(d)
-  local r = { key = d.key, label = d.label, kind = d.kind, read = d.read, set = d.set, values = d.values }
+  local r = { key = d.key, label = d.label, kind = d.kind, read = d.read, set = d.set, values = d.values,
+    within = d.within, tall = d.tall }
   local okP, shown, need = pcall(d.present)
   r.shown = okP and shown == true
   if not okP then need = "its owner raised: " .. tostring(shown) end
@@ -696,8 +878,19 @@ local function readRow(d)
   elseif d.kind == "choice" then
     r.text = tostring(r.value)
     for _, c in ipairs(d.values or {}) do if c[1] == r.value then r.text = c[2] end end
+  elseif d.kind == "multi" then
+    -- several chips, each lit or dark: the words name what is dark
+    local off = {}
+    for _, c in ipairs(d.values or {}) do
+      if not (isTable(r.value) and r.value[c[1]] == true) then off[#off + 1] = c[2] end
+    end
+    r.text = #off == 0 and "all on" or ("off: " .. table.concat(off, ", "))
   elseif d.kind == "info" then r.text = tostring(r.value)
-  else r.text = asking and "asking" or "" end
+  else r.text = asking == d.key and "asking" or "" end
+  if isFn(d.words) and okG then
+    local okW, w = pcall(d.words, r.value)
+    if okW and type(w) == "string" then r.text = w end
+  end
   if isFn(d.grey) then
     local okY, g = pcall(d.grey)
     if okY and type(g) == "string" then r.grey = g end
@@ -707,9 +900,9 @@ local function readRow(d)
     r.line = okL and tostring(l or "") or ""
   end
   if why[d.key] and not r.grey then r.why = why[d.key] end
-  if d.kind == "buttons" and asking then r.ask = true end
+  if d.kind == "buttons" and asking == d.key then r.ask = true end
   if isFn(d.actions) then
-    local okA, a = pcall(d.actions)
+    local okA, a = pcall(d.actions, r.value)
     r.actions = okA and isTable(a) and a or {}
   end
   return r
@@ -735,8 +928,7 @@ function Set.change(key, value)
     if okY and type(g) == "string" then why[key] = nil return false, g end
   end
   if d.kind == "buttons" then
-    local acts = d.actions()
-    local a = acts[value]
+    local a = readRow(d).actions[value]
     if not (isTable(a) and isFn(a.run)) then return false, "no action " .. tostring(value) end
     local ok, done, whyNot, scope = pcall(a.run)
     if not ok then why[key] = tostring(done) return false, why[key] end
@@ -887,6 +1079,239 @@ local function chipsFor(r, spec)
   return r.chips[1]
 end
 
+---------------------------------------------------------------------------------------------------------------
+-- (M1-237) Rows that are taller than one line of chips: a row of several chips ("multi") flows its chips onto as many
+-- lines as they need, and a `tall` row's quiet line may wrap. Every width and height that decides it is the client's
+-- own measure of the text (GetStringWidth / GetStringHeight on a hidden font string of the same face, as HubCards'
+-- measurer; ASSUMED as there: a hidden font string measures as a shown one). A client that answers nothing gets the
+-- chips four to a line and the quiet line on one line. The chips are then placed against each other (anchors).
+---------------------------------------------------------------------------------------------------------------
+
+local measured, measuredAt = {}, nil
+local function measurer(role, wrap)
+  p.meas = p.meas or {}
+  local k = role .. (wrap and ":h" or ":w")
+  local fs = p.meas[k]
+  if not fs then
+    fs = K().text(p.frame, role)
+    call(fs, "SetPoint", "TOPLEFT", p.frame, "TOPLEFT", 0, 0)
+    call(fs, "SetJustifyV", "TOP")
+    call(fs, "SetWordWrap", wrap == true)
+    call(fs, "Hide")
+    p.meas[k] = fs
+  end
+  -- the small face taken late (Skin.faceEpoch): what was measured in the fall back's letters is forgotten
+  local epoch = K().faceEpoch
+  if measuredAt ~= epoch then measured, measuredAt = {}, epoch end
+  return fs
+end
+-- the width of one line of text -> a number, or nil when the client answers nothing
+local function widthOf(role, text)
+  if not p or type(text) ~= "string" or text == "" then return nil end
+  local fs = measurer(role, false)
+  local k = role .. "\1" .. text
+  local hit = measured[k]
+  if hit == nil then
+    call(fs, "SetText", text)
+    local ok, w = call(fs, "GetStringWidth")
+    hit = (ok and type(w) == "number" and w > 0) and w or false
+    measured[k] = hit
+  end
+  return hit or nil
+end
+-- the height of a text wrapped at this width -> a number, or nil
+local function heightOf(role, text, width)
+  if not p or type(text) ~= "string" or text == "" or not (type(width) == "number" and width > 0) then return nil end
+  local fs = measurer(role, true)
+  local k = role .. "\1" .. floor(width + 0.5) .. "\1" .. text
+  local hit = measured[k]
+  if hit == nil then
+    call(fs, "SetWidth", width)
+    call(fs, "SetText", text)
+    local ok, h = call(fs, "GetStringHeight")
+    hit = (ok and type(h) == "number" and h > 0) and h or false
+    measured[k] = hit
+  end
+  return hit or nil
+end
+
+-- the chips of a "multi" row, by line: { { 1, 2, 3 }, { 4, 5 } } (indexes into spec.values)
+local function flowOf(spec)
+  local n = #(spec.values or {})
+  local lines = {}
+  local cw = Set.view.contentW
+  local lw = widthOf("body", spec.label)
+  local ws, known = {}, lw ~= nil and type(cw) == "number"
+  for i, c in ipairs(spec.values or {}) do
+    local w = known and widthOf("small", c[2]) or nil
+    if not w then known = false break end
+    ws[i] = w + 2 * Set.CHIP_PAD
+  end
+  if known then
+    -- the room beside the label: the row less its two margins, the label and the gap after it
+    local room = cw - 24 - lw - 14
+    local line, used = {}, 0
+    for i = 1, n do
+      local need = ws[i] + (#line > 0 and Set.CHIP_GAP or 0)
+      if #line > 0 and used + need > room then
+        lines[#lines + 1] = line
+        line, used, need = {}, 0, ws[i]
+      end
+      line[#line + 1] = i
+      used = used + need
+    end
+    if #line > 0 then lines[#lines + 1] = line end
+  else
+    for i = 1, n do
+      if (i - 1) % 4 == 0 then lines[#lines + 1] = {} end
+      local line = lines[#lines]
+      line[#line + 1] = i
+    end
+  end
+  if #lines == 0 then lines[1] = {} end
+  return lines
+end
+
+-- A row's shape: its chips by line (a "multi" row), how many lines of controls it has, where its quiet line starts
+-- and how high the row is. A row that is not `tall` is Set.ROW_H, as every row was before M1-237.
+local function shapeOf(spec)
+  local shape = { lines = 1, lineY = 27, h = Set.ROW_H }
+  if spec.kind == "multi" then
+    shape.flow = flowOf(spec)
+    shape.lines = #shape.flow
+  end
+  if spec.more then shape.lines = shape.lines + 1 end      -- the choice drawn inside this row, on a line of its own
+  shape.lineY = 27 + (shape.lines - 1) * Set.CHIP_LINE
+  shape.h = Set.ROW_H + (shape.lines - 1) * Set.CHIP_LINE
+  if spec.tall and type(Set.view.contentW) == "number" then
+    local words = spec.grey or spec.why or spec.line or ""
+    local one, all = heightOf("small", "X", 1000), heightOf("small", words, Set.view.contentW - 24)
+    if one and all and all > one * 1.5 then shape.h = shape.h + floor(all - one + 0.5) end
+  end
+  return shape
+end
+
+-- the rows drawn as boxes: a row with `within` is not one of them, it rides on the row it names (spec.more)
+local function topRows(rows)
+  local out, byKey = {}, {}
+  for _, r in ipairs(rows) do
+    if r.shown and not r.within then
+      out[#out + 1] = r
+      byKey[r.key] = r
+      r.more, r.mores = nil, nil                         -- (the same rows can be walked twice: made again each time)
+    end
+  end
+  -- (M1-243) a row may hold several: `mores` in their order ("Name colour", then "Level colour"); `more` is the first
+  for _, r in ipairs(rows) do
+    local host = r.shown and r.within and byKey[r.within]
+    if host then
+      host.mores = host.mores or {}
+      host.mores[#host.mores + 1] = r
+      host.more = host.more or r
+    end
+  end
+  return out
+end
+
+-- a "multi" row's chips: each lit or dark on its own, a press flips that one. -> the first chip (the label ends
+-- against it)
+local function multiFor(r, spec, shape)
+  local Sk = K()
+  r.multi = r.multi or {}
+  local grey = spec.grey ~= nil
+  for i, c in ipairs(spec.values or {}) do
+    local chip = r.multi[i]
+    if not chip then
+      chip = Sk.chip(r.b, c[2], function()
+        local sp = r.spec
+        if not (sp and sp.shown) or sp.grey then return end
+        Set.change(sp.key, sp.values[i][1])
+        Set.paint(r.section)
+      end, true)
+      r.multi[i] = chip
+    end
+    Sk.setLabel(chip, c[2])
+    Sk.setOn(chip, isTable(spec.value) and spec.value[c[1]] == true)
+    call(chip, "SetAlpha", grey and 0.45 or 1)
+    call(chip, "EnableMouse", not grey)
+    call(chip, "Show")
+  end
+  for i = #(spec.values or {}) + 1, #r.multi do call(r.multi[i], "Hide") end
+  for li, line in ipairs(shape.flow) do
+    for k = #line, 1, -1 do
+      local chip = r.multi[line[k]]
+      if k == #line then Sk.place(chip, "TOPRIGHT", r.b, "TOPRIGHT", -12, -(8 + (li - 1) * Set.CHIP_LINE))
+      else Sk.place(chip, "RIGHT", r.multi[line[k + 1]], "LEFT", -Set.CHIP_GAP, 0) end
+    end
+  end
+  return r.multi[(shape.flow[1] or {})[1] or 1]
+end
+
+-- the choice drawn inside a row (spec.more: "Shown on"), on the row's last line of controls: its words, then its
+-- chips, one lit
+-- (M1-243) A row may hold several such choices (spec.mores: "Name colour" and "Level colour" in "Beside a quest's
+-- name"): they share that one line, the last at the right edge, each one's chips against its own words and its words
+-- Set.MORE_GAP right of the choice before it (anchored, no width estimated). The first one's chips and words stay
+-- r.more / r.moreLabel; each further one is r.moreSets[k] = { chips, label } (r.moreSets[1] is the first).
+Set.MORE_GAP = 14
+local function moreFor(r, spec, shape)
+  local Sk, C = K(), K().C
+  local mores = spec and (spec.mores or (spec.more and { spec.more })) or {}
+  r.more = r.more or {}
+  r.moreSets = r.moreSets or {}
+  r.moreSets[1] = r.moreSets[1] or { chips = r.more }
+  for k = #mores + 1, #r.moreSets do
+    local set = r.moreSets[k]
+    for _, chip in ipairs(set.chips) do call(chip, "Hide") end
+    if set.label then call(set.label, "Hide") end
+  end
+  local rightOf = nil                                 -- what the choice to the right starts at (its words)
+  for k = #mores, 1, -1 do
+    local more = mores[k]
+    local set = r.moreSets[k]
+    if not set then set = { chips = {} } r.moreSets[k] = set end
+    local chips = set.chips
+    local n = #(more.values or {})
+    for i, c in ipairs(more.values or {}) do
+      local chip = chips[i]
+      if not chip then
+        chip = Sk.chip(r.b, c[2], function()
+          local all = r.spec and (r.spec.mores or (r.spec.more and { r.spec.more })) or {}
+          local sp = all[k]
+          if not (sp and sp.shown) or sp.grey then return end
+          Set.change(sp.key, sp.values[i][1])
+          Set.paint(r.section)
+        end, true)
+        chips[i] = chip
+      end
+      Sk.setLabel(chip, c[2])
+      Sk.setOn(chip, c[1] == more.value)
+      call(chip, "Show")
+    end
+    for i = n + 1, #chips do call(chips[i], "Hide") end
+    for i = n, 1, -1 do
+      if i == n then
+        if rightOf then Sk.place(chips[i], "RIGHT", rightOf, "LEFT", -Set.MORE_GAP, 0)
+        else Sk.place(chips[i], "TOPRIGHT", r.b, "TOPRIGHT", -12, -(8 + (shape.lines - 1) * Set.CHIP_LINE)) end
+      else Sk.place(chips[i], "RIGHT", chips[i + 1], "LEFT", -Set.CHIP_GAP, 0) end
+    end
+    if not set.label then
+      set.label = Sk.text(r.b, "small", C.dim)
+      call(set.label, "SetJustifyH", "RIGHT")
+    end
+    call(set.label, "SetText", more.label or "")
+    call(set.label, "ClearAllPoints")
+    if chips[1] then call(set.label, "SetPoint", "RIGHT", chips[1], "LEFT", -8, 0) end
+    call(set.label, n > 0 and "Show" or "Hide")
+    rightOf = set.label
+  end
+  r.moreLabel = r.moreSets[1].label
+  if #mores == 0 then
+    for _, chip in ipairs(r.more) do call(chip, "Hide") end
+    if r.moreLabel then call(r.moreLabel, "Hide") end
+  end
+end
+
 local function buttonsFor(r, spec)
   local Sk = K()
   local acts = spec.actions or {}
@@ -962,6 +1387,20 @@ local function paintRow(r, spec)
   end
   if spec.kind == "buttons" then left, dy = buttonsFor(r, spec), -2
   else for _, b in ipairs(r.buttons) do call(b, "Hide") end end
+  -- (M1-237) several chips, each on its own; a choice inside the row; a quiet line that may wrap, under the last
+  -- line of controls. A row that is none of these is drawn as it always was.
+  if spec.kind == "multi" or spec.more or spec.tall or r.shaped then
+    local shape = shapeOf(spec)
+    r.shaped = true
+    if spec.kind == "multi" then left, dy = multiFor(r, spec, shape), -1
+    else for _, chip in ipairs(r.multi or {}) do call(chip, "Hide") end end
+    moreFor(r, spec, shape)
+    call(r.line, "ClearAllPoints")
+    call(r.line, "SetPoint", "TOPLEFT", r.b, "TOPLEFT", 12, -shape.lineY)
+    call(r.line, "SetPoint", "TOPRIGHT", r.b, "TOPRIGHT", -12, -shape.lineY)
+    call(r.line, "SetJustifyV", "TOP")
+    call(r.line, "SetWordWrap", spec.tall == true)
+  end
   if spec.kind == "info" then
     if not r.value then
       r.value = Sk.text(r.b, "body", C.gold)
@@ -1009,9 +1448,10 @@ end
 
 local function place()
   local v = Set.view
-  call(p.content, "ClearAllPoints")
-  call(p.content, "SetPoint", "TOPLEFT", p.clip, "TOPLEFT", 0, v.off)
-  call(p.content, "SetSize", v.contentW, max(1, v.contentH))
+  local body = v.returnOffset and p.creditBody or p.content
+  call(body, "ClearAllPoints")
+  call(body, "SetPoint", "TOPLEFT", p.clip, "TOPLEFT", 0, v.off)
+  call(body, "SetSize", v.contentW, max(1, v.contentH))
   scrollBar()
 end
 
@@ -1027,6 +1467,37 @@ local function sizes()
   return pw, floor(wh - 40)
 end
 
+-- (M1-237) Where the panel stands: the middle of the window, as it always has; with the quest column beside the map
+-- (the hub) it stands as far left as clears that column, never nearer the window's edge than Set.SIDE_GAP: a switch of
+-- "Your quests" flipped here is seen to act at once. -> the offset from the middle (0 or less); Set.view.shift
+Set.SIDE_GAP = 8
+local function shiftLeft()
+  local Hub, Win = owner("Hub"), owner("Window")
+  if not (Hub and Win and isFn(Hub.on)) then return 0 end
+  local ok, on = try(Hub.on)
+  if not (ok and on == true) then return 0 end
+  local wf = windowFrame()
+  local okW, ww = call(wf, "GetWidth")
+  if not (okW and type(ww) == "number" and ww > 100) then return 0 end
+  -- the column's rectangle for the window's size NOW (the window's own cut, Win.hubRects: while the window is
+  -- changing size its frames follow a moment later, so what was last put on them can be the size before); a shell
+  -- without that call: the rectangles last put on the frames
+  local R = nil
+  local okH, wh = call(wf, "GetHeight")
+  if isFn(Win.hubRects) and okH and type(wh) == "number" then
+    local okR, r = try(Win.hubRects, ww, wh)
+    if okR and isTable(r) then R = r end
+  end
+  if not R then R = isTable(Win.view) and Win.view.hubRects or nil end
+  local side = isTable(R) and R.side or nil
+  if not (isTable(side) and type(side.x) == "number" and type(side.w) == "number" and side.w > 0) then return 0 end
+  if side.x < ww / 2 then return 0 end              -- a column that is not at the right: nothing to clear
+  local pw = sizes()
+  local mid = (ww - pw) / 2
+  local left = max(Set.SIDE_GAP, min(mid, side.x - Set.SIDE_GAP - pw))
+  return min(0, floor(left - mid))
+end
+
 local function layout(model)
   local v = Set.view
   local pw, maxH = sizes()
@@ -1035,11 +1506,11 @@ local function layout(model)
   v.rows, v.sections = {}, {}
   local seen = {}
   for _, s in ipairs(model) do
-    local shownRows = {}
-    for _, r in ipairs(s.rows) do if r.shown then shownRows[#shownRows + 1] = r end end
+    local shownRows = topRows(s.rows)
     local h = sectionHead(s.key)
     if #shownRows == 0 then
       call(h.title, "Hide") call(h.sub, "Hide") call(h.rule, "Hide")
+      if h.note then call(h.note, "Hide") end
     else
       call(h.title, "Show")
       call(h.title, "ClearAllPoints")
@@ -1069,15 +1540,36 @@ local function layout(model)
         call(r.b, "ClearAllPoints")
         call(r.b, "SetPoint", "TOPLEFT", p.content, "TOPLEFT", 0, -y)
         call(r.b, "SetPoint", "TOPRIGHT", p.content, "TOPRIGHT", 0, -y)
-        call(r.b, "SetHeight", Set.ROW_H)
+        local rowH = shapeOf(spec).h
+        call(r.b, "SetHeight", rowH)
         local cl = level(p.content)
         if cl then call(r.b, "SetFrameLevel", cl + 2) end
         call(r.b, "Show")
         paintRow(r, spec)
-        v.rows[spec.key] = { y = y, value = spec.value, text = spec.text, grey = spec.grey, why = spec.why, line = spec.line,
+        v.rows[spec.key] = { y = y, h = rowH, value = spec.value, text = spec.text, grey = spec.grey, why = spec.why, line = spec.line,
           kind = spec.kind, section = s.key, label = spec.label }
-        y = y + Set.ROW_H + Set.ROW_GAP
+        -- a row drawn inside this one (spec.more): recorded at the row that holds it
+        for _, more in ipairs(spec.mores or (spec.more and { spec.more }) or {}) do
+          v.rows[more.key] = { y = y, h = rowH, value = more.value, text = more.text, line = more.line, kind = more.kind,
+            section = s.key, label = more.label, within = spec.key }
+        end
+        y = y + rowH + Set.ROW_GAP
       end
+      -- (M1-237) a section's note: what its rows do not cover, in quiet words under them (wrapped; its height the
+      -- client's own measure, two lines kept where the client answers nothing)
+      if s.note then
+        if not h.note then
+          h.note = K().text(p.content, "small", K().C.faint)
+          call(h.note, "SetJustifyV", "TOP")
+          call(h.note, "SetWordWrap", true)
+        end
+        call(h.note, "ClearAllPoints")
+        call(h.note, "SetPoint", "TOPLEFT", p.content, "TOPLEFT", 2, -y - 1)
+        call(h.note, "SetPoint", "TOPRIGHT", p.content, "TOPRIGHT", -2, -y - 1)
+        call(h.note, "SetText", s.note)
+        call(h.note, "Show")
+        y = y + floor((heightOf("small", s.note, v.contentW - 4) or 28) + 0.5) + 6
+      elseif h.note then call(h.note, "Hide") end
       y = y + 8
     end
   end
@@ -1095,24 +1587,38 @@ local function doPaint(sectionKey)
   if not p then return end
   local v = Set.view
   v.paints = v.paints + 1
+  call(p.content, v.returnOffset and "Hide" or "Show")
+  call(p.back, v.returnOffset and "Show" or "Hide")
+  call(p.title, "SetText", v.returnOffset and "Credits" or "Candle settings")
+  if v.returnOffset then
+    if not p.creditBody then p.creditBody = CreateFrame("Frame", nil, p.clip) end
+    call(p.creditBody, "Show")
+    v.contentH = NS.Credits.layout(p, v.contentW, call)
+    v.off = max(0, min(v.off, v.contentH - v.clipH))
+    place()
+    return
+  end
+  if p.creditBody then call(p.creditBody, "Hide") end
   local model = Set.model()
   -- one section only when its rows are the same ones as last time; else everything is laid out again
   if sectionKey and v.sections[sectionKey] then
     for _, s in ipairs(model) do
       if s.key == sectionKey then
         local n, same = 0, true
-        for _, r in ipairs(s.rows) do
-          if r.shown then
-            n = n + 1
-            if not (p.rows[r.key] and v.rows[r.key]) then same = false end
-          end
+        local tops = topRows(s.rows)
+        for _, r in ipairs(tops) do
+          n = n + 1
+          if not (p.rows[r.key] and v.rows[r.key]) then same = false
+          elseif (r.tall or r.more or r.kind == "multi") and shapeOf(r).h ~= v.rows[r.key].h then same = false end
         end
         if same and n == v.sections[sectionKey].rows then
-          for _, r in ipairs(s.rows) do
-            if r.shown then
-              paintRow(p.rows[r.key], r)
-              local vr = v.rows[r.key]
-              vr.value, vr.text, vr.grey, vr.why, vr.line = r.value, r.text, r.grey, r.why, r.line
+          for _, r in ipairs(tops) do
+            paintRow(p.rows[r.key], r)
+            local vr = v.rows[r.key]
+            vr.value, vr.text, vr.grey, vr.why, vr.line = r.value, r.text, r.grey, r.why, r.line
+            for _, more in ipairs(r.mores or (r.more and { r.more }) or {}) do
+              local vm = v.rows[more.key]
+              if vm then vm.value, vm.text, vm.line = more.value, more.text, more.line end
             end
           end
           v.lastPaint = sectionKey
@@ -1169,6 +1675,11 @@ local function made()
   call(p.title, "SetText", "Candle settings")
   p.close = Sk.button(f, "Close", function() Set.close() end)
   Sk.place(p.close, "TOPRIGHT", f, "TOPRIGHT", -Set.PAD + 4, -5)
+  p.back = Sk.button(f, "Back", function()
+    Set.view.off, Set.view.returnOffset = Set.view.returnOffset or 0, nil
+    Set.paint()
+  end)
+  Sk.place(p.back, "RIGHT", p.close, "LEFT", -8, 0)
   p.clip = CreateFrame("Frame", nil, f)
   call(p.clip, "SetPoint", "TOPLEFT", f, "TOPLEFT", Set.PAD, -Set.HEAD_H)
   call(p.clip, "SetPoint", "BOTTOMRIGHT", f, "BOTTOMRIGHT", -(Set.PAD + Set.BAR_W + 6), Set.PAD)
@@ -1205,16 +1716,51 @@ function Set.shown()
 end
 
 -- the popup's own close (a click outside, Escape): the panel is already hidden by the shell
-local function closedByShell()
+local onDone
+local function closedByShell(why)
   usedPopup = false
   if Set.view.shownNow then
     Set.view.shownNow = false
     Set.view.closed = Set.view.closed + 1
   end
   asking = false
+  local done = onDone
+  onDone = nil
+  if done and why == "closed" then done() end
 end
 
-function Set.open()
+-- (M1-237) Where the panel stands, set again: the window's middle, moved left by shiftLeft().
+local function stand()
+  local wf = windowFrame()
+  local v = Set.view
+  call(p.frame, "ClearAllPoints")
+  v.shift = shiftLeft()
+  call(p.frame, "SetPoint", "CENTER", wf or rawget(_G, "UIParent"), "CENTER", v.shift, 0)
+end
+
+-- (M1-237) The window changing size under the open panel. A resize does not close the panel, and the usual ways to
+-- resize cannot be pressed while it is open: the corner grip and the full-screen button lie under the popup's catcher,
+-- so a press there closes the panel first. What is left changes the size with the panel standing: "/candle window
+-- full" typed in chat, the screen's own size changing. The panel then takes its size (never taller than the window)
+-- and its place (clear of the quest column) for the new window, its scroll kept. Heard by a hook on our own window's
+-- frame, made once per frame, the first time the panel opens on it.
+local sizeHeard = setmetatable({}, { __mode = "k" })
+Set.view.resized = 0
+local function hearSize(wf)
+  if not isTable(wf) or sizeHeard[wf] or not isFn(wf.HookScript) then return end
+  local ok = pcall(wf.HookScript, wf, "OnSizeChanged", function()
+    if not (p and Set.shown()) then return end
+    local okP, err = try(function()
+      Set.paint()                                -- the panel's own size from the window's (layout)
+      stand()
+      Set.view.resized = Set.view.resized + 1
+    end)
+    if not okP and isFn(NS.caught) then NS.caught("the settings panel on a resize", err) end
+  end)
+  if ok then sizeHeard[wf] = true end
+end
+
+function Set.open(rowKey, done)
   local Win = owner("Window")
   -- /candle settings with the window closed: the window first (the panel belongs to it)
   if Win and isFn(Win.frame) and isFn(Win.toggle) then
@@ -1248,13 +1794,16 @@ function Set.open()
     end
   end
   v.parent = v.popup and "the window's catcher" or (wf and "Candle's window" or "UIParent")
-  call(f, "ClearAllPoints")
-  call(f, "SetPoint", "CENTER", wf or rawget(_G, "UIParent"), "CENTER", 0, 0)
-  v.off = 0
+  stand()
+  hearSize(wf)
+  v.off, v.returnOffset = 0, nil
   call(f, "Show")
   v.shownNow = true
   v.opened = v.opened + 1
   Set.paint()
+  local row = rowKey and v.rows[rowKey]
+  if row then Set.scroll(row.y - Set.ROW_GAP) end
+  onDone = isFn(done) and done or nil
   return true
 end
 
@@ -1292,6 +1841,8 @@ local function hear()
   if WM and isFn(WM.listen) then pcall(WM.listen, function(w) if w == "settings" then repaint() end end) end
   local P = owner("People")
   if P and isFn(P.listen) then pcall(P.listen, function() repaint("cmap") end) end
+  local D = owner("HubCardsData")
+  if D and isFn(D.onShow) then pcall(D.onShow, function() repaint("cards") end) end
 end
 if isFn(NS.onStart) then NS.onStart(hear) else pcall(hear) end
 if isFn(NS.onReset) then pcall(NS.onReset, function() asking = false repaint() end) end

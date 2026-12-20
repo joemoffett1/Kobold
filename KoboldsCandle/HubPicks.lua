@@ -129,9 +129,9 @@ local function bossNumber(row, zone)
   return tonumber(row.order)
 end
 
--- whether the dungeon draws a ring for this boss: Dungeon.bossList's row for its encounter is placed and not off the
--- map (review S26 MF1: 43 bosses have none, "not placed" / "no data yet")
-local function bossPlaced(row, zone)
+-- Picks survive manual floor changes. Name the destination from the boss list,
+-- independent of the floor currently in view.
+local function bossDestination(row, zone)
   local Dg = NS.Dungeon
   if not (isTable(Dg) and isFn(Dg.bossList)) or row.encounter == nil then return false end
   local ok, list = pcall(Dg.bossList, row.zone or zone)
@@ -142,7 +142,10 @@ local function bossPlaced(row, zone)
     if not hit and isTable(r.ids) then
       for _, e in ipairs(r.ids) do if tonumber(e) == enc then hit = true break end end
     end
-    if hit then return r.placed == true and not r.offMap end
+    if hit and r.placed then
+      if r.offMap then return r.onFallback and Dg.BOSS_ON_FALLBACK end
+      return r.note and ("on " .. r.note) or "on the map"
+    end
   end
   return false
 end
@@ -156,9 +159,10 @@ local function work(row, zone, art)
   if isBoss(row) then
     -- the dungeon marks it itself (a ring with its number): the line names that mark, with no dot of ours and no count
     -- of places; a boss the dungeon has no ring for (not placed, off the map, no data) has no place known
-    local n = bossPlaced(row, zone) and bossNumber(row, zone) or nil
+    local destination = bossDestination(row, zone)
+    local n = destination and bossNumber(row, zone)
     s.ink, s.boss = nil, true
-    s.words = n and ("mark " .. tostring(n) .. " on the map") or "no place known"
+    s.words = n and ("mark " .. tostring(n) .. " " .. destination) or "no place known"
     return s
   end
   if not (at and isTable(at.points)) then
@@ -208,6 +212,31 @@ function HubPicks.of(row, zone, art)
   local s = k[key]
   if not s then s = work(row, zone, art) k[key] = s end
   return s
+end
+
+-- Keep the pinned sample independent of transient preview dots and tab changes.
+-- Pins already stores a bounded set of coordinates per character, one letter per subject.
+function HubPicks.pinSpec(row)
+  if not isTable(row) or not isTable(row.at) or isBoss(row) then return end
+  local zone, id = row.at.zone, tonumber(row.id)
+  local map = type(zone) == "string" and tonumber(zone:match("^m(%d+)$"))
+  local kind = row.type == "Fishing" and "fish" or kindOf(row)
+  if not (map and id and NS.Pins.SYMBOL[kind]) then return end
+  local s = HubPicks.of(row, zone)
+  if s.drawn == 0 then return end
+  local spots, count = {}, min(NS.Pins.SPOTS, s.drawn)
+  for i = 1, count do spots[i] = s.points[1 + floor((i - 1) * s.drawn / count)] end
+  return { kind = kind, text = s.label, map = map, key = (kind == "creature" and "n:" or "o:") .. id,
+    spots = spots, total = s.total }
+end
+
+function HubPicks.pinSelected()
+  local H = hub()
+  local spec = hubOn() and HubPicks.pinSpec(H.selected())
+  if not spec then return end
+  local id = NS.Pins.add(spec)
+  if id then H.select(nil) end
+  return id
 end
 
 function HubPicks.summary(zone, art)

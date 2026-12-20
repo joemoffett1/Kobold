@@ -160,6 +160,7 @@ end
 -- env helpers: true / false / nil (= not known)
 local function isDone(env, id)
   if type(env.done) ~= "table" then return nil end
+  if env.doneSrc == "session" and not env.done[id] then return nil end
   return env.done[id] == true
 end
 local function inLog(env, id)
@@ -556,7 +557,7 @@ function Rules.reasons(q, env)
   end
   for _, id in ipairs(list(q.suggest)) do
     addLazy(out, { kind = "suggest", soft = true, ok = nil, quest = id },
-      function() return "Players' readings suggest this needs " .. name(id) .. ": not confirmed" end)
+      function() return "May need " .. name(id) end)
   end
   return out
 end
@@ -626,30 +627,62 @@ function Rules.state(q, env)
   return "open", reasons
 end
 
--- Is a quest grey (gives no XP worth having)? true / false / nil (= the game did not say)
--- The line is the quest log's own: the quest's level below the character's level less the game's grey range
--- (env.trivial, C_QuestLog.GetTrivialRange). The game's per-quest answer (env.isTrivial, C_QuestLog.IsQuestTrivial) is
--- asked only when that cannot say (no range, no level, a scaling quest). P2-045: until 2026-11-22 the per-quest answer
--- came first, and the owner at level 44 saw the level 37 quest Coolant Heads Prevail grey in Candle and green in the
--- game's quest log; with the data's level 37 the only way to grey was that answer. What IsQuestTrivial means on
--- Forever is not known (the survey at level 36: true for levels 7 to 27, false for 35 and up, nothing in between).
-function Rules.isGrey(q, env)
-  if type(env.trivial) == "number" and type(env.level) == "number" and type(q.level) == "number" and q.level > 0 then
-    return q.level < env.level - env.trivial
+local function positive(n)
+  if type(n) == "number" and n > 0 and n % 1 == 0 then return n end
+end
+
+local function answer(fn, ...)
+  if type(fn) == "function" then
+    local ok, value = pcall(fn, ...)
+    if ok then return value end
   end
-  local t = askFn(env.isTrivial, q.id)
-  if t ~= nil then return t end
-  return nil
+end
+
+-- The level number's colour, the level to print and the grey verdict (nil when unknown). A quest's minimum
+-- is an eligibility condition only. The log's ID lookup and the level comparison are separate on Forever.
+function Rules.difficulty(q, env)
+  env = env or {}
+  local id = positive(q.id)
+  local live = env.mine ~= false
+  local key = live and id and answer(env.questDifficulty, id)
+  local li = live and id and type(env.logInfo) == "table" and env.logInfo[id]
+  if type(li) ~= "table" then li = nil end
+  local lv = positive(li and li.difficultyLevel) or (live and id and positive(answer(env.questLevel, id)))
+    or positive(li and li.level) or q.level
+  if not key and live and positive(lv) then
+    local scaling = (li and li.isScaling) or q.level == -1
+    key = answer(env.levelDifficulty, lv, scaling)
+  end
+  if key then return key, lv, key == "grey" end
+
+  -- No native colour. Keep the old approximation for offline characters and the creature tab (which
+  -- deliberately supplies no quest lookups). A range beats IsQuestTrivial here only, per P2-045.
+  local pl = (live and positive(env.effectiveLevel)) or env.level
+  local grey
+  if positive(lv) and positive(pl) and type(env.trivial) == "number" then
+    grey = lv < pl - env.trivial
+  elseif live and id then
+    grey = askFn(env.isTrivial, id)
+  end
+  if grey then return "grey", lv, true end
+  local d = positive(pl) and positive(lv) and lv - pl or 0
+  return d >= 5 and "red" or d >= 3 and "orange" or d >= -2 and "yellow" or "green", lv, grey
+end
+
+function Rules.isGrey(q, env)
+  local _, _, grey = Rules.difficulty(q, env)
+  return grey
 end
 
 -- Does the game tell us what is grey? (else the page footer says it did not report its grey range)
 function Rules.greyKnown(env)
-  return type(env.isTrivial) == "function" or type(env.trivial) == "number"
+  return type(env.questDifficulty) == "function" or type(env.levelDifficulty) == "function"
+    or type(env.isTrivial) == "function" or type(env.trivial) == "number"
 end
 
--- Rules.colour(q, env, state) -> colour key, hard
+-- Rules.colour(q, env, state) -> status colour key, hard, and for open quests the level and its own colour
 --   "dim" done, "gold" ready, "white" active, "red" never/lost/locked/soon, "amber" unknown,
---   open: "grey" | "green" | "yellow" | "orange" (hard = 5 or more levels above: orange with the "hard" label)
+--   open: "grey" | "green" | "yellow" | "orange" (hard = red difficulty, orange with the "hard" label)
 function Rules.colour(q, env, state)
   env = env or {}
   state = state or Rules.state(q, env)
@@ -658,15 +691,9 @@ function Rules.colour(q, env, state)
   if state == "active" then return "white" end
   if state == "never" or state == "lost" or state == "locked" or state == "soon" then return "red" end
   if state == "unknown" then return "amber" end
-  local ql = q.level
-  local pl = env.level
-  if type(pl) ~= "number" then return "yellow" end
-  if type(ql) ~= "number" or ql < 0 then ql = pl end        -- scaling quest: at your level
-  local diff = ql - pl
-  if diff >= 3 then return "orange", diff >= 5 end
-  if diff >= -2 then return "yellow" end
-  if Rules.isGrey(q, env) == true then return "grey" end
-  return "green"
+  local key, level = Rules.difficulty(q, env)
+  -- Orange + Hard on an offer remains distinct from its red level number.
+  return key == "red" and "orange" or key, key == "red", level, key
 end
 
 Rules.STATE_TEXT = {

@@ -5,7 +5,7 @@
 --                               crumbs = { { text, zone = key, map = id, menu, open, current } on the hub,
 --                                          { text, link = { kind, id, variant }, open, current } on a page },
 --                               about = { label, link } (on the hub only), map = { label } (on a page or a view),
---                               hint, box = "wide" | "small" }
+--                               hint, box = "wide" | "wiki" | "small" }
 --   HubBarData.trail(zoneKey [, env [, host]]) -> the hub's crumbs for a zone: World > continent > zone
 --   HubBarData.menu(crumb [, host [, env [, into]]]) -> the crumb's list (S12; its lines' shapes below)
 --   HubBarData.mark(list, here [, env]), .narrow(list, typed), .first(list), .count(key), .forget()
@@ -32,7 +32,7 @@ local function isFn(x) return type(x) == "function" end
 local function str(x) return type(x) == "string" and x ~= "" end
 
 HubBarData.HINT = "Search for anything: a creature, an item, a quest, a place"
-HubBarData.PAGE_HINT = "Search"          -- the mock-up's small box on a wiki page (hub-a-spec.md part 6)
+HubBarData.PAGE_HINT = "Search"          -- short prompt for the wiki and compact views
 HubBarData.WORLD = "World"
 HubBarData.WORLD_MAP = 947               -- the map of the whole world (Azeroth), as WikiPlaceData's WORLD names it
 HubBarData.ABOUT = "About this zone"
@@ -40,7 +40,7 @@ HubBarData.MAP = "Map"
 HubBarData.NO_ZONE = "No zone"
 -- the window's views that are neither the map nor a page, by their key (their own titles: TableView, LevelView,
 -- SearchView); a view not named here shows its key
-HubBarData.VIEW_TITLE = { all = "All quests", level = "At my level", search = "Search" }
+HubBarData.VIEW_TITLE = { all = "Quest index", level = "At my level", search = "Search" }
 
 ---------------------------------------------------------------------------------------------------------------
 -- Readers (each answers nil when the file it asks is not loaded)
@@ -277,21 +277,22 @@ function HubBarData.model(host)
   if m.where ~= "hub" and m.where ~= "page" and m.where ~= "view" then m.where = "hub" end
   if m.where == "page" then
     m.crumbs = pageTrail(envOf(host))
-    m.map = { label = HubBarData.MAP }
-    m.hint, m.box = HubBarData.PAGE_HINT, "small"
+    if has and try(Hub.liveMap, host) then m.map = { label = HubBarData.MAP } end
+    m.hint, m.box = HubBarData.PAGE_HINT, "wiki"
   elseif m.where == "view" then
     local key = hostCall(host, "view")
     local st = stateOf(host)
     if not str(key) and st and str(st.view) then key = st.view end
     local title = HubBarData.VIEW_TITLE[key] or (str(key) and key) or "View"
     m.crumbs = { { text = title, current = true, open = false } }
-    m.map = { label = HubBarData.MAP }
+    if has and try(Hub.liveMap, host) then m.map = { label = HubBarData.MAP } end
     m.hint, m.box = HubBarData.PAGE_HINT, "small"
   else
     local env = envOf(host)
     local st = stateOf(host)
     local key = st and st.zone or nil
     m.crumbs = HubBarData.trail(key, env, host)
+    m.battleground = hostCall(host, "battleground")
     local z = zoneRec(key, env)
     -- a quest category ("Fishing", "Epic": kind "category") is no place: it has no "About this zone"
     if z and z.kind ~= "category" then

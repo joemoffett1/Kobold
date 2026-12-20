@@ -61,6 +61,9 @@
 --   C.spellSchool(spell)  the school mask (1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane)
 --                         of a spell a class page lists: a trainer teaches it, a talent gives it, it is on a class's
 --                         own skill line (starting spells such as Fireball 133 included) or a racial; else nil
+--   C.abilityVersion()    1 for compatible ability data, else nil
+--   C.abilities()         iterate default spell id, class id, English name in default id order
+--   C.ability(id)         { id, class, name, members } by default id only. Member fields below. No game calls.
 --   C.raceCapital(race)   the area id of a playable race's capital city (Kobold DB's own list), or nil
 --   C.bossNpc(encounter)  the creature id a boss fight is, or nil (C.bossNpcs(encounter): every creature of a group
 --                         fight, and how the tie was made: "hand" | "logged" | "name" | "name-anywhere" | "start")
@@ -619,6 +622,66 @@ function C.listsCurrent()
   return current[1], current[2]
 end
 local function stale() return not C.listsCurrent() end
+
+-- M1-151. The same pack as spellSchool, with evidence from installed parts checked like other search lists.
+function C.abilityVersion()
+  if raw("abilityVersion") == 1 and type(raw("ability")) == "table" and not stale() then return 1 end
+end
+
+-- Read only the header and the first spell ID on the search path. Never decode all the members on a keypress.
+local function abilityHeader(id, value)
+  if type(value) ~= "string" or not value:find("%]%]%]$") then return end
+  local class, len, name, first = match(value, "^%[(%d+),(%d+)'(.-),%[%[(%d+),")
+  class = tonumber(class)
+  if tonumber(first) == id and #name == tonumber(len) and name:find("%S") and C.class(class)
+      and not C.hidden("spell", id) then
+    return id, class, name
+  end
+end
+
+function C.abilities()
+  local data = C.abilityVersion() and raw("ability")
+  local keys = {}
+  for id in pairs(data or {}) do
+    if type(id) == "number" and id > 0 then keys[#keys + 1] = id end
+  end
+  sort(keys)
+  local i = 0
+  return function()
+    while i < #keys do
+      i = i + 1
+      local id, class, name = abilityHeader(keys[i], data[keys[i]])
+      if id then return id, class, name end
+    end
+  end
+end
+
+local memberFields = { "id", "subtext", "level", "icon", "cast_ms", "cooldown_ms", "category_cooldown_ms",
+                       "races", "races_hi" }
+local function abilityMembers(a)
+  local rows = a.members
+  a.members = nil
+  if type(rows) ~= "table" or not rows[1] then return end
+  local members = {}
+  for i, row in ipairs(rows) do
+    if type(row) ~= "table" or type(row[1]) ~= "number" or row[1] <= 0 or C.hidden("spell", row[1]) then return end
+    if row[2] ~= nil and type(row[2]) ~= "string" then return end
+    for j = 3, #memberFields do
+      if row[j] ~= nil and type(row[j]) ~= "number" then return end
+    end
+    local m = record(memberFields, row)
+    m.rank = tonumber(match(m.subtext or "", "^Rank (%d+)$"))
+    members[i] = m
+  end
+  if members[1].id == a.id then a.members = members end
+end
+
+function C.ability(id)
+  id = tonumber(id)
+  if not id or not C.abilityVersion() or not abilityHeader(id, raw("ability")[id]) then return nil end
+  local a = one("ability", "id", id, abilityMembers)
+  return a and a.members and a or nil
+end
 
 function C.dropsBy(how, id, spell)
   if stale() then return nil end

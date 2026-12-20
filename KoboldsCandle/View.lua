@@ -252,8 +252,8 @@ function View.mark(q, env, state, reasons)
   env = type(env) == "table" and env or {}
   local R = NS.Rules
   if not state or not reasons then state, reasons = R.state(q, env) end
-  local diff, hard = R.colour(q, env, "open")        -- the difficulty colour alone (Rules.colour's thresholds)
-  local out = { state = state, diff = diff, hard = hard and true or nil }
+  local diff, hard, level, levelColour = R.colour(q, env, "open")
+  local out = { state = state, diff = diff, hard = hard and true or nil, level = level, levelColour = levelColour }
   local rep = isRepeatable(q)
 
   if state == "done" then out.mark, out.section = "done", "other"
@@ -397,7 +397,7 @@ function View.chain(q, env)
 end
 
 -- ---------------------------------------------------------------- objectives, one line each
--- View.objectives(q, env) -> { { kind, id, name, need, have, done, text = "3 / 10" | nil, source }, ... }
+-- View.objectives(q, env [, isMarker]) -> { { kind, id, name, need, have, done, text = "3 / 10" | nil, source }, ... }
 --   kind: Model.OBJ_LABEL's keys (kill, collect, useobject, explore, standing, cast, escort) or "game" for a line the
 --   game gave that the data does not match. name: the item's name alone for "collect", else "<label> <name>" in
 --   Model.OBJ_LABEL's words ("Kill Bloodfury Harpy", "Use ...", "Reach ..."). Numbers, best first:
@@ -508,18 +508,24 @@ local function pairLines(game, data)
 end
 View.pairLines = pairLines
 
-function View.objectives(q, env)
+function View.objectives(q, env, isMarker)
   env = type(env) == "table" and env or {}
   if type(q) ~= "table" then return {} end
   local inLog = type(env.log) == "table" and env.log[q.id] ~= nil
   local data = {}
-  for _, o in ipairs(list(q.objectives)) do
+  for j, o in ipairs(list(q.objectives)) do
     if type(o) == "table" then
       local kind = OBJ_KIND[o.kind] or "explore"
       if kind == "explore" and type(o.text) == "string" and o.text:lower():find("escort", 1, true) then kind = "escort" end
-      local name = objName(o) or (kind == "cast" and "a spell" or "a place")
-      data[#data + 1] = { kind = kind, id = o.id, item = o.kind == "item" and o.id or nil, name = labelled(kind, name),
-        raw = name, need = tonumber(o.n) }
+      if kind == "kill" and type(isMarker) == "function" and isMarker(o, env) then
+        -- Keep its position for pairing, never the hidden creature id. If
+        -- the game answers, its own event sentence wins even on a match.
+        data[#data + 1] = { kind = kind, marker = true, raw = o.text, need = tonumber(o.n) }
+      else
+        local name = objName(o) or (kind == "cast" and "a spell" or "a place")
+        data[#data + 1] = { kind = kind, id = o.id, item = o.kind == "item" and o.id or nil, name = labelled(kind, name),
+          raw = name, need = tonumber(o.n), index = j }
+      end
     end
   end
   local game = {}
@@ -535,22 +541,34 @@ function View.objectives(q, env)
     for i, g in ipairs(game) do
       local kind = GAME_KIND[g.type] or "game"
       local match = pairOf[i]
-      if match then
+      -- Field Guide links need stronger evidence than a position in the list.
+      if isMarker and match and data[match].kind == "kill" and not pairOf.byName[i] then match = nil end
+      if match and not data[match].marker then
         local d = data[match]
         out[i] = { kind = d.kind, id = d.id, item = d.item, name = d.name, need = tonumber(g.need) or d.need,
           have = type(g.have) == "number" and g.have or nil, finished = g.finished == true,
           source = inLog and "log" or "game", matched = pairOf.byName[i] and "name" or nil, game = true }
       else
         local name = stripCount(g.text)
-        if name == "" then name = "Objective" end
+        if name == "" then name = (match and data[match].raw) or "Objective" end
         out[i] = { kind = "game", gameKind = kind, name = name, need = tonumber(g.need),
           have = type(g.have) == "number" and g.have or nil, finished = g.finished == true,
           source = inLog and "log" or "game", game = true }
       end
+      if isMarker then
+        local name = stripCount(g.text)
+        if name ~= "" then out[i].name = name end
+        out[i].gameType = g.type
+        out[i].index = match and data[match].index
+      end
     end
   else
-    for i, d in ipairs(data) do
-      out[i] = { kind = d.kind, id = d.id, item = d.item, name = d.name, need = d.need, source = "data" }
+    for _, d in ipairs(data) do
+      if not d.marker then
+        out[#out+1] = { kind = d.kind, id = d.id, item = d.item, name = d.name, need = d.need, source = "data" }
+      elseif type(d.raw) == "string" and d.raw:find("%S") then
+        out[#out+1] = { kind = "game", name = d.raw, need = d.need, source = "data" }
+      end
     end
   end
   for _, o in ipairs(out) do
@@ -631,10 +649,10 @@ end
 
 local SEP = " \194\183 "
 
-local function levelText(q)
-  if type(q.level) ~= "number" then return "Level ?" end
-  if q.level < 0 then return "Scales" end
-  return "Level " .. q.level
+local function levelText(level)
+  if type(level) ~= "number" then return "Level ?" end
+  if level < 0 then return "Scales" end
+  return "Level " .. level
 end
 
 local function rowOf(q, env, zmap, tag, section)
@@ -643,7 +661,7 @@ local function rowOf(q, env, zmap, tag, section)
   local givers, giver1 = peopleOf(q.starts, zmap, true)
   local enders, ender1 = peopleOf(q.ends, zmap, false)
   local giver = copyPerson(inLog and ender1 or giver1)
-  local lv = levelText(q)
+  local lv = levelText(m.level)
   local line = lv
   if inLog then
     if giver then line = line .. SEP .. "turn in to " .. giver.name end
@@ -659,7 +677,7 @@ local function rowOf(q, env, zmap, tag, section)
   end
   local name = q.name or ("quest " .. q.id)
   return {
-    id = q.id, name = tag and (name .. " (" .. tag .. ")") or name, tag = tag, level = q.level,
+    id = q.id, name = tag and (name .. " (" .. tag .. ")") or name, tag = tag, level = m.level,
     mark = m, kinds = View.kinds(q, env), chain = View.chain(q, env), giver = giver, line = line, xp = xp,
     xpEst = xpEst,                          -- LIST3: the XP is an estimate (a falloff not measured, or original-game XP)
     section = section or m.section,
@@ -680,15 +698,15 @@ local function unknownRow(id, env, zoneNames)
   local level = type(li.level) == "number" and li.level > 0 and li.level or nil
   local ready = v == "ready"
   local fake = { id = id, level = level }
-  local diff, hard = "yellow", nil
-  if R and level then
-    local ok, c, h = pcall(R.colour, fake, env, "open")
-    if ok and c then diff, hard = c, h and true or nil end
+  local diff, hard, levelColour = "yellow", nil, nil
+  if R then
+    local ok, c, h, lv, key = pcall(R.colour, fake, env, "open")
+    if ok and c then diff, hard, level, levelColour = c, h and true or nil, lv or level, key end
   end
   local here = type(li.header) == "string" and zoneNames[li.header:lower()] == true
   local section = here and "log" or "elsewhere"
   local m = { state = ready and "ready" or "active", mark = ready and "turnin" or "progress", colour = diff, diff = diff,
-    hard = hard, section = "log", rank = RANK[ready and "turnin" or "progress"], unknown = true,
+    hard = hard, level = level, levelColour = levelColour, section = "log", rank = RANK[ready and "turnin" or "progress"], unknown = true,
     failed = v == "failed" or nil }
   return {
     id = id, name = name, level = level, mark = m, kinds = {}, chain = nil, giver = nil,
@@ -730,7 +748,7 @@ local function sortLog(rows, env)
 end
 
 -- "You can take" (LIST3, review U7: a level 36 character's Undercity list opened with eight level 60 quests):
---   1. the band: for you (not grey, not 5+ levels above), then well above you (`hard`), then low level (grey);
+--   1. the band: for you, then well above you (red difficulty, `hard`), then low level (grey);
 --   2. how close the quest's level is to the character's (a quest that scales counts as at your level; without a
 --      character level, the level itself, so the lowest first);
 --   3. the level; 4. the giver's hub and place in it (Model.hubs), the giver; 5. the chain step; 6. the id.

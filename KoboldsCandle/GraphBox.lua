@@ -43,6 +43,121 @@ local function call(o, m, ...)
   return pcall(f, o, ...)
 end
 
+-- Field Guide links. Two fixed-height, independently scrolling WikiLists per
+-- painter. Keep only the player's fold and position choices between visits.
+local function makeLinks(parent, key, host)
+  local K, side = Skin(), host.side
+  -- Full wiki pages retain the giver column. Only the compact map view omits it.
+  local C, chain = host.midnight and K.MIDNIGHT or K.C, key == "chain"
+  assert(isFn(CreateFrame), "No button factory")
+  local ok, b = pcall(CreateFrame, "Button", nil, parent)
+  assert(ok and b, "Quest link controls unavailable")
+  local link = { button = b, choices = {}, offsets = {} }
+  link.title = K.text(b, side and "sheetHead" or "pgHead", side and C.hubGold or C.pgTitle)
+  link.summary = K.text(b, "small", side and C.hubDim or C.pgDim)
+  call(link.title, "SetPoint", "LEFT", b, "LEFT", 2, 0)
+  call(link.summary, "SetPoint", "RIGHT", b, "RIGHT", -2, 0)
+  call(link.summary, "SetPoint", "LEFT", link.title, "RIGHT", 6, 0)
+  call(link.summary, "SetJustifyH", "RIGHT")
+  call(link.summary, "SetWordWrap", false)
+  local rule = K.rect(b, side and C.hubLine or C.pgLine, "BORDER")
+  call(rule, "SetPoint", "BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+  call(rule, "SetPoint", "BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+  call(rule, "SetHeight", 1)
+  local hi = K.rect(b, side and C.hubGold or C.pgGold, "HIGHLIGHT", nil, 0.12)
+  call(hi, "SetAllPoints", b)
+  call(b, "SetScript", "OnClick", function()
+    link.choices[link.id] = not link.folded
+    host.changed()
+  end)
+  local cols = chain and NS.WikiQuest.CHAIN_COLUMNS or NS.WikiQuest.TREE_COLUMNS
+  local columns = { cols[1], cols[2], cols[3] }
+  if side then
+    columns[2] = { key = "name", title = "Quest", kind = "link", min = 130, flex = 1,
+      colour = function(r) if r.here then return C.hubGold end end }
+  elseif chain then
+    table.insert(columns, 3, cols[4])
+  end
+  link.list = NS.WikiList.create(parent, { columns = columns, look = (side or host.midnight) and "hub" or "parchment",
+    midnight = host.midnight,
+    header = false, footer = false, flush = true, rowH = 21,
+    picked = function(r) return r.here end,
+    tipHead = function(r) return r.name end,
+    tip = function(r)
+      local lines = { r.status }
+      if r.step == "before" then lines[#lines + 1] = "Optional lead-in" end
+      if r.joint then lines[#lines + 1] = "This quest is one of several required steps." end
+      lines[#lines + 1] = r.here and "This quest" or "Click to open this quest"
+      return lines
+    end })
+  local list = link.list
+  call(list.body, "SetScript", "OnMouseWheel", function(_, d)
+    if not list:Scroll(-d) then host.wheel(d) end
+  end)
+  return link
+end
+
+function GB.hideLinks(owner)
+  for _, link in pairs(owner.questLinks) do
+    local l = link.list
+    if l.hoverP then l:rowLeave() end
+    l.drag = false
+    link.section, l.opts.onRow, l.opts.onCell = nil, nil, nil
+    call(link.button, "Hide")
+    call(l.frame, "Hide")
+  end
+end
+
+function GB.compact(owner, section, x, y, width, host)
+  local fold = section.questFold
+  local key, id = fold.key, fold.id
+  owner.questLinks = owner.questLinks or {}
+  local link = owner.questLinks[key] or makeLinks(owner.content, key, host)
+  owner.questLinks[key] = link
+  local l, rows = link.list, section.rows
+  if link.id and l.laid then link.offsets[link.id] = l.off end
+  if host.bookmarks then
+    local slot = "quest:" .. key
+    local b = host.bookmarks[slot] or { choices = {}, offsets = {} }
+    host.bookmarks[slot], link.choices, link.offsets = b, b.choices, b.offsets
+  end
+  link.id, link.section, link.y = id, section, y
+  local function follow(r, column)
+    if link.section ~= section or link.folded then return end
+    local target = section.link(r, column)
+    if target then host.open(target.kind, target.id, target.variant) end
+  end
+  l.opts.onRow, l.opts.onCell = function(r) follow(r) end, follow
+  link.folded = link.choices[id]
+  if link.folded == nil then link.folded = key == "graph" or #rows == 0 end
+  local b, head = link.button, 28
+  call(b, "ClearAllPoints")
+  call(b, "SetPoint", "TOPLEFT", owner.content, "TOPLEFT", x, -y)
+  call(b, "SetSize", width, head)
+  call(link.title, "SetText", (link.folded and "+  " or "-  ") .. section.title)
+  call(link.summary, "SetText", fold.summary)
+  call(b, "Show")
+  link.h = head + 3
+  if l.src ~= rows then
+    l.opts.empty = section.empty
+    l:SetRows(rows)
+    local off = link.offsets[id]
+    if not off then
+      for i, r in ipairs(rows) do if r.here then off = max(0, i - 2) break end end
+    end
+    l:ScrollTo(off or 0)
+  end
+  if not link.folded then
+    call(l.frame, "ClearAllPoints")
+    call(l.frame, "SetPoint", "TOPLEFT", owner.content, "TOPLEFT", x, -(y + head))
+    link.h = link.h + l:Layout(width, min(4, max(1, #rows)) * l.rowH)
+    call(l.frame, "Show")
+  else
+    call(l.frame, "Hide")
+  end
+  return link
+end
+
 GB.NAME, GB.TITLE, GB.ORDER = "graph", "Needs and opens", 45   -- after "Turn in" (40), before "Quest chain" (50)
 -- Sizes in UI units. nodeW is worked out per picture (the block's width over the layers), between minW and maxW;
 -- under minW (90) the picture drops to one step each way. chainW: a node of the whole chain (it scrolls instead).
@@ -732,6 +847,9 @@ end
 GB.metrics = { lineH = nil, how = nil }
 function GB.lineHeight(b)
   local m = GB.metrics
+  -- (M1-236) the small face taken late (Skin.faceEpoch): the line was read in the fall back's letters; read again
+  local e = Skin().faceEpoch
+  if m.faceEpoch ~= e then m.faceEpoch, m.lineH, m.how = e, nil, nil end
   if m.lineH then return m.lineH end
   local fs = b and b.probe
   if not fs and b then fs = Skin().text(b.parent, "sheetSmall", Skin().C.ink) b.probe = fs end
@@ -751,7 +869,10 @@ local function keyOf(id, env, w, mode)
     if ok and x ~= nil then v = x end
   end
   -- the character is env.key (review L10: env.char is no field of the env)
-  return table.concat({ tostring(id), tostring(w), mode, tostring(v), tostring(env and env.side), tostring(env and env.key) }, "|")
+  -- (M1-236) and the letters it was drawn in (Skin.faceEpoch): the same picture asked for again after the small
+  -- face took late is built again, its nodes as tall as the new line
+  return table.concat({ tostring(id), tostring(w), mode, tostring(v), tostring(env and env.side), tostring(env and env.key),
+    tostring(Skin().faceEpoch) }, "|")
 end
 
 -- The block's painter: QuestSheet.block's paint(parent, id, env, w) -> height
@@ -796,6 +917,21 @@ function GB.relayout(b)
   end
   GB.stats.relayout = "in place"
   GB.paint(b.parent, b.id, b.env, b.w)
+end
+
+-- (M1-236) the small face taken late: a block that was painted draws itself again in place, with the quest, the
+-- character and the width it was last given (a host may have painted it once and never again). Its height may
+-- change with the line's: the quest page that stacks its blocks lays them out again in the window's own paint, which
+-- comes after this and finds the block already drawn for these letters (the key above).
+if isTable(NS.Skin) and isFn(NS.Skin.onSmallFace) then
+  NS.Skin.onSmallFace(function()
+    for _, b in pairs(blocks) do
+      if b.spec and b.id ~= nil and b.w then
+        local ok, err = pcall(GB.paint, b.parent, b.id, b.env, b.w)
+        if not ok and isFn(NS.caught) then NS.caught("the graph, the small face taken late", err) end
+      end
+    end
+  end)
 end
 
 ---------------------------------------------------------------------------------------------------------------

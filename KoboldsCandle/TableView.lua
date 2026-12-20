@@ -4,7 +4,7 @@
 -- the view is shown, so 5,543 quests never freeze the game; the rows are a pool as tall as the view.
 --
 --   TableView.register() -> bool        registers the view with the window's shell: NS.Window.view{ key = "all",
---                                       title = "All quests", order = 20, build, layout, paint, onShow, onHide }.
+--                                       title = "Quest index", order = 20, build, layout, paint, onShow, onHide }.
 --                                       Tried at load and at start-up; without the shell nothing is registered and
 --                                       /candle table prints the first rows of a query in chat instead.
 --   TableView.create(parent) -> view    a view object (the shell's build does this): view.frame is a child of parent
@@ -54,7 +54,7 @@ local function guarded(where, fn, ...)
   return ok
 end
 
-TV.KEY, TV.TITLE, TV.ORDER = "all", "All quests", 20
+TV.KEY, TV.TITLE, TV.ORDER = "all", "Quest index", 20
 TV.SIZE = { pad = 10, filtersH = 34, noteH = 20, countH = 28, headH = 24, rowH = 22, scrollW = 8, cellPad = 5, numGap = 6,
   markW = 20, mark = 16, pickW = 240, pickLine = 22, pickPad = 8, gap = 4 }
 TV.WHEEL_ROWS = 3             -- rows a wheel notch moves
@@ -68,7 +68,7 @@ TV.CHAT_ROWS = 10             -- /candle table prints this many rows
 -- right-aligned ones fixed 60, others want 100, least 70.
 TV.WIDTH = {
   level = { fixed = 46 }, needs = { fixed = 52 }, xpNow = { fixed = 64 }, xpFull = { fixed = 64 },
-  money = { fixed = 76 }, opens = { fixed = 52 }, chance = { fixed = 84 }, id = { fixed = 56 },
+  money = { fixed = 106 }, opens = { fixed = 52 }, chance = { fixed = 84 }, id = { fixed = 56 },
   side = { fixed = 96 }, chain = { fixed = 64 },
   reward = { want = 84, least = 64 }, rep = { want = 136, least = 120 }, giver = { want = 136, least = 120 },
   type = { want = 96, least = 70 }, state = { want = 100, least = 84 }, hub = { want = 120, least = 84 },
@@ -415,7 +415,7 @@ function TV.tipLines(row, env, keys)
       if ok and isTable(t) and #t > 0 then
         lines[#lines + 1] = { text = c.title, colour = Sk.C.gold }
         for _, s in ipairs(t) do
-          if type(s) == "string" and s ~= "" then lines[#lines + 1] = { text = s, colour = Sk.C.text } end
+          if type(s) == "string" and s ~= "" then lines[#lines + 1] = { text = s, colour = k == "xpNow" and Sk.C.hubXp or k == "rep" and Sk.rewardColour(s:sub(1,1) == "-" and "loss" or "rep") or Sk.C.text } end
         end
       end
     end
@@ -435,13 +435,13 @@ function TV.filterKeys()
   end
   return out
 end
--- the keys behind "More filters": every other filter of Query, in Query.filters() order
+-- the keys behind "More filters": other gameplay filters, in Query.filters() order
 function TV.filterMore()
   local q = Q()
   local onBar, out = {}, {}
   for _, k in ipairs(TV.FILTER_KEYS) do onBar[k] = true end
   for _, d in ipairs(q and q.filters() or {}) do
-    if isTable(d) and type(d.key) == "string" and not onBar[d.key] then out[#out + 1] = d.key end
+    if isTable(d) and type(d.key) == "string" and d.key ~= "unseen" and not onBar[d.key] then out[#out + 1] = d.key end
   end
   return out
 end
@@ -450,6 +450,7 @@ end
 -- TV.OTHER_SIDE is false, unless the player cleared that chip (settings.table.sideCleared).
 function TV.startFilters(env)
   local f = TV.savedFilters()
+  f.unseen = nil     -- the provenance filter is for diagnostics only, even on an older saved table
   local side = isTable(env) and env.side or nil
   if not TV.OTHER_SIDE and f.side == nil and (side == "A" or side == "H")
       and not rdBool(saved(), "sideCleared", false) then
@@ -575,7 +576,7 @@ function TV.create(parent)
   call(o.body, "EnableMouseWheel", true)
   if isFn(o.body.SetScript) then
     o.body:SetScript("OnMouseWheel", function(_, d)
-      guarded("the All quests wheel", o.scroll, o, -(tonumber(d) or 0) * TV.WHEEL_ROWS)
+      guarded("the All quests wheel", o.scroll, o, -(tonumber(d) or 0) * min(TV.WHEEL_ROWS, max(1, o.view.shown or TV.WHEEL_ROWS)))
     end)
   end
   o.empty = Sk.text(o.body, "body", C.dim)
@@ -622,7 +623,11 @@ function V:data()
   if not j then return {} end
   return j:rows() or j.found or {}
 end
-function V:maxOff() return max(0, #self:data() - self:visibleRows()) end
+function V:maxOff()
+  local rows, n = self:data(), self:visibleRows()
+  if self.hasFactions then n = K().fitRewards(rows, #rows, -1, n, TV.SIZE.rowH, self.bodyH, self.hasFactions) end
+  return max(0, #rows - n)
+end
 
 function V:Layout(w, h)
   self.laying = true                 -- a bar that says it changed size while being laid out is not heard twice
@@ -689,7 +694,11 @@ function V:fit()
   self.boxes, self.dropped = TV.widths(self.cols, self.inner or self.w)
   self.dropped = self.dropped or {}
   local keys = {}
-  for i, b in ipairs(self.boxes) do keys[i] = b.key end
+  self.hasFactions = false
+  for i, b in ipairs(self.boxes) do
+    keys[i] = b.key
+    if b.key == "rep" then self.hasFactions = K().factionMeasure(self, b.w - 2 * TV.SIZE.cellPad) end
+  end
   self.shownKeys = keys
   local n = #self.dropped
   K().setLabel(self.colBtn, n > 0 and ("Columns (" .. n .. " hidden)") or "Columns")
@@ -704,7 +713,7 @@ function V:headWidget(i)
   local b = CreateFrame("Button", nil, self.head)
   p = { b = b }
   p.fs = Sk.text(b, "head", C.dim)
-  p.markFs = Sk.text(b, "small", C.gold)
+  p.markFs = Sk.text(b, "mark", C.gold)      -- the sort triangle: a sign the small face has no letter for (Skin.FACES.mark)
   local hl = b:CreateTexture(nil, "HIGHLIGHT")
   call(hl, "SetAllPoints", b)
   call(hl, "SetColorTexture", 1, 0.82, 0.3, 0.10)
@@ -815,6 +824,8 @@ function V:paintRows()
   local data = self:data()
   local n = self:visibleRows()
   if self.off > self:maxOff() then self.off = self:maxOff() end
+  local y = 0
+  if self.hasFactions then n = Sk.fitRewards(data, self.off + 1, 1, n, Z.rowH, self.bodyH, self.hasFactions) end
   -- the quest box was closed (Back): the row is no longer drawn selected (review V12)
   local W = NS.Window
   local wst = isTable(W) and W.state or nil
@@ -831,8 +842,11 @@ function V:paintRows()
     else
       p.row, p.index = r, idx
       call(p.b, "ClearAllPoints")
-      call(p.b, "SetPoint", "TOPLEFT", self.body, "TOPLEFT", 0, -(i - 1) * Z.rowH)
-      call(p.b, "SetSize", self.inner, Z.rowH)
+      local height = self.hasFactions and Sk.rewardRowHeight(r, Z.rowH, self.bodyH, self.hasFactions) or Z.rowH
+      call(p.b, "SetPoint", "TOPLEFT", self.body, "TOPLEFT", 0, -y)
+      call(p.b, "SetSize", self.inner, height)
+      y = y + height
+      Sk.hideFactions(p)
       call(p.b, "Show")
       Sk.fill(p.bg, TV.ROW_BG[(idx % 2) + 1])
       local sel = self.sel ~= false and r.id == self.sel
@@ -855,12 +869,15 @@ function V:paintRows()
         call(fs, "ClearAllPoints")
         call(fs, "SetPoint", "LEFT", p.b, "LEFT", x0, 0)
         call(fs, "SetWidth", cw)          -- the game cuts a longer text and draws the ellipsis itself
-        call(fs, "SetHeight", Z.rowH)
+        call(fs, "SetHeight", height)
         call(fs, "SetJustifyH", box.align == "right" and "RIGHT" or "LEFT")
         call(fs, "SetText", cells[ci] or "")
-        local c = (box.key == "name") and nameC or C.text
+        local xp = box.key == "xpNow" or box.key == "xpFull"
+        Sk.font(fs, xp and "body" or "line", 12)
+        local c = (box.key == "name") and nameC or xp and C.hubXp or C.text
         call(fs, "SetTextColor", c[1], c[2], c[3], alpha)
-        call(fs, "Show")
+        local stacked = box.key == "rep" and Sk.factionCell(p, r, x0, height, false, self.hasFactions)
+        call(fs, stacked and "Hide" or "Show")
       end
       for ci = #self.boxes + 1, #p.cells do call(p.cells[ci], "Hide") end
       drawn[#drawn + 1] = { id = r.id, index = idx, cells = cells, mark = m.mark, colour = m.colour, markHow = how,
@@ -886,7 +903,7 @@ end
 
 function V:paintScroll()
   local Z = TV.SIZE
-  local total, vis = #self:data(), self:visibleRows()
+  local total, vis = #self:data(), self.view.shown or self:visibleRows()
   if total <= vis then
     call(self.thumb, "Hide")
     self.view.thumb = false
@@ -924,13 +941,20 @@ function V:scrollTo(off)
   self:paintRows()
   return true
 end
-function V:scroll(rows) return self:scrollTo(self.off + (tonumber(rows) or 0)) end
+function V:scroll(rows)
+  local step = tonumber(rows) or 0
+  -- Above the viewport a single tall quest can fill the space of several short ones.
+  if step < 0 and self.hasFactions and self.off > 0 then
+    step = -K().fitRewards(self:data(), self.off, -1, min(self.off, -step), TV.SIZE.rowH, self.bodyH, self.hasFactions)
+  end
+  return self:scrollTo(self.off + step)
+end
 
 function V:trackPressed()
   local y = cursorY(self.track)
   local okT, top = call(self.track, "GetTop")
   local t = self.view.thumb
-  local page = self:visibleRows() - 1
+  local page = max(1, (self.view.shown or self:visibleRows()) - 1)
   if y and okT and type(top) == "number" and isTable(t) then
     if (top - y) < t.y then return self:scroll(-page) end
     return self:scroll(page)
@@ -1507,7 +1531,7 @@ function TV.chatCommand(rest)
   local key, desc = TV.sort()
   local spec = { filters = rest ~= "" and { text = rest } or {}, sort = { key = key, desc = desc } }
   local env = (isTable(NS.Panel) and isFn(NS.Panel.env) and NS.Panel.env()) or {}
-  if not TV.registered then NS.print("All quests: " .. TV.why) end
+  if not TV.registered then NS.print(TV.TITLE .. ": " .. TV.why) end
   local job = q.start(spec, env, { keep = true })
   if chatJob and chatJob.job then pcall(chatJob.job.cancel, chatJob.job) end
   -- ONE frame of ours for every use (review V16: a new one each time before)
@@ -1533,7 +1557,22 @@ function TV.chatCommand(rest)
   end
 end
 if isFn(NS.command) then
-  NS.command("table", function(rest) TV.chatCommand(rest) end, "All quests (without the window's views: its first rows in chat; table <text>: only quests with that text, in chat)")
+  NS.command("table", function(rest) TV.chatCommand(rest) end, "Quest index (without the window's views: its first rows in chat; table <text>: only quests with that text, in chat)")
+end
+
+-- (M1-236) the small face taken late: every table that was laid out lays itself out again at the size it was last
+-- given. Its filter bar's chips were placed by the fall back's widths (the bar is laid out first, the table under
+-- its new height) and a row with a reputation cell was as tall as the fall back's letters made it. A table never
+-- laid out does nothing; a hidden one is laid out all the same, so it is right when it shows.
+do
+  local Sk = K()
+  if isTable(Sk) and isFn(Sk.onSmallFace) then
+    Sk.onSmallFace(function()
+      for _, v in pairs(TV.instances) do
+        if v.inner then guarded("All quests: the small face", v.Layout, v, v.w, v.h) end
+      end
+    end)
+  end
 end
 
 TV.register()

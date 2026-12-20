@@ -116,20 +116,19 @@ function Xp.line(q)
   if not b then return "XP not known" end
   local parts = {}
   for i, r in ipairs(b) do
-    local mark = r[4] and "~" or ""
     local where
     if i == 1 then where = "to level " .. r[2]
     elseif r[1] == r[2] then where = "at " .. r[1]
     else where = "from " .. r[1] end
-    parts[#parts + 1] = mark .. Xp.num(r[3]) .. " " .. where
+    parts[#parts + 1] = Xp.num(r[3]) .. " " .. where
   end
   return table.concat(parts, Xp.SEP)
 end
 
--- A short text for a player level: "1,950 XP", "~975 XP", "no XP at level 60", "XP not known".
+-- A short text for a player level: "1,950 XP", "no XP at level 60", "XP not known".
 function Xp.text(q, playerLevel)
-  local x, est, note = Xp.at(q, playerLevel)
+  local x, _, note = Xp.at(q, playerLevel)
   if note == "max" then return "no XP at level " .. Xp.MAX_LEVEL end
   if x == nil then return "XP not known" end
-  return (est and "~" or "") .. Xp.num(x) .. " XP"
+  return Xp.num(x) .. " XP"
 end

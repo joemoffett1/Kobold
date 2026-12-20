@@ -207,6 +207,123 @@ local function overlap(a, b)
 end
 T.overlap = overlap
 
+-- M1-118. No pixels are available here. Undo the shared rotation and remove the transparent
+-- margins of each square. Reject separate groups, nearly coincident rooms and stacks of
+-- five interiors (four corners can meet at an ordinary seam). A quarter yard allows for rounding.
+-- Mixed rotations and files flagged by the data are left as outlines pending confirmation.
+function T.caveIssue(cave, flagged)
+  local pics = cave.pictures
+  if not pics or #pics == 0 then return "gap" end
+  local first, boxes, eps = pics[1], {}, 0.25
+  local s, c = math.sin(first.turn), math.cos(first.turn)
+  for i, p in ipairs(pics) do
+    if flagged and flagged(p.file) then return "flag" end
+    if p.turn ~= first.turn then return "mixed" end
+    local x, y = first.west - p.west, first.north - p.north
+    local l, b = x * c - y * s - p.side / 2, x * s + y * c + p.side / 2
+    local w, h = p.side / p.u1, p.side / (1 - p.v0)
+    for _, q in ipairs(boxes) do
+      if w == q.w and h == q.h and math.abs(q.l-l) < w * 0.1 and math.abs(q.b-b) < h * 0.1 then return "stack" end
+    end
+    boxes[i] = { l = l, r = l + w, t = b - h, b = b, w = w, h = h }
+  end
+  local connected = { boxes[1] }
+  boxes[1].seen = true
+  for i = 1, #boxes do
+    local a = connected[i]
+    if not a then return "gap" end
+    for _, b in ipairs(boxes) do
+      local dx, dy = min(a.r, b.r) - max(a.l, b.l), min(a.b, b.b) - max(a.t, b.t)
+      if not b.seen and min(dx, dy) >= -eps and max(dx, dy) > eps then
+        b.seen = true
+        connected[#connected + 1] = b
+      end
+    end
+  end
+  -- The top left of every common intersection is on one left edge and one top edge.
+  if #boxes >= 5 then
+    for _, a in ipairs(boxes) do
+      for _, b in ipairs(boxes) do
+        if a.t <= b.t and b.t < a.b and b.l <= a.l and a.l < b.r then
+          local depth = 0
+          for _, q in ipairs(boxes) do
+            if q.l <= a.l and q.r > a.l + eps and q.t <= b.t and q.b > b.t + eps then
+              depth = depth + 1
+              if depth == 5 then return "stack" end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+-- Build once per map. Keep the hit rectangles and the list safe to draw separate from
+-- the database's shared records. A small cave near a painted one's edge gets first pick.
+function T.caveAreas(zone, caves, maps, allMaps, flagged)
+  local areas, checked = {}, {}
+  local function add(c)
+    local x, y, w, h = boxOn(zone, c)
+    local a = { cave = c, name = c.name or "Cave", side = longer(c),
+      rect = { l = max(0, x), r = min(1, x+w), t = max(0, y), b = min(1, y+h) } }
+    areas[#areas + 1] = a
+    return a
+  end
+  for _, c in ipairs(caves) do
+    local a = add(c)
+    a.issue = T.caveIssue(c, flagged)
+    if not a.issue then checked[#checked + 1] = c end
+  end
+  -- One target for all floors. The lower levels can extend beyond the painted first one.
+  local groups = {}
+  for _, c in ipairs(maps) do
+    local a = groups[c.map]
+    if a then
+      local x, y, w, h = boxOn(zone, c)
+      local r = a.rect
+      r.l, r.r = max(0, min(r.l, x)), min(1, max(r.r, x+w))
+      r.t, r.b = max(0, min(r.t, y)), min(1, max(r.b, y+h))
+    else
+      a = add(c)
+      a.floors = {}
+      for _, f in ipairs(allMaps) do
+        if c.name == f.name and overlap(c, f) > T.OVERLAP then
+          a.floors[#a.floors + 1] = f
+          groups[f.map] = a
+        end
+      end
+      if #a.floors == 0 then a.floors[1] = c end
+    end
+  end
+  return areas, checked
+end
+
+-- A cave uses the same 3:2 canvas and numbered floors as a painted dungeon. Minimap pieces
+-- keep their world scale in both axes. Leave a margin around the cave for its outline.
+function T.caveArt(area, index, back)
+  local c, floors = area.cave, area.floors
+  local a = { cave = area, name = area.name, floor = index, floors = floors and #floors or 1,
+    returnTo = back, tiles = {}, note = area.name .. "  ·  Right-click to return" }
+  if floors then
+    a.art, a.tiles = "cave:" .. floors[1].map, floors[index].tiles
+  else
+    a.art = "pictures:" .. c.id
+    local l, r, t, b = c.west1, c.west0, c.north1, c.north0
+    -- The source box can clip a room. Fit the whole turned squares in the separate view.
+    if not area.issue then
+      for _, p in ipairs(c.pictures) do
+        local half = p.side * (math.abs(math.sin(p.turn)) + math.abs(math.cos(p.turn))) / 2
+        l, r = max(l, p.west+half), min(r, p.west-half)
+        t, b = max(t, p.north+half), min(b, p.north-half)
+      end
+    end
+    local w = max(l-r, (t-b) * 1.5) * 1.1
+    a.bounds = { w = w, h = w / 1.5, w0 = (l+r+w) / 2, n0 = (t+b+w / 1.5) / 2 }
+    if area.issue then a.note = "Cave outline only. The rooms may not join. Right-click to return." end
+  end
+  return a
+end
+
 local function centreDist(zone, c, cx, cy)
   local fx, fy, fw, fh = boxOn(zone, c)
   local dx, dy = (fx + fw / 2 - cx) * zone.w, (fy + fh / 2 - cy) * zone.h

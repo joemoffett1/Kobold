@@ -398,7 +398,7 @@ function Panel.xpText(r)
   if not x or x <= 0 then return "" end
   local X = NS.Xp
   local n = isTable(X) and isFn(X.num) and X.num(x) or tostring(x)
-  return (r.xpEst and "~" or "") .. n .. " xp"
+  return n .. " xp"
 end
 
 -- The chain badge's words (review U10): "Chain <name>: step 1 of 2".
@@ -799,7 +799,7 @@ function Panel.questTip(r, env)
   end
   local xpT = Panel.xpText(r)
   if xpT ~= "" then
-    lines[#lines + 1] = { text = xpT:gsub(" xp$", " XP at your level") .. (r.xpEst and " (an estimate)" or ""), colour = Skin().C.text }
+    lines[#lines + 1] = { text = xpT:gsub(" xp$", " XP at your level"), colour = Skin().C.hubXp }
   end
   if r.chain then
     lines[#lines + 1] = { text = Panel.chainWords(r.chain), colour = Skin().C.gold }
@@ -1217,7 +1217,8 @@ function P:rowWidget(i)
   -- the one-line row's level and XP columns (LIST3), right aligned in boxes of a stated width for their named face
   p.lvFs = K.text(b, "line", C.dim)
   call(p.lvFs, "SetJustifyH", "RIGHT")
-  p.xpFs = K.text(b, "line", C.dim)
+  p.xpFs = K.text(b, "body", C.hubXp)
+  K.font(p.xpFs, "body", 12)
   call(p.xpFs, "SetJustifyH", "RIGHT")
   call(p.name, "SetWordWrap", false)
   call(p.line, "SetWordWrap", false)
@@ -1459,6 +1460,7 @@ function P:paintRow(p, r, y, width, env, base, R)
     call(p.lvFs, "SetWidth", Panel.LV_W)
     call(p.lvFs, "SetPoint", "RIGHT", p.xpFs, "LEFT", -4, 0)
     call(p.lvFs, "SetText", lvT)
+    K.ink(p.lvFs, K.questLevelColour(m.levelColour or m.colour or "yellow"))
     call(p.lvFs, "Show")
     edge = p.lvFs
     used = (boxed and (8 + R.box + 6) or 10) + Panel.XP_W + 4 + Panel.LV_W
@@ -1919,11 +1921,9 @@ Panel.HUB_INK = { ink = "hubText", inkTitle = "hubGold", inkDim = "hubDim", inkR
 -- of a dimmed paper under it (Skin.C.paper at about 85 % over the hub's ground; GraphBox's inks on it, by WCAG:
 -- ink 7.3:1, link 4.9:1, inkDim 3.2:1)
 Panel.HUB_CARD = { 0.761, 0.682, 0.525 }
--- The page beside the map folds the blocks of other files its own way (this session): "Needs and opens" is folded
--- the first time (too wide for the column, the build plan's hand-over row 130), the player's click unfolds it as
--- anywhere. QuestSheet.folded holds the hub's folds while the hub look is on and the old window's again when it is
--- off (Panel.hubFoldSwap), so the hub's folds never reach the old window
-Panel.HUB_FOLD = { graph = true }
+-- Extension folds stay separate from the old window. The two compact quest
+-- sections now keep their own per-quest folds in their GraphBox controls.
+Panel.HUB_FOLD = {}
 Panel.hubFold = nil                                    -- the hub's folds while the old look is on (nil: HUB_FOLD)
 
 -- Is the one window's layout on? The window's own answer when it has one (the layout applied now), else the switch.
@@ -2000,13 +2000,29 @@ function P:hubBuild()
     end
     H.content = CreateFrame("Frame", nil, H.sheet)
     H.thumb = K.rect(H.sheet, C.hubLine or C.scroll, "OVERLAY", 2)
+    local function followQuest(id)
+      if not st.open or id == st.sel then return end
+      -- Preserve an earlier Back destination (e.g. a creature beside the map).
+      local source, offset, previous = st.sel, st.boxOff, st.onQuestBack
+      st:openQuest(id, nil, function()
+        st:openQuest(source, nil, previous)
+        st.boxOff = offset
+      end)
+    end
+    local function changed() st:emit(NS.State.scopes("box")) end
     H.painter = NS.QuestSheet.create(H.content, {
       view = self.view,
       sel = function() return st.sel end,
-      open = function(id) st:openQuest(id) end,
+      open = followQuest,
       toggleChain = function() st:toggleChain() end,
-      changed = function() st:emit(NS.State.scopes("box")) end,
+      changed = changed,
       palette = Panel.hubPalette(),
+      links = {
+        side = true,
+        open = function(kind, id) if kind == "quest" then followQuest(id) end end,
+        changed = changed,
+        wheel = function(d) st:scrollBox(d, Z.wheel) end,
+      },
     })
     call(H.ground, "Hide")
     call(H.frame, "Hide")
@@ -2095,7 +2111,7 @@ function P:hubPaintBox(env, rebuild)
   if rebuild or not self.blocks then
     local L, blocks = NS.Box, nil
     if isTable(L) and isFn(L.boxBlocks) then
-      local ok, bl = pcall(L.boxBlocks, st.sel, env, st:isMore(), { chainAll = st.chainAll })
+      local ok, bl = pcall(L.boxBlocks, st.sel, env, st:isMore(), { compactLinks = true })
       if ok and isTable(bl) then blocks = bl else blocks = { { kind = "note", text = "The quest box could not be drawn: " .. tostring(bl) } } end
     else
       blocks = { { kind = "note", text = "The quest box needs Box.lua." } }
@@ -2105,6 +2121,7 @@ function P:hubPaintBox(env, rebuild)
   end
   local words = Panel.HUB_WORDS
   local backText = (st.view == nil or st.view == "zone") and words.back or words.close
+  if st.onQuestBack then backText = "< Back" end
   local moreText = st:isMore() and words.fewer or words.more
   K.setLabel(H.back, backText)
   K.setLabel(H.more, moreText)
@@ -2219,4 +2236,22 @@ function P:paintNow(scopes, env)
     self.wasBox = false
   end
   self.view.open = showBox and st.sel or nil
+end
+
+-- (M1-236) the small face taken late: a panel that paints itself (not driven by a host) paints again in full, with
+-- the size it was last given: its rows were cut and its quest page stacked by the fall back's letters, and nobody
+-- else draws it. A driven panel is its host's to paint (the window's full paint, which the kit runs last); one
+-- never painted does nothing. The measures kept above need no forgetting: their key holds the font's file and size.
+do
+  local K = Skin()
+  if isTable(K) and isFn(K.onSmallFace) then
+    K.onSmallFace(function()
+      for p in pairs(panels) do
+        if p.opts.driven ~= true and p.items_ then
+          local ok, err = pcall(p.Paint, p, nil)
+          if not ok then Panel.sayOnce("the quest list could not be drawn: " .. tostring(err)) end
+        end
+      end
+    end)
+  end
 end
