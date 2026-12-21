@@ -23,10 +23,12 @@ This is an early version. If something looks different in game, the game is righ
    `...\AddOns\KoboldDB\KoboldDB.toc` exists.
 3. Start the game. On the character screen, open **AddOns** and check that every `Kobold` line is ticked.
 
-Each download also holds folders named `KoboldDB`: the game data the addons read. Leave them where they land. You
-never pick them yourself, and two downloads share them.
+Each download also holds folders whose names start with `KoboldDB`: the game data the addons read. Leave them where
+they land. You never pick them yourself, and two downloads share them.
 
-Do not use the green **Code** button: that is the same files without the sorting.
+Do not use the green **Code** button: that is the same files without the sorting. On this page `KoboldsCandle` and
+`KoboldsShiny` are the two addons and `Data` is the game data they share; the downloads put each where the game
+wants it.
 
 ## Update
 
