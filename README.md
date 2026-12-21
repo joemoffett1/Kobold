@@ -56,8 +56,8 @@ in [KoboldsShiny/README.md](KoboldsShiny/README.md).
 
 ## Your privacy
 
-The `KoboldDB_Collect` folder notes what the game shows you (vendors, trainers, loot, quest text) to correct the
-data. It stays on your computer unless you turn the export on and send the file yourself. `/kdb` shows what it holds.
+Nothing leaves your computer. Candle keeps a note of the quests the game shows you, and Shiny of the prices you scan
+and what your profession windows list, in their own saved files, so they can show them to you again.
 
 ## Credits and licence
 
