@@ -2,6 +2,12 @@
 
 Addons for **WoW Forever**, made to work together. They show and plan; they never play for you.
 
+## Download
+
+**[Candle](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Candle.zip)** (quests, map, Compendium) · **[Shiny](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Shiny.zip)** (professions, auction prices) · **[Everything](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Everything.zip)** (both)
+
+> **Do not use the green Code button.** Its "Download ZIP" gives you `Kobold-main.zip`, which is this page's source and will not load in the game. Use one of the three links above. How to install is [below](#install).
+
 | Addon | What it does | Open it with |
 |---|---|---|
 | **Kobold's Candle** | Quests, the map and an in-game wiki in one window | `/candle` |
@@ -38,7 +44,7 @@ Neither addon acts for you. Candle never accepts or hands in a quest, and Shiny 
 | [Everything](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Everything.zip) | Candle and Shiny |
 | [Shiny](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Shiny.zip) | Professions and auction tools |
 
-1. Quit WoW. Download one ZIP from [Releases](https://github.com/joemoffett1/Kobold/releases/latest). The green Code download has a different folder layout.
+1. Quit WoW. Download one of the three ZIPs above. `Kobold-main.zip` from the green Code button is not one of them and will not work.
 2. Extract the addon folders directly into `World of Warcraft\_forever_\Interface\AddOns\`. Check that `AddOns\KoboldDB\KoboldDB.toc` exists with no extra wrapper folder.
 3. Start WoW. At character selection, enable your chosen addons and the included KoboldDB folders.
 
