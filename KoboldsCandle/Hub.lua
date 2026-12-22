@@ -141,28 +141,16 @@ function Hub.on()
   if v == true or v == false then return v end
   return Hub.ON_BY_DEFAULT == true
 end
--- The switch, at run time (review of S07, MF1 and MF2). On: the wiki view registered, and an old Compendium frame
--- left open puts itself away (Comp.hideOld: one window, and its Escape never reaches Candle's window). Off: a window
--- on the wiki view goes to its map. Window.lua already does that on the "where" news (Win.applyHub: a built window,
--- open or closed, leaves a bar = false view), so the line after tell() is a net that does nothing when it did: it
--- moves only a window still shown on the wiki view, through the window's own showView (never opening a closed one).
 function Hub.set(v)
   settings().hub = v == true
-  if v == true then
-    wikiView()
-    local C = NS.Compendium
-    if isTable(C) and isFn(C.hideOld) then
-      local ok, err = pcall(C.hideOld)
-      if not ok then caught("the hub (the old Compendium frame)", err) end
-    end
-  end
+  if v == true then wikiView() end
   tell("where")
   if v ~= true and Hub.leaveWiki then Hub.leaveWiki() end
   return v == true
 end
 -- A starter (Core's NS.onStart list: run once the saved table is there, after every file): the hub on registers the
 -- wiki view, whether it was saved on in the last session or nothing is saved at all (a new player's first login,
--- M1-081: the same path). No old Compendium frame can be open yet, so Comp.hideOld (Hub.set's) is not needed here.
+-- M1-081: the same path).
 function Hub.start()
   if not Hub.on() then return false end
   return wikiView()
@@ -664,7 +652,7 @@ local function onWiki(why)
   tell("where", Hub.followPainted)
 end
 
--- with the hub off: the map is Candle's window on its zone view, a page is the Compendium's own frame, as today
+-- With the Hub off the map uses the zone view. Opening the book enables its host.
 local inComp = false
 local function goOff(kind, id, variant, tab)
   if kind == Hub.KIND then

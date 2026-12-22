@@ -713,29 +713,6 @@ function WikiMap.ours(target)
   return false, why
 end
 
--- -> true while the Compendium has a frame of its own that is not Candle's window: with S07's facade, the hub off
-function WikiMap.twoWindows()
-  local Cp, Win = NS.Compendium, NS.Window
-  if not (isTable(Cp) and isFn(Cp.frame)) then return false end
-  local okC, cf = pcall(Cp.frame)
-  if not okC or cf == nil then return false end
-  local okW, wf = false, nil
-  if isTable(Win) and isFn(Win.frame) then okW, wf = pcall(Win.frame) end
-  return not (okW and wf == cf)
-end
-
--- The hub on: the old Compendium frame, open from before the hub went on, steps aside (NS.Compendium.hideOld, a no-op
--- when nothing is shown). -> true when it hid it
-function WikiMap.hideOld()
-  local Hub, Cp = NS.Hub, NS.Compendium
-  if not (isTable(Hub) and isFn(Hub.on) and isTable(Cp) and isFn(Cp.hideOld)) then return false end
-  local okOn, on = pcall(Hub.on)
-  if not (okOn and on == true) then return false end
-  local ok, hid = pcall(Cp.hideOld)
-  if not ok then caught("Show on map (the old Compendium)", hid) return false end
-  return hid == true
-end
-
 -- spec: a page's map spec. The game's map is never opened here. spec.layer (a gathering profession's nodes, M1-045) is
 -- handed on to Hub.showOnMap, which hands it to HubPicks.showLayer (S13): the dots' home is our map.
 local function liveMap()
@@ -773,11 +750,6 @@ function WikiMap.show(spec, owner)
       state:setFloor(floor)
     end
   end
-  -- The hub off: the Compendium is a window of its own (strata DIALOG) and would cover Candle's window, so it steps
-  -- aside. The hub on: Compendium.frame() IS Candle's window (S07's facade), so twoWindows() is false; the old frame,
-  -- if it was open when the hub went on, is hidden by Compendium.hideOld() (review of S10, Should 1).
-  if WikiMap.twoWindows() and isFn(NS.Compendium.toggle) then pcall(NS.Compendium.toggle, false) end
-  WikiMap.hideOld()
   local marked, mapShown = markSpot(target, owner)
   local at = (target.x and target.y) and string.format(" at %.1f, %.1f", target.x, target.y) or ""
   L.showLast = "Candle's map (" .. tostring(why) .. "): " .. target.zone .. at .. (marked and ", marked" or ", not marked")

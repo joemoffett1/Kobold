@@ -977,23 +977,15 @@ function WM.pressCompendium()
     hubOn = ok and v == true
   end
   if hubOn then
-    -- the old Compendium frame, open from before the hub went on, steps aside (review of S10, Should 1)
-    local CPo = NS.Compendium
-    local function hideOld()
-      if not (isTable(CPo) and isFn(CPo.hideOld)) then return end
-      local ok, err = pcall(CPo.hideOld)
-      if not ok then lastErr = "Compendium button (the old frame): " .. tostring(err) end
-    end
     local id = A.mapId(A.wm())
     if id and isFn(Hub.showOnMap) then
       local ok, res = pcall(Hub.showOnMap, { zone = "m" .. id, map = id })
-      if ok and res == true then hideOld() return "hub map" end
+      if ok and res == true then return "hub map" end
       if not ok then lastErr = "Compendium button (the hub's map): " .. tostring(res) end
     end
     if isFn(Hub.go) then
       local ok, err = pcall(Hub.go, "hub")
       if not ok then lastErr = "Compendium button (the hub): " .. tostring(err) end
-      hideOld()
       return "hub"
     end
     return nil

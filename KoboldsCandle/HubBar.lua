@@ -82,7 +82,6 @@ local o = nil            -- the built bar (one window, one bar)
 local warm
 function HubBar.palette()
   local Sk=K()
-  if not (NS.Redesign and NS.Redesign.enabled and NS.Redesign.enabled()) then return Sk.MIDNIGHT end
   if not warm then
     warm=setmetatable({
       hubBar={.070,.056,.047},hubWell={.039,.032,.026},
@@ -989,26 +988,7 @@ end
 -- which is the one the list counted under, so the count the offer said is the count that opens (review F1).
 function HubBar.searchFor(text)
   text = NS.State.trim(text or "")
-  if NS.CompendiumSearch and NS.Redesign.enabled() then return NS.CompendiumSearch.open(text, o and o.scope) end
-  local st = o and o.host and o.host.state
-  if not (st and text ~= "") then return false end
-  local s = o.submitted
-  if st.view == "search" and s and s.text == st.find and searchText() == s.text then
-    return HubBar.filterResults(s.filters, text) == true
-  end
-  call(o.box, "ClearFocus")
-  NS.Hub.openResults(text, o.scope)
-  local where = NS.Hub.where()
-  if where ~= "view" then o.fromBook = where == "page" end
-  o.restoring = true
-  o.sb.sync(text)
-  o.restoring = nil
-  submit(text, o.scope, o.includeSide, o.fromBook, where == "view" and o.filters or nil)
-  st:setFind(text)
-  local sv = NS.State.searchView(st)
-  if sv and st.view ~= sv then st:setView(sv) end
-  if st.view == "search" then NS.SearchView.setText(text) end
-  return st.view == "search"
+  return NS.CompendiumSearch.open(text, o and o.scope)
 end
 
 function HubBar.openBookSearch(text)
@@ -1152,21 +1132,10 @@ local function buildTypeButton()
         sv.activate(sv.view.lines[sv.view.selected], "LeftButton")
         return
       end
-      if NS.CompendiumSearch and NS.Redesign.enabled() then
-        local text=searchText()
-        call(me,"ClearFocus")
-        NS.HubSuggest.close("all results")
-        return NS.CompendiumSearch.open(text,o.scope)
-      end
-      NS.Hub.openResults(searchText(), o.scope)
-      -- Capture the origin before Enter moves the window to Search. Refining there
-      -- keeps the same faction policy, even if the words are unchanged.
-      local where = NS.Hub.where()
-      if where ~= "view" then o.fromBook = where == "page" end
-      submit(searchText(), o.scope, o.includeSide, o.fromBook, where == "view" and o.filters or nil)
-      enter(me, ...)
-      local st = o.host and o.host.state
-      if st and st.view == "search" then NS.SearchView.setText(st.find) end
+      local text=searchText()
+      call(me,"ClearFocus")
+      NS.HubSuggest.close("all results")
+      return NS.CompendiumSearch.open(text,o.scope)
     end)
   end
 end

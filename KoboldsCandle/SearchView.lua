@@ -238,7 +238,8 @@ SV.questName = questName
 --  * A ready-made list (ticket M1-042) is taken whole instead of the world list (SV.adopt; notes/searchview.md
 --    "The ready-made list"): KoboldDB.part("Search").list() when such a part is loaded, else SV.readyMade.
 -- ours[side] = { pos, ready, quests, byId, reward = { [itemId] = { quest ids } }, npc = { [npcId] = roles },
---   item = { [itemId] = roles } }   roles = { starts, ends, objective, needed }
+--   item = { [itemId] = roles } }   roles = { starts, ends, objective, needed, drops }
+--   (drops: a creature only; the quests that ask for an item it drops, addDrops)
 local ours = {}
 local world = nil
 SV.stats = { slices = 0, built = {}, last = nil, lastMs = nil, lastAt = nil, most = 0, finds = 0, jobs = 0,
@@ -349,9 +350,28 @@ local function addRole(map, id, role, qid, w)
   if type(id) ~= "number" then return end
   if w then w[id] = true end
   local e = map[id]
-  if not e then e = { starts = {}, ends = {}, objective = {}, needed = {} }; map[id] = e end
+  if not e then e = { starts = {}, ends = {}, objective = {}, needed = {}, drops = {} }; map[id] = e end
   local l = e[role]
   if l[#l] ~= qid then l[#l + 1] = qid end
+end
+-- The creatures an item a quest asks for drops from: the quest is listed under each of them too ("Glade Viper"
+-- finds "Poison Tips", which names only Glade Viper Venom; owner, 2026-12-21). An item more than SV.DROPPERS
+-- creatures drop (a potion, a herb, cloth) is the world's, not the quest's: none of them is listed for it.
+SV.DROPPERS = 60
+function SV.droppers(o, item)
+  if type(item) ~= "number" then return nil end
+  o.dr = o.dr or {}
+  local l = o.dr[item]
+  if l == nil then
+    local d = DB()
+    local ok, rec = pcall(function() return d and isFn(d.item) and d.item(item) or nil end)
+    l = ok and isTable(rec) and isTable(rec.drops) and #rec.drops > 0 and #rec.drops <= SV.DROPPERS and rec.drops or false
+    o.dr[item] = l
+  end
+  return l or nil
+end
+function SV.addDrops(o, item, qid, wn)
+  for _, n in ipairs(SV.droppers(o, item) or {}) do addRole(o.npc, n, "drops", qid, wn) end
 end
 -- the quest's people and items (Now.index's rules)
 -- mineQ: a quest of this side (or of both): its people and items are marked in o.wn / o.wi, the "has quests"
@@ -365,10 +385,10 @@ local function addRoles(o, q, qid, mineQ)
   for _, ob in ipairs(list(q.objectives)) do
     if type(ob) == "table" then
       if ob.kind == "npc" or ob.kind == "credit" then addRole(o.npc, ob.id, "objective", qid, wn)
-      elseif ob.kind == "item" then addRole(o.item, ob.id, "objective", qid, wi) end
+      elseif ob.kind == "item" then addRole(o.item, ob.id, "objective", qid, wi); SV.addDrops(o, ob.id, qid, wn) end
     end
   end
-  for _, it in ipairs(list(q.needItems)) do addRole(o.item, it, "needed", qid, wi) end
+  for _, it in ipairs(list(q.needItems)) do addRole(o.item, it, "needed", qid, wi); SV.addDrops(o, it, qid, wn) end
   if type(q.sourceItem) == "number" then addRole(o.item, q.sourceItem, "needed", qid, wi) end
 end
 
@@ -1640,7 +1660,7 @@ function SV.start(text, env, opts)
 end
 
 -- one row of a group, made from its candidate (asked only for rows that are shown: SV.rows)
-local NONE = { starts = {}, ends = {}, objective = {}, needed = {} }
+local NONE = { starts = {}, ends = {}, objective = {}, needed = {}, drops = {} }
 local function keep(ids, side, res)
   local out = {}
   for _, id in ipairs(list(ids)) do
@@ -1712,10 +1732,11 @@ local function makeRow(res, g, c)
     local shown = namesCall("npc", id) or name
     local rl = o.npc[id] or NONE
     local starts, ends, obj = keep(rl.starts, side, res), keep(rl.ends, side, res), keep(rl.objective, side, res)
-    local qs = uniq(starts, ends, obj)
+    local drops = rl.drops and rl.drops[1] and keep(rl.drops, side, res) or NONE.drops
+    local qs = uniq(starts, ends, obj, drops)
     -- weight: the select's own (any quest names them), so the rows keep the order the heap chose
     local r = { id = id, name = shown, data = name, title = rec and rec.title, lo = rec and rec.minLevel, hi = rec and rec.maxLevel, score = s, sk = f, rk = rk, starts = starts,
-      ends = ends, objective = obj, quests = qs, weight = o.wn[id] and 1 or 0 }
+      ends = ends, objective = obj, drops = drops, quests = qs, weight = o.wn[id] and 1 or 0 }
     res.byP[id] = r
     return r
   elseif g == "items" then
@@ -2156,13 +2177,15 @@ end
 
 local function plural(n, one, many) return n .. " " .. (n == 1 and one or many) end
 
--- What a person does for quests: "gives 3, takes 2, part of 1" ("no quests recorded")
+-- What a person does for quests: "gives 3, takes 2, part of 1, drops for 1" ("no quests recorded")
 function SV.roleText(p)
   local parts = {}
   local g, t, o = #list(p.starts), #list(p.ends), #list(p.objective)
   if g > 0 then parts[#parts + 1] = "gives " .. g end
   if t > 0 then parts[#parts + 1] = "takes " .. t end
   if o > 0 then parts[#parts + 1] = "part of " .. o end
+  local dr = #list(p.drops)
+  if dr > 0 then parts[#parts + 1] = "drops for " .. dr end
   if #parts == 0 then return "no quests recorded" end
   return table.concat(parts, ", ")
 end
@@ -3361,7 +3384,7 @@ function SV.lines(res, env, ui, cursor)
             -- "Getting there" (P2-035): how to reach this person, in words (Travel.lua); nothing is drawn
             local there = SV.thereText(r.id, env)
             if there then out[#out + 1] = { kind = "source", text = there, indent = 1, there = true } end
-            subQuests(out, { { "gives", r.starts }, { "takes", r.ends }, { "objective", r.objective } }, env, key)
+            subQuests(out, { { "gives", r.starts }, { "takes", r.ends }, { "objective", r.objective }, { "drops", r.drops } }, env, key)
           end
         elseif h.key == "items" then
           local key = "i:" .. r.id

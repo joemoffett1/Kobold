@@ -1905,17 +1905,20 @@ function V:planCard(card, w, keepIn)
       end
     end
   end
+  local originalTitleW = p.titleW
   planRewards(p, card, M)
   -- In the redesigned log keep the title readable. When the amounts leave too
   -- little room, give them a line below the objectives, keeping the track box fixed.
-  if p.rewardW and not p.slots and p.nameNat > p.nameW and NS.CompendiumMap and NS.CompendiumMap.enabled() then
-    p.rewardBelow = true
+  if (p.rewardW or p.doneChip) and not p.slots and p.nameNat > p.nameW and NS.CompendiumMap and NS.CompendiumMap.enabled() then
+    p.rewardBelow = p.rewardW ~= nil
     p.rewardY = y + Z.lineGap
-    y = p.rewardY + max(Z.reward, M.height(p.rewardFont, "X", 1000))
-    p.titleW = p.titleW + p.rewardW + Z.titleGap
+    y = p.rewardY + max(Z.reward, M.height(p.rewardFont or "done", "X", 1000))
+    p.titleW = originalTitleW
     if p.doneChip and p.nameNat > p.titleW then
       p.doneBelow = true
-      p.titleW = p.titleW + M.width("done", HubCards.WORDS.done) + 2 * Z.badgePadX
+      local remaining = p.chainW
+      if p.track then remaining = remaining + (remaining > 0 and Z.clusterGap or 0) + Z.trackBox end
+      p.titleW = max(1, cw - p.nameX - (remaining > 0 and remaining + Z.titleGap or 0))
     end
     p.nameW = min(ceil(p.nameNat) + 1, p.titleW)
     if p.nameNat <= p.nameW then p.name = card.name end
@@ -3406,7 +3409,7 @@ function V:paint_card(w, it)
     call(w.rewardPool[i].amount, "Hide")
     call(w.rewardPool[i].label, "Hide")
   end
-  if p.rewardY and not p.slots then
+  if p.rewardW and p.rewardY and not p.slots then
     local font = HubCards.FONT[p.rewardFont]
     Skin().font(w.reward, font[1], font[2])
     call(w.reward, "ClearAllPoints")

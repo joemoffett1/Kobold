@@ -877,7 +877,7 @@ end)
 if NS.on and NS.after then
   NS.on("SKILL_LINES_CHANGED",function()
     NS.after(0,function()
-      if not NS.Redesign.enabled() or not NS.WikiView.shown() then return end
+      if not NS.WikiView.shown() then return end
       local visit=NS.Wiki.current()
       if visit and (visit.kind=="profs" or visit.kind=="profession") then NS.Redesign.refresh() end
     end)

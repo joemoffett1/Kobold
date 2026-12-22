@@ -16,7 +16,7 @@
 --   Wiki.open(kind [, id [, variant [, tab]]])  a new page: drops what was forward of the current one; the same page as
 --                                   the current one is not pushed twice (a tab given then only picks that tab).
 --                                   -> true, or false for a kind that is not a string. kind, id and variant are the
---                                   page; links, the breadcrumb and the tree carry all three (review of M1-035)
+--                                   page; links, the breadcrumb and history carry all three (review of M1-035)
 --   Wiki.setTab(key)                the current page's tab (kept in its history entry: back / forward return to it,
 --                                   Wiki.refresh keeps it) -> true when a page is shown
 --   Wiki.pick(name, key)            a picker's choice on the current page (a floor), kept in its history entry like the
@@ -26,14 +26,10 @@
 --   Wiki.current() -> { kind, id, variant, tab } | nil  Wiki.history() -> a copy of the stack and the place in it
 --   Wiki.model() -> the current page's model, normalised (built once per visit of a page; Wiki.rebuild() asks again)
 --   Wiki.breadcrumb() -> { { text, kind, id, current } }: the section, the def's crumbs, the page's title (current)
---   Wiki.tree() -> { shut, rows = { { depth, key, title, kind, id, action, open, hasKids, cur } } }
---                                   (a section is open when the player opened it, else while the page shown is in it;
---                                   the page shown gets a line of its own under its section, as in the prototype)
---   Wiki.toggleSection(key)  Wiki.setTreeShut(bool)  Wiki.toggleTree()
 --   Wiki.refresh()                  the current page's data filled in: its model is built again and repainted in place
---   Wiki.listen(fn)                 fn(why): "page" | "tree" | "refresh" | "tab", after every change (a failing
+--   Wiki.listen(fn)                 fn(why): "page" | "refresh" | "tab", after every change (a failing
 --                                   listener is caught)
---   Wiki.reset()                    forgets the stack and the tree's state (tests); the registry stays
+--   Wiki.reset()                    forgets the stack (tests); the registry stays
 --
 -- The page model is plain data (notes/wiki.md has it whole):
 --   { title, tag, sub, lead, quality (an item's: the title's colour), titleColour = { r, g, b }, icon (the title's),
@@ -150,7 +146,6 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 local hist, pos = {}, 0
-local tree = { shut = false, open = {} }
 local saving = {}
 
 -- The host and the page painter get one chance to save before *any* move,
@@ -161,7 +156,6 @@ function Wiki.visit() return hist[pos] and hist[pos].visit end
 local function save()
   local e = hist[pos]
   if not e then return end
-  e.tree = tree
   for _, fn in ipairs(saving) do
     local ok, err = pcall(fn, e.visit, e.kind, e.id)
     if not ok and isFn(NS.caught) then pcall(NS.caught, "saving the book", err) end
@@ -309,9 +303,6 @@ function Wiki.open(kind, id, variant, tab, search)
     return true
   end
   save()
-  local open = {}
-  for k, v in pairs(tree.open) do open[k] = v end
-  tree = { shut = tree.shut, open = open }
   for i = #hist, pos + 1, -1 do
     local x = hist[i]
     hist[i] = nil                                    -- what was forward of here goes (its work with it)
@@ -334,14 +325,8 @@ function Wiki.rememberQuestScroll(offset)
   if built.entry == hist[pos] and built.model and built.model.tables then built.model.tables.scroll = offset end
 end
 
--- Retain native visits so they are available again when the player re-enables the Hub.
 local function destination(step)
-  local i = pos + step
-  local R = NS.Redesign
-  while hist[i] do
-    if not R or not R.supported or R.supported(hist[i].kind) then return i end
-    i = i + step
-  end
+  if hist[pos + step] then return pos + step end
 end
 function Wiki.canBack() return destination(-1) ~= nil end
 function Wiki.canForward() return destination(1) ~= nil end
@@ -351,7 +336,6 @@ function Wiki.back()
   if not target then return false end
   save()
   pos = target
-  tree = hist[pos].tree or tree
   built.entry = false
   leaveOthers()
   tell("page")
@@ -363,7 +347,6 @@ function Wiki.forward()
   if not target then return false end
   save()
   pos = target
-  tree = hist[pos].tree or tree
   built.entry = false
   leaveOthers()
   tell("page")
@@ -865,78 +848,6 @@ function Wiki.breadcrumb()
 end
 
 ---------------------------------------------------------------------------------------------------------------
--- The side tree
----------------------------------------------------------------------------------------------------------------
-
-
-
-function Wiki.treeShut() return tree.shut end
-function Wiki.setTreeShut(v) tree.shut = v == true tell("tree") end
-function Wiki.toggleTree() Wiki.setTreeShut(not tree.shut) end
-
--- a section's children: every registered kind of that section lends its lines
-local function childrenOf(key)
-  local out = {}
-  local kinds = {}
-  for k in pairs(registry) do kinds[#kinds + 1] = k end
-  table.sort(kinds)
-  for _, k in ipairs(kinds) do
-    local d = registry[k]
-    if d.section == key then for _, c in ipairs(d.children) do out[#out + 1] = c end end
-  end
-  return out
-end
-
-local function isOpen(key, curSec)
-  local v = tree.open[key]
-  if v ~= nil then return v end
-  return key == curSec
-end
-
-function Wiki.toggleSection(key)
-  if not sectionBy[key] then return false end
-  local e = hist[pos]
-  tree.open[key] = not isOpen(key, sectionOf(e))
-  tell("tree")
-  return true
-end
-
-function Wiki.tree()
-  local e = hist[pos]
-  local function currentChild(c)
-    return same(c, e) or (c.allIds and e and e.kind == c.kind and c.variant == e.variant)
-  end
-  local curSec = sectionOf(e)
-  local rows = {}
-  for _, s in ipairs(Wiki.SECTIONS) do
-    local kids = s.action and {} or childrenOf(s.key)
-    -- the page shown, when it is in this section and is not the section's own page nor one of its lines, gets a line
-    -- of its own under the section (the prototype's tree: "NPCs and monsters", then "Scarlet Spellbinder")
-    local here = e ~= nil and curSec == s.key and not (e.kind == s.key and e.id == nil)
-    if here then
-      for _, c in ipairs(kids) do if currentChild(c) then here = false end end
-    end
-    local hasKids = #kids > 0 or here
-    local open = hasKids and isOpen(s.key, curSec)
-    rows[#rows + 1] = { depth = 0, key = s.key, title = s.title, kind = not s.action and s.key or nil,
-      action = s.action, hasKids = hasKids, open = open,
-      cur = e ~= nil and e.kind == s.key and e.id == nil }
-    if open then
-      for _, c in ipairs(kids) do
-        rows[#rows + 1] = { depth = 1, key = s.key, title = c.title, kind = c.kind, id = c.id, variant = c.variant,
-          cur = e ~= nil and currentChild(c) }
-      end
-      if here then
-        local m = Wiki.model()
-        rows[#rows + 1] = { depth = 1, key = s.key, title = m and m.title or plainTitle(e), kind = e.kind, id = e.id,
-          variant = e.variant, cur = true }
-      end
-    end
-  end
-  return { shut = tree.shut, rows = rows }
-end
-
----------------------------------------------------------------------------------------------------------------
 -- Words and numbers the page kinds share (M1-039; logic, plain text)
 ---------------------------------------------------------------------------------------------------------------
 
@@ -1168,5 +1079,4 @@ function Wiki.reset()
   end
   hist, pos = {}, 0
   built.entry, built.model = false, false
-  tree.shut, tree.open = false, {}
 end

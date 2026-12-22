@@ -1,4 +1,4 @@
--- The opt-in pages use Candle's original navigation stack and per-visit state.
+-- The Compendium pages use Candle's original navigation stack and per-visit state.
 KoboldsCandleNS = KoboldsCandleNS or {}
 local NS = KoboldsCandleNS
 local R, builders = {}, {}
@@ -15,7 +15,6 @@ local owners = {
 local extras = { recipe="Recipe", gathering="Gathering", node="Resource", object="Object", people="Services",
   person="Person", talent="Talent", talents="Talents", search="Search" }
 local function stub(title) return function() return {title=title} end end
-local nativeOnly={}
 function R.register(name, fn)
   assert(type(fn)=="function" and not builders[name], "duplicate or invalid Compendium section "..name)
   builders[name]=fn
@@ -31,23 +30,15 @@ function R.register(name, fn)
       elseif (k=="gathering" or k=="node") and NS.WikiProfData then
         build=function()
           local data=NS.WikiProfData
-          if R.enabled() and not data.data().ready then
+          if not data.data().ready then
             NS.Wiki.wait({step=data.step,done=function() return data.data().ready end})
           end
           return {title=title}
         end
       end
       NS.Wiki.register(k,{title=title,build=build})
-      nativeOnly[k]=true
     end
   end
-end
-function R.enabled()
-  if not (NS.CompendiumShell and NS.settings and NS.rdBool(NS.settings(),"compendiumRedesign",false)) then return false end
-  return not NS.Compendium.hubOn or NS.Compendium.hubOn()
-end
-function R.supported(kind)
-  return not nativeOnly[kind] or R.enabled()
 end
 function R.activate(a)
   if type(a)=="function" then return a() end
@@ -55,7 +46,7 @@ function R.activate(a)
   local k=a.kind or a[1]
   if k=="npc" then k="creature" end
   if k=="raid" then k="dungeon" end
-  if k=="object" and R.enabled() then
+  if k=="object" then
     local id=tonumber(a.id or a[2])
     local db=KoboldDB
     local c=id and db and db.part and db.part("Compendium")
@@ -74,7 +65,7 @@ local function owner(e)
   return owners[e.kind]
 end
 function R.handles(e)
-  return e and R.enabled() and (builders[owner(e)] or e.kind=="home" or e.kind=="class") and true or false
+  return e and builders[owner(e)] and true or false
 end
 function R.build(e,m,w,h)
   if not R.handles(e) then return end
@@ -85,11 +76,7 @@ function R.build(e,m,w,h)
     refresh=R.refresh,activate=R.activate,small=w<1100}
   local fn=builders[owner(e)]
   if e.kind=="creature" and builders.People and NS.CompendiumPeople and NS.CompendiumPeople.matches(ctx) then fn=builders.People end
-  local out
-  if fn then out=fn(ctx)
-  elseif e.kind=="home" then
-    out={title=m.title or "Compendium",rows={{label="Shaman",action={kind="class",id=7}}}}
-  else out=NS.CompendiumModel.make(ctx) end
+  local out=fn(ctx)
   if not out then return end
   out.navigationState=state
   out.scroll=out.scroll or state.scroll or 0
@@ -143,17 +130,12 @@ local function timing(arg)
     NS.print(string.format("%s • ready %s • slowest draw %.1f ms • %d draws",r.kind,ready,r.peak,r.draws))
   end
 end
+-- Retire the saved opt-in. Old playtest links and commands still open the book.
+if NS.onStart then NS.onStart(function() NS.settings().compendiumRedesign=nil end) end
 if NS.command then
   NS.command("redesign",function(arg)
     if arg=="timing" or arg=="timing off" or arg=="timing on" then return timing(arg) end
-    local s=NS.settings()
-    if arg=="off" then s.compendiumRedesign=false
-    elseif arg=="on" then s.compendiumRedesign=true
-    else NS.print("Use /candle redesign on or /candle redesign off") return end
-    if arg=="on" and not R.enabled() then
-      NS.print("The redesigned Compendium needs the Hub. Use /candle hub on to enable it.")
-    end
-    NS.Compendium.open("home")
-  end,"on, off or timing - redesigned Compendium")
+    if arg=="off" then NS.print("The Compendium now uses one layout.") return end
+    return NS.Compendium.open("home")
+  end)
 end
-return R

@@ -588,7 +588,7 @@ local function begin(ctx,q)
   end
   local function step()
     if task~=active then return end
-    if NS.Wiki.visit()~=task.visit or not NS.Redesign.enabled() then active=nil return end
+    if NS.Wiki.visit()~=task.visit then active=nil return end
     local ok,res=pcall(slice)
     if not ok then
       if NS.caught then NS.caught("Compendium search",res) end

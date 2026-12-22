@@ -1,7 +1,6 @@
 -- Kobold's Candle: the Compendium's profession pages (ticket M1-045, notes/wiki-prof.md). LOGIC ONLY: no game call, no
--- frame. It words what WikiProfData.lua reads (filled in slices) into the page model Wiki.lua defines; WikiPage.lua
+-- frame. It words what WikiProfData.lua reads (filled in slices) into the page model Wiki.lua defines; CompendiumProfessions.lua
 -- draws it. The hub uses full lists (M1-209) with embedded gathering maps (M1-211).
--- The original Compendium frame retains the layouts described below.
 --
 --   Registered page kinds:
 --     "profs"        the section's own page (the prototype's splash): Your professions, All professions (Crafting,

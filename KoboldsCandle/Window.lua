@@ -693,7 +693,7 @@ local function build(o)
   K.place(o.setB, "RIGHT", o.fullB, "LEFT", -8, 0)
   call(o.setB, "Hide")
   -- the way into Kobold's Compendium (ticket M1-035; Compendium.lua, loaded later): shown only while it exists
-  -- (paintBar); it opens the Compendium's own window over this one
+  -- (paintBar). The Compendium uses the same window.
   o.wikiB = K.button(bar, "Compendium", function()
     local CP = NS.Compendium
     if isTable(CP) and isFn(CP.toggle) then CP.toggle(true) end

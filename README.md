@@ -9,6 +9,25 @@ Addons for **WoW Forever**, made to work together. They show and plan; they neve
 
 This is an early version. If something looks different in game, the game is right.
 
+## What they are
+
+**Kobold's Candle** is one window for questing. The map and quest log keys open it.
+
+- **The map** shows who gives a quest, where to hand it in and where its objectives are.
+- **Your quests** sit beside the map, sorted by what is ready to hand in, what is left to do here and what is elsewhere.
+- **The zone you are in** is listed under the map: every quest you can take, its monsters, people, items, gathering spots and places.
+- **Search** finds a quest, creature, item or place by name.
+- **The Compendium** (`/candle wiki`) is a wiki inside the game: quests, creatures, items and gear, professions, classes and races, dungeons and raids, reputation and PvP.
+
+**Kobold's Shiny** is a profession tool that works from your own auction house scans.
+
+- **Level** plans the cheapest route from one skill to another for any profession.
+- **Craft** shows what each recipe costs to make, what it sells for and the profit.
+- **Shopping** turns a plan into one list of what to buy and the most to pay.
+- It also covers disenchanting, Waylaid Crates, Craftsman's Writs and a history of your own sales.
+
+Neither addon acts for you. Candle never accepts or hands in a quest, and Shiny never buys, posts or crafts.
+
 ## Install
 
 **Only want Candle?** Download [Kobold-Candle.zip](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Candle.zip). It includes all eight shared data folders. If you downloaded Everything instead, **skip the `KoboldsShiny` folder**. Keep `KoboldsCandle` and every folder starting with `KoboldDB`. If Shiny is already installed, disable it on the character selection screen.
@@ -30,9 +49,9 @@ Both addons add lines to the game's tooltips by default. Each has its own switch
 - **Shiny** adds auction prices, crafting costs and recipe information to item tooltips. In Shiny settings turn off **Tooltip lines** to hide them.
 - **Candle** adds quest progress and item effects. Use `/candle tips off` or clear **Quests and item effects in tooltips** under Settings → Tooltips. Use `/candle tips on` to restore them.
 
-### Try the new Compendium
+### Open the Compendium
 
-Type `/candle` for the main map and quest window. If you previously disabled the Hub, run `/candle hub on`. Run **`/candle redesign on`** to try the new Compendium. Use `/candle redesign off` to return to the previous layout.
+Type `/candle` for the main map and quest window. Type **`/candle wiki`** to open the Compendium or **`/candle wiki frostbolt`** to search. The redesigned Compendium is the only layout. Opening it turns the Hub back on if you previously disabled it.
 
 Quiet now shows chain markers. Quest names and level numbers start in **By level** colours. You can change both in Settings → Your quests. Spell calculations are estimates. When reporting a difference, include the spell rank, character level, bonuses and a screenshot of the game tooltip.
 

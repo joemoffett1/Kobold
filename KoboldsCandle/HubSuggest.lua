@@ -57,7 +57,6 @@ local function K() return NS.Skin end
 local function call(o, m, ...) return NS.Skin.call(o, m, ...) end
 local function caught(where, err) if isFn(NS.caught) then pcall(NS.caught, where, err) end end
 local function SV() return isTable(NS.SearchView) and NS.SearchView or nil end
-local function redesigned() return NS.CompendiumSearch and NS.Redesign.enabled() end
 local parchment = {
   hubPanel={.082,.064,.054},hubFrame={.42,.33,.21},hubWin={.082,.064,.054},
   hubText={.97,.87,.72},hubGold={1,.80,.45},hubDim={.79,.70,.58},hubFaint={.59,.51,.44}
@@ -160,7 +159,7 @@ local function rowOf(g, r, env, folded, includeSide)
     l.detail = tostring(z.word or "zone") .. (lv and (SEP .. lv) or "")
   end
   l.detail = r.reason or l.detail
-  if NS.CompendiumSearch and NS.Redesign.enabled() then
+  if NS.CompendiumSearch then
     l.destination,l.detail = NS.CompendiumSearch.destination(g,r,l.detail,env.side)
     l.icon = NS.CompendiumSearch.icon(g,r,l.icon)
     if g=="trainers" then
@@ -177,7 +176,7 @@ end
 --   | { kind = "note", text, dim } | { kind = "all", text }
 -- res nil: still searching (no rows of an older text to show).
 function HubSuggest.lines(res, env, text)
-  if NS.CompendiumSearch and NS.Redesign.enabled() then res=NS.CompendiumSearch.results(res,true) end
+  if NS.CompendiumSearch then res=NS.CompendiumSearch.results(res,true) end
   env = isTable(env) and env or {}
   local W = HubSuggest.WORDS
   local out = {}
@@ -227,7 +226,7 @@ function HubSuggest.lines(res, env, text)
     local n = isTable(res.found) and tonumber(res.found[g]) or 0
     if n > 0 and shown < HubSuggest.MAX then
       out[#out + 1] = { kind = "head", group = g, title = res.scopeLabel or gdef.title, n = n }
-      local per = redesigned() and o and o.wide and 5 or HubSuggest.PER
+      local per = o and o.wide and 5 or HubSuggest.PER
       local rows = S.rows(res, g, per)
       left = left - 1
       for i = 1, min(#rows, per, HubSuggest.MAX - shown - left) do
@@ -444,7 +443,7 @@ function startSearch(text)
   local surface = searchSurface()
   local filters = o.results and o.bar.filters or nil
   local folded = isFn(S.fold) and S.fold(trim(text)) or lower(trim(text))
-  local short = #folded < (redesigned() and 2 or S.MIN or 3) and shortName(S, trim(text))
+  local short = #folded < (2) and shortName(S, trim(text))
   -- (a short name's own offer stays up while it is looked for again: nothing is said in between)
   local keep = short and o.res and o.res.short and o.resText == text
   if not keep and (filters ~= o.filters or key ~= o.contextKey or surface ~= o.surface or o.scope ~= o.bar.scope or o.includeSide ~= o.bar.includeSide) then
@@ -455,7 +454,7 @@ function startSearch(text)
   local wide = surface == "page" or (surface == "results" and o.bar.fromBook)
   -- its own lane (M1-222): the results' search can run at the same time, and neither takes the other's buffers
   local opts = S.options(o.bar.scope, wide, o.bar.includeSide, filters)
-  if NS.CompendiumSearch and NS.Redesign.enabled() then opts.redesign=true end
+  if NS.CompendiumSearch then opts.redesign=true end
   opts.lane = "suggest"
   if short then return shortLook(S, text, env, opts) end
   local ok, job = pcall(S.start, text, env, opts)
@@ -825,7 +824,7 @@ local function room()
   local _, bw = call(o.box, "GetWidth")
   local w = o.types and 185 or min(Z.maxW, max(Z.minW, tonumber(bw) or 0))
   o.wide = bounds and bounds.w>=1100
-  if redesigned() and not o.types then w=o.wide and 640 or 520 end
+  if not o.types then w=o.wide and 640 or 520 end
   call(o.frame, "ClearAllPoints")
   if bounds and wf then
     local _, bl = call(o.box, "GetLeft")
@@ -834,7 +833,7 @@ local function room()
     w = min(w, bounds.w)
     local x = max(bounds.x, min(left, bounds.x + bounds.w - w))
     call(o.frame, "SetPoint", "TOPLEFT", wf, "TOPLEFT", x, -bounds.y)
-    return min(redesigned() and (o.wide and 460 or 380) or Z.maxH, bounds.h - Z.edge), w, x
+    return min((o.wide and 460 or 380), bounds.h - Z.edge), w, x
   end
   call(o.frame, "SetPoint", "TOPLEFT", o.box, "BOTTOMLEFT", 0, -Z.gap)
   return Z.maxH, w
@@ -949,13 +948,13 @@ function paint()
   local Z = HubSuggest.SIZE
   local res = (o.resText ~= nil) and o.res or nil
   if o.res and o.res.building then res = o.res end
-  if NS.CompendiumSearch and NS.Redesign.enabled() then res=NS.CompendiumSearch.results(res,true) end
+  if NS.CompendiumSearch then res=NS.CompendiumSearch.results(res,true) end
   local lines = {}
   local maxH, w, x = room()
   local Sk = K()
   local page = o.bar.model and o.bar.model.box == "wiki"
   local palette = page and (NS.HubBar and NS.HubBar.palette and NS.HubBar.palette() or Sk.MIDNIGHT) or Sk.C
-  if redesigned() then palette=parchment end
+  palette=parchment
   if o.palette ~= palette then
     o.palette = palette
     Sk.fill(o.bg, page and palette.hubPanel or palette.hubWin)
@@ -983,7 +982,7 @@ function paint()
     if not keep then o.selected = nil end
   end
   -- the pool keyed by each line's own key: a line kept from the last paint keeps its button
-  if redesigned() and not stale and not o.selected and not o.types then
+  if not stale and not o.selected and not o.types then
     for _,l in ipairs(lines) do
       if l.kind=="row" or l.action=="alt" then o.selected=keyOf(l) break end
     end
@@ -1275,20 +1274,20 @@ function HubSuggest.fromResults()
 end
 
 function HubSuggest.boxPressed()
-  if redesigned() and not o and not attach() then return false end
+  if not o and not attach() then return false end
   if o and o.types then HubSuggest.close("edit") end
   if not (o and o.box and o.frame) or HubSuggest.shown() or not HubSuggest.hasSeam() then return false end
   if not searchSurface() then return false end
   local okT, t = call(o.box, "GetText")
   local clean = trim(okT and t or "")
-  if redesigned() and clean=="" and NS.CompendiumSearch.hasRecents() then
+  if clean=="" and NS.CompendiumSearch.hasRecents() then
     o.text,o.recents,o.selected,o.res,o.resText="",true,nil,nil,nil
     return showList()
   end
   local S = SV()
   if not S then return false end
   local folded = isFn(S.fold) and S.fold(clean) or lower(clean)
-  local minimum = redesigned() and 2 or S.MIN or 3
+  local minimum = 2
   if #folded < minimum and not shortOpens(S, clean) then return false end
   o.text = clean
   if o.res and o.res.short and o.resText ~= clean then o.res, o.resText = nil, nil end
@@ -1370,11 +1369,11 @@ function HubSuggest.onText(text, user)
   local S = SV()
   local clean = trim(text)
   local folded = (S and isFn(S.fold)) and S.fold(clean) or lower(clean)
-  local minLetters = redesigned() and 2 or S and S.MIN or 3
+  local minLetters = 2
   local tooShort = not S or (#folded < minLetters and not shortOpens(S, clean))
   if clean == o.text and ((HubSuggest.shown() and sameContext()) or tooShort) then return end
   local changed = o.text ~= clean
-  if changed and redesigned() then o.selected=nil end
+  if changed then o.selected=nil end
   if changed then o.offset, o.grouped, o.overview = 0, nil, nil end
   o.text = clean
   -- what was said of a text too short to search says nothing of any other text: never kept up over the next one
@@ -1465,7 +1464,7 @@ end
 
 function HubSuggest.press(l)
   if not (isTable(l) and o) then return false end
-  if redesigned() and (l.kind=="all" or l.kind=="head" or l.action=="recent" or l.action=="clearRecent") then
+  if (l.kind=="all" or l.kind=="head" or l.action=="recent" or l.action=="clearRecent") then
     local text,scope=l.query or o.text,o.bar.scope
     if l.kind=="head" then scope=l.group=="quests" and "Quest" or l.scope end
     if l.action=="recent" then scope=l.recentScope end

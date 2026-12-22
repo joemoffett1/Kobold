@@ -2505,7 +2505,7 @@ local function register()
     build = function(id, variant, ctx)
       local picks = isTable(ctx) and isTable(ctx.picks) and ctx.picks or EMPTY
       -- The redesign owns its filters. Keep legacy saved searches on Query.
-      if NS.CompendiumQuestIndex and NS.Redesign.enabled() and not next(picks)
+      if NS.CompendiumQuestIndex and not next(picks)
         and NS.DB and NS.DB.questIds and NS.DB.quest then
         return NS.CompendiumQuestIndex(tableEnv())
       end

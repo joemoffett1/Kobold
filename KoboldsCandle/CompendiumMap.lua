@@ -4,7 +4,7 @@ local Map = {}
 NS.CompendiumMap = Map
 
 function Map.enabled()
-  return NS.Redesign and NS.Redesign.enabled() and NS.Hub.on() and NS.Hub.liveMap()
+  return NS.Hub.on() and NS.Hub.liveMap()
 end
 
 -- A log heading may be free text from the client. Only a known key is a link.
