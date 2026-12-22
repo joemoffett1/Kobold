@@ -25,6 +25,24 @@ This is an early version. If something looks different in game, the game is righ
 - **Search** finds a quest, creature, item or place by name.
 - **The Compendium** (`/candle wiki`) is a wiki inside the game: quests, creatures, items and gear, professions, classes and races, dungeons and raids, reputation and PvP.
 
+![Candle's window: the zone map with quest marks, your quests beside it and the zone's quests below](Screenshots/candle-quests-and-map.png)
+
+*Candle's main window: the map, your quests, and every quest of the zone.*
+
+![The Compendium's home page: a world map with zone levels, the zone you are in and the eight sections](Screenshots/compendium-home.png)
+
+*The Compendium's home page.*
+
+![A class page: the Shaman's spells by tree, with ranks, costs and damage for the chosen spell](Screenshots/compendium-class.png)
+
+*A class page: spells by tree, with every rank and what it does at your level.*
+
+![The gear finder: filters by slot, armour, weapon, quality and source above a list of matching items](Screenshots/compendium-gear-finder.png)
+
+*The gear finder.*
+
+The pictures are drawn by Candle's own code with a test character.
+
 **Kobold's Shiny** is a profession tool that works from your own auction house scans.
 
 - **Level** plans the cheapest route from one skill to another for any profession.
