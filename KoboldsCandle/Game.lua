@@ -2120,10 +2120,11 @@ onEvent("PLAYER_ENTERING_WORLD", function()
 end)
 onEvent("PLAYER_LOGIN", function() Game.invalidate() Game.saveChar() end)
 
--- The name index (Model.warmNames, review LG7) is built after login a slice of WARM_SLICE quests a frame, so the first
--- list does not pay for it at once. No game call: NS.after only. Stops for good on an error or when no timer can be
+-- The name index (Model.warmNames, review LG7) is built after login a slice of at most WARM_SLICE quests a frame.
+-- Expensive records yield early on the client's millisecond clock. Stops on an error or when no timer can be
 -- set (the first question then finishes the index as before); runs once per session.
 Game.WARM_SLICE = 300
+Game.WARM_MS = 1.5
 local warm = { started = false, done = false, failed = false, slices = 0 }
 function Game.warmState() return { started = warm.started, done = warm.done, failed = warm.failed, slices = warm.slices } end
 local function warmStep()
@@ -2134,7 +2135,18 @@ local function warmStep()
     local e = NS.env()
     local side = type(e) == "table" and e.side or nil
     if side ~= "H" and side ~= "A" then return "wait" end   -- the faction not read yet: a later frame
-    return M.warmNames(side, Game.WARM_SLICE)
+    local clock = rawget(_G, "debugprofilestop")
+    local expired
+    if type(clock) == "function" then
+      local read, start = pcall(clock)
+      if read and type(start) == "number" then
+        expired = function()
+          local good, now = pcall(clock)
+          return good and type(now) == "number" and now - start >= Game.WARM_MS
+        end
+      end
+    end
+    return M.warmNames(side, Game.WARM_SLICE, expired)
   end)
   if not ok then warm.failed = tostring(whole) return end
   if whole == "wait" then

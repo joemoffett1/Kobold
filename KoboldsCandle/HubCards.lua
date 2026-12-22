@@ -1872,6 +1872,9 @@ function V:planCard(card, w, keepIn)
             -- "Places on objectives" off: the place is not written; a press on the objective's own words shows it
             if placeOn then q.place = o.place else q.press = o.place end
           end
+          if not q.press and o.creature and NS.CompendiumMap and NS.CompendiumMap.enabled() then
+            q.press = {creature = o.creature, text = "Open creature beside map"}
+          end
         end
         q.after = after > 0 and (after + Z.countGap) or 0     -- the count and the bar's room, straight after the words
         q.tick = tickOn
@@ -1888,6 +1891,12 @@ function V:planCard(card, w, keepIn)
           q.h = max(q.h, M.height("place", "X", 1000))
         end
         fitObjective(q, bodyW)
+        if q.placeCut and NS.CompendiumMap and NS.CompendiumMap.enabled() then
+          q.placeY = q.h + Z.lineGap
+          q.h = q.placeY + M.height("place", "X", 1000)
+          q.placeCut = false
+          q.textW = max(1, min(ceil(q.wordsNat) + 1, q.wordsW))
+        end
         q.have, q.need = tonumber(o.have) or 0, tonumber(o.need) or 0
         y = y + Z.objGap
         q.y = y
@@ -1897,6 +1906,20 @@ function V:planCard(card, w, keepIn)
     end
   end
   planRewards(p, card, M)
+  -- In the redesigned log keep the title readable. When the amounts leave too
+  -- little room, give them a line below the objectives, keeping the track box fixed.
+  if p.rewardW and not p.slots and p.nameNat > p.nameW and NS.CompendiumMap and NS.CompendiumMap.enabled() then
+    p.rewardBelow = true
+    p.rewardY = y + Z.lineGap
+    y = p.rewardY + max(Z.reward, M.height(p.rewardFont, "X", 1000))
+    p.titleW = p.titleW + p.rewardW + Z.titleGap
+    if p.doneChip and p.nameNat > p.titleW then
+      p.doneBelow = true
+      p.titleW = p.titleW + M.width("done", HubCards.WORDS.done) + 2 * Z.badgePadX
+    end
+    p.nameW = min(ceil(p.nameNat) + 1, p.titleW)
+    if p.nameNat <= p.nameW then p.name = card.name end
+  end
   if p.rewardH then y = max(y, Z.cardPadY + p.rewardH) end
   p.h = ceil(y + Z.cardPadY + 1)                    -- +1: the texts sit one unit below their line's top
   return p
@@ -2158,6 +2181,8 @@ function V:mouseFor(wdg, it)
   local Z, p = HubCards.SIZE, it.plan
   if it.kind == "head" then
     mouse(wdg.f, self:whole(it, 0, it.h))
+  elseif it.kind == "zone" then
+    mouse(wdg.f, wdg.link ~= nil and self:whole(it, 0, it.h))
   elseif it.kind == "row" then
     local on = self:whole(it, 0, it.h)
     mouse(wdg.nameB, on)
@@ -2261,6 +2286,9 @@ function V:pressHandIn(card)
   releaseSearch()
   local h = isTable(card) and card.handIn
   if not isTable(h) then return end
+  if h.link and NS.CompendiumMap and not (h.at and isFn(IsShiftKeyDown) and IsShiftKeyDown()) then
+    if NS.CompendiumMap.beside(h.link.id, h.who) then return true end
+  end
   if isTable(h.at) then return self:showPlace(h.at, h.place or h.where or h.who) end
   local Hub = NS.Hub
   if isTable(h.link) and isTable(Hub) and isFn(Hub.go) then Hub.go(h.link.kind, h.link.id) end
@@ -2339,6 +2367,16 @@ function V:newMenu()
   })
   call(m.bar.frame, "SetWidth", 224)
   call(m.bar.frame, "SetPoint", "TOPLEFT", m.head, "BOTTOMLEFT", -2, -8)
+  if NS.CompendiumMap then
+    local label
+    m.full, label = newHug(f, "Full quest page", HubCards.FONT.chip, function()
+      local current = m.owner and questOf(m.owner)
+      if current and NS.CompendiumMap.enabled() and self:closeMenu() then
+        NS.Hub.go("quest", current.quest)
+      end
+    end)
+    call(label, "SetPoint", "TOPLEFT", m.bar.frame, "BOTTOMLEFT", 8, -7)
+  end
   function m.closed()
     menuOwner, m.owner = nil, nil
     m.bar:paint(nil, {})
@@ -2358,6 +2396,11 @@ function V:openMenu(owner, anchor, e, env)
   call(m.head, "SetText", tostring(e.name) .. "  #" .. e.quest) -- already tagged by the list model
   local height = m.bar:paint(e.quest, env, 224)
   local h = Skin().textHeight(m.head, "line") + 25 + height
+  if m.full then
+    local enabled = NS.CompendiumMap.enabled()
+    call(m.full, enabled and "Show" or "Hide")
+    if enabled then h = h + 28 end
+  end
   call(m.frame, "SetSize", 240, h)
   call(m.frame, "ClearAllPoints")
   if owner.item.y - self.off + h + 30 > self:viewH() then
@@ -2370,6 +2413,7 @@ function V:openMenu(owner, anchor, e, env)
   local ok, level = call(m.frame, "GetFrameLevel")
   if ok and type(level) == "number" then
     call(m.bar.frame, "SetFrameLevel", level + 1)
+    if m.full then call(m.full, "SetFrameLevel", level + 1) end
     for _, b in pairs(m.bar.btn) do call(b, "SetFrameLevel", level + 2) end
   end
 end
@@ -2649,10 +2693,18 @@ end
 
 -- a zone's small heading in the two groups elsewhere (M1-228: "Ready to hand in, elsewhere" too): the zone's name,
 -- its count against the name's right edge, a hairline from the count to the column's edge (each against the one
--- before: no width is guessed). No mouse.
+-- before: no width is guessed). Only resolved redesign zones are interactive.
 function V:new_zone()
   local Z, C = HubCards.SIZE, Skin().C
-  local w = { f = frame("Frame", self.body) }
+  local w = { f = frame("Button", self.body) }
+  call(w.f,"SetScript","OnClick",function()
+    if w.item and w.link and NS.CompendiumMap.enabled() then
+      releaseSearch()
+      NS.Redesign.activate(w.link)
+    end
+  end)
+  call(w.f,"SetScript","OnEnter",function() if w.link then Skin().ink(w.fs,C.hubBlue) end end)
+  call(w.f,"SetScript","OnLeave",function() Skin().ink(w.fs,C.hubTitle) end)
   w.fs = Skin().text(w.f, "line", C.hubTitle)                -- (M1-243, the mix) the title colour, no longer gold
   Skin().font(w.fs, HubCards.FONT.zone[1], HubCards.FONT.zone[2])
   call(w.fs, "SetWordWrap", false)
@@ -2672,6 +2724,8 @@ end
 
 function V:paint_zone(w, it)
   local z = it.zone
+  w.link = NS.CompendiumMap and NS.CompendiumMap.zoneLink(z.zone)
+  Skin().ink(w.fs,Skin().C.hubTitle)
   call(w.fs, "SetText", tostring(z.name or ""))
   call(w.n, "SetText", tostring(tonumber(z.n) or #(isTable(z.rows) and z.rows or {})))
   -- (M1-237) "Zone counts and rules" off: the zone's name alone
@@ -3138,6 +3192,9 @@ function V:new_card()
   if isFn(w.handB.SetScript) then
     w.handB:SetScript("OnEnter", function(me)
       local h = w.item and w.item.card.handIn
+      if h and h.link and NS.CompendiumMap and NS.CompendiumMap.enabled() then
+        return tip(me, { {text = "Open beside map" .. (h.at and " · Shift-click to show location" or ""), colour = Skin().C.hubGold} })
+      end
       tip(me, { { text = (isTable(h) and isTable(h.at)) and HubCards.WORDS.placeTip or HubCards.WORDS.pageTip, colour = Skin().C.hubGold } })
     end)
     w.handB:SetScript("OnLeave", untip)
@@ -3227,6 +3284,7 @@ function V:newWordsPress(o, w)
           local ok, shift = pcall(IsShiftKeyDown)
           if ok and (shift == true or shift == 1) then return end
         end
+        if q.press.creature then return NS.CompendiumMap.beside(q.press.creature, q.text) end
         self:showPlace(q.press.at, q.press.text)
       end)
     end)
@@ -3316,9 +3374,9 @@ function V:paint_card(w, it)
   paintCardLevel(w, p, w.x0, Z.cardPadY + 1)
   paintChain(w, p, w.name)
   local edgeX = 1 + Z.cardPadX + (p.track and (Z.trackBox + Z.clusterGap) or 0)
-    + (p.rewardW and (p.rewardW + Z.titleGap) or 0)
+    + (p.rewardW and (p.doneBelow or not p.rewardBelow) and (p.rewardW + Z.titleGap) or 0)
   call(w.doneFs, "ClearAllPoints")
-  call(w.doneFs, "SetPoint", "TOPRIGHT", w.f, "TOPRIGHT", -(edgeX + Z.badgePadX), -(Z.cardPadY + 3))
+  call(w.doneFs, "SetPoint", "TOPRIGHT", w.f, "TOPRIGHT", -(edgeX + Z.badgePadX), -((p.doneBelow and p.rewardY or Z.cardPadY) + 3))
   call(w.doneFs, p.doneChip and "Show" or "Hide")
   call(w.doneBg, p.doneChip and "Show" or "Hide")
   -- Rewards sit at the right end of the title, before the tracking check.
@@ -3437,7 +3495,7 @@ function V:paint_card(w, it)
     if q.place then
       call(o.place, "ClearAllPoints")
       call(o.place, "SetWordWrap", false)
-      call(o.place, "SetPoint", "TOPRIGHT", o.f, "TOPRIGHT", 0, 0)
+      call(o.place, "SetPoint", "TOPRIGHT", o.f, "TOPRIGHT", 0, -(q.placeY or 0))
       if q.placeCut then call(o.place, "SetPoint", "TOPLEFT", last, "TOPRIGHT", Z.placeGap, lastDy) end
       call(o.place, "SetText", q.place.text)
       call(o.placeB, "Show")

@@ -227,10 +227,10 @@ HubCardsData.SHOW_GROUPS = {
 HubCardsData.SHOW_ALWAYS = "Always shown: the quest's name, its objectives' words, a card's fold arrow, the headings, a timed quest's clock, Failed."
 HubCardsData.REWARDS = { { "all", "Every quest" }, { "ready", "Ready ones only" } }
 -- (M1-240) The start: what is OFF out of the box, and where what a quest gives is shown. The round's quiet set (the
--- log count, zone counts and rules, the chain mark, DONE, bars, finished objectives, tick boxes) and, in the owner's
+-- log count, zone counts and rules, DONE, bars, finished objectives, tick boxes) and, in the owner's
 -- words, "no rep or gold": reputation, the faction's name and money. With "ready ones only" a ready quest's line
 -- shows its experience and nothing else of what it gives; a quest that is not ready shows none.
-HubCardsData.START_OFF = { "count", "zcount", "chain", "done", "bar", "objdone", "tick", "rep", "faction", "money" }
+HubCardsData.START_OFF = { "count", "zcount", "done", "bar", "objdone", "tick", "rep", "faction", "money" }
 HubCardsData.START_REWARDS = "ready"
 -- "Quiet" is that start, by name (one table: the quick start cannot drift from what a fresh column shows)
 HubCardsData.QUIET_OFF = HubCardsData.START_OFF
@@ -253,7 +253,7 @@ local START_ON = {}
 for _, k in ipairs(HubCardsData.SHOW_KEYS) do START_ON[k] = true end
 for _, k in ipairs(HubCardsData.START_OFF) do START_ON[k] = false end
 -- with no saved settings: this session only, the same shape as the saved values, and THE SAME START (no entry is
--- the start: ten switches off, ready ones only; never "everything on"). In the game this path does not run: Core.lua
+-- the start: nine switches off, ready ones only; never "everything on"). In the game this path does not run: Core.lua
 -- gives NS.settings, NS.rdObj and NS.rdEnum, and the .toc loads it long before this file (were Core.lua not to load,
 -- the hub that draws the column would never start: its starter is Core's NS.onStart, Hub.lua). It is the path of a
 -- logic test, which loads this file without Core.lua (tests/lua/fixtures_logic.lua); tests/lua/hubstart_mock.lua
@@ -266,13 +266,11 @@ local showHeard = {}
 -- by the first answer that differs.
 local NONE = {}
 -- (M1-243) A table saved before the quest colours holds the old switch "Name in the level's colour" as
--- cardShow.colour. It is read once, as the first read meets it, and taken out: `true` (on) says "By level" for the
--- name (settings.cardNameColour = "level"), `false` (off: the plain ink, which is no choice now) takes the start,
--- Yellow. Out of the box that switch was on and saved nothing, so a player who never touched it gets the new start.
+-- cardShow.colour. Preserve an explicit opt-out as yellow unless the newer setting already exists.
 local function oldColour(s)
   local cs = isTable(s) and isTable(s.cardShow) and s.cardShow or nil
   if not cs or cs.colour == nil then return end
-  if cs.colour == true and s.cardNameColour == nil then s.cardNameColour = "level" end
+  if cs.colour == false and s.cardNameColour == nil then s.cardNameColour = "yellow" end
   cs.colour = nil
 end
 local function offs(make)
@@ -391,17 +389,17 @@ end
 -- The owner, on the hub's mix (M3-037): "we should allow colors for fritz on quest text to be yellow only or level
 -- based same with the quests level. default yellow all levels are variable." Two settings, in the Settings panel's
 -- row "Beside a quest's name" where the switch "Name in the level's colour" was:
---   Name colour    Yellow (the start) | By level      a quest's name in Friz: the cards and the All quests table
+--   Name colour    Yellow | By level (the start)      a quest's name in Friz: the cards and the All quests table
 --   Level colour   By level (the start) | Yellow      a quest's level: the cards, the one-line rows, the table
 -- Yellow is the game's quest yellow (Skin.colour("yellow")); By level is the colour the hub gave them before this
 -- ticket (the game's difficulty colour against the character's level). States are not levels and stay: a ready
 -- quest's green (the drawing file's), a repeatable's blue and the red of a quest you cannot take yet (View.mark's
 -- colour keys "blue" and "red" on a NAME). Saved for the account, only where the answer differs from the start:
---   settings.cardNameColour = "level"      settings.cardLevelColour = "yellow"
+--   settings.cardNameColour = "yellow"      settings.cardLevelColour = "yellow"
 -- Not part of the quick starts (Everything, Quiet and Bare say what is shown, not in what colour). A change is told
 -- through HubCardsData.onShow ("nameColour" / "levelColour"): the column and the table under the map paint again.
 HubCardsData.COLOURS = {
-  { key = "nameColour", label = "Name colour", saved = "cardNameColour", start = "yellow",
+  { key = "nameColour", label = "Name colour", saved = "cardNameColour", start = "level",
     values = { { "yellow", "Yellow" }, { "level", "By level" } } },
   { key = "levelColour", label = "Level colour", saved = "cardLevelColour", start = "level",
     values = { { "level", "By level" }, { "yellow", "Yellow" } } },
@@ -596,6 +594,7 @@ local function objectivesOf(r, q, env)
     local place = index and where[index] or nil
     out[#out + 1] = {
       objective = index,    -- same index as the map spot even when the log orders its lines differently
+      creature = index and q.objectives[index].kind == "npc" and o.kind == "kill" and o.id or nil,
       text = tostring(o.name or "Objective"), item = o.item,
       buy = o.item and try(NS.Where and NS.Where.vendorItem, o.item, env) or nil,
       count = type(o.text) == "string" and o.text or nil,          -- "14 / 15", "? / 5", "2 in bags"

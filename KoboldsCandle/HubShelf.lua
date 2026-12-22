@@ -407,6 +407,11 @@ local function pressRow(o, row, part, tabKey)
   local tab = tabKey or (o.model and o.model.tab or nil)     -- tabKey: a body's own tab (HubShelf.pickFromBody)
   local H = hub()
   if row.kind == "quest" then
+    if (part == "rep" or part == "from" or part == "where") and NS.CompendiumMap then
+      local link = NS.CompendiumMap.shelfLink(row, part)
+      if link and link.kind == "person" and NS.CompendiumMap.beside(link.id, link.name or row.from) then return true end
+      if link and goLink(link) then return true end
+    end
     local id = tonumber(row.id) or (isTable(row.link) and tonumber(row.link.id))
     if not (id and isTable(st) and isFn(st.openQuest)) then return false end
     said(o, "quest " .. id)
@@ -1779,10 +1784,23 @@ local function trackCell(o, p, row, box)
   return b
 end
 
+-- Reserve title and giver first. Scale their preferred widths with the
+-- measured face, leaving MIN and XP visible on compact normal type.
+local function questWidths(col, widths)
+  local wide = widths.min > 50
+  if col.key == "name" then col.min = wide and 260 or 198
+  elseif col.key == "from" then col.min, col.drop = wide and 183 or 130, false
+  elseif col.key == "where" then col.min = 250
+  elseif col.key == "money" then col.drop = 5.1
+  elseif col.key == "xp" then col.drop = 5 end
+end
+
 -- A list is kept per tab and quest view, with its sort and scroll position, for the session.
 local function listFor(o, m)
   -- (M1-090..092) each status list of the take tab is its own list (its own scroll place)
   local sig = sigOf(tostring(m.tab) .. (m.view and ("/" .. tostring(m.view)) or ""), m.columns)
+  local readable = m.tab == "take" and (not m.view or m.view == "take") and NS.CompendiumMap and NS.CompendiumMap.enabled()
+  if readable then sig = "compendium/" .. sig end
   -- A short giver result must never clamp the original list’s scroll or inherit its sort.
   if m.showing and m.tab == "take" then sig = "giver/" .. sig end
   local e = o.lists[sig]
@@ -1796,6 +1814,7 @@ local function listFor(o, m)
       e.faceEpoch = ep
       local W = HubShelf.levelWidths(o)
       for col, key in pairs(e.measured) do col.width = W[key] end
+      if readable then for _, col in ipairs(e.opts.columns) do questWidths(col, W) end end
       e.w = nil
     end
     return e
@@ -1807,6 +1826,10 @@ local function listFor(o, m)
     if isTable(c) then
       holders[i] = {}
       local col = copyColumn(holders[i], c, m.tab, m.view)
+      if readable then
+        questWidths(col, HubShelf.levelWidths(o))
+        if c.key == "rep" or c.key == "from" or c.key == "where" then col.kind = "link" end
+      end
       if m.view == "elsewhere" then
         -- Keep the next stop, progress and checkbox even on the smallest shelf.
         if c.key == "tracked" then col.control = function(p, r, box) return trackCell(o, p, r, box) end
@@ -1822,7 +1845,8 @@ local function listFor(o, m)
       if c.key == "name" and HubShelf.QUEST_TABS[m.tab] then
         local lv, mn = levelColumns(o)
         cols[#cols + 1] = lv
-        if m.view == "elsewhere" then mn.drop = 10 end
+        if m.view == "elsewhere" then mn.drop = 10
+        elseif readable then mn.drop = 4 end
         cols[#cols + 1] = mn
         measured[lv], measured[mn] = "lv", "min"
       end
@@ -1862,7 +1886,7 @@ local function listFor(o, m)
         return
       end
       if button ~= nil and button ~= "LeftButton" then return end
-      pressRow(o, r, key == "name" and "name" or "row")
+      pressRow(o, r, (key == "name" or (readable and (key == "rep" or key == "from" or key == "where"))) and key or "row")
     end,
   }
   e.list = WL.create(o.frame, e.opts)

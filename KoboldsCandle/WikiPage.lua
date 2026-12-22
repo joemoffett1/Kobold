@@ -3682,11 +3682,6 @@ function WP.pump(page, elapsed)
   end
   local work = W.work()
   if not work then return filtering end
-  if work.oneSlice then
-    local busy = W.stepWork()
-    if not busy and W.visit() == visit then W.refresh() end
-    return busy or filtering
-  end
   if pumpClock == nil then
     local f = rawget(_G, "debugprofilestop")
     pumpClock = isFn(f) and f or false
@@ -3700,12 +3695,19 @@ function WP.pump(page, elapsed)
     busy = W.stepWork()
     if visit and W.visit() ~= visit then return false end
     n = n + 1
+    -- Only batch independent slices when the client can measure the budget.
+    -- These jobs publish a complete index, never a partially built list.
+    if work.oneSlice and (not work.batch or not t0) then break end
     local over = false
     if t0 then
       local ok, t = pcall(pumpClock)
-      over = ok and type(t) == "number" and t - t0 >= WP.PUMP.ms
+      over = not ok or type(t) ~= "number" or t < t0 or t - t0 >= WP.PUMP.ms
     end
   until not busy or n >= WP.PUMP.steps or over
+  if work.oneSlice then
+    if not busy and W.visit() == visit then W.refresh() end
+    return busy or filtering
+  end
   page = isTable(page) and page or {}
   page.pumpT = (page.pumpT or 0) + (tonumber(elapsed) or 0)
   WP.pumped = (WP.pumped or 0) + n

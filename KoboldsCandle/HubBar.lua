@@ -77,8 +77,26 @@ HubBar.COORDS_OVER = 3     -- the first this many of HubBar.OVER go into More be
 HubBar.paints = 0
 
 local o = nil            -- the built bar (one window, one bar)
+-- One edit box and one set of buttons serve every view. Switch their ink in
+-- place, including changes made while the wiki stays on the same page.
+local warm
+function HubBar.palette()
+  local Sk=K()
+  if not (NS.Redesign and NS.Redesign.enabled and NS.Redesign.enabled()) then return Sk.MIDNIGHT end
+  if not warm then
+    warm=setmetatable({
+      hubBar={.070,.056,.047},hubWell={.039,.032,.026},
+      hubPanel={.115,.091,.073},hubPanel2={.145,.116,.090},
+      hubLine={.30,.245,.16},hubLine2={.19,.154,.104},
+      hubFrame={.49,.41,.25},hubDim={.72,.65,.52},
+      hubFaint={.61,.55,.45},hubText={.92,.86,.76},
+      hubGold={.91,.74,.43},close={.115,.095,.078},closeHover={.34,.18,.12}
+    },{__index=Sk.C})
+  end
+  return warm
+end
 local function colours()
-  return o and o.model and o.model.box == "wiki" and K().MIDNIGHT or K().C
+  return o and o.model and o.model.box == "wiki" and HubBar.palette() or K().C
 end
 local textFns = {}
 local arrowPiece = setmetatable({}, { __mode = "k" })   -- a crumb's small arrow -> its piece (our own frames)
@@ -329,7 +347,7 @@ local function crumbPiece(i)
   setScript(p.b, "OnEnter", function(me)
     local c = p.crumb
     if not (isTable(c) and c.open) then return end
-    Sk.ink(p.fs, C.hubGold)
+    Sk.ink(p.fs, colours().hubGold)
     tip(me, { { text = tostring(c.text) }, { text = c.zone and "Show this map." or "Open this page.", colour = C.hubDim } })
   end)
   setScript(p.b, "OnLeave", function()
@@ -971,6 +989,7 @@ end
 -- which is the one the list counted under, so the count the offer said is the count that opens (review F1).
 function HubBar.searchFor(text)
   text = NS.State.trim(text or "")
+  if NS.CompendiumSearch and NS.Redesign.enabled() then return NS.CompendiumSearch.open(text, o and o.scope) end
   local st = o and o.host and o.host.state
   if not (st and text ~= "") then return false end
   local s = o.submitted
@@ -1132,6 +1151,12 @@ local function buildTypeButton()
         call(me, "ClearFocus")
         sv.activate(sv.view.lines[sv.view.selected], "LeftButton")
         return
+      end
+      if NS.CompendiumSearch and NS.Redesign.enabled() then
+        local text=searchText()
+        call(me,"ClearFocus")
+        NS.HubSuggest.close("all results")
+        return NS.CompendiumSearch.open(text,o.scope)
       end
       NS.Hub.openResults(searchText(), o.scope)
       -- Capture the origin before Enter moves the window to Search. Refining there
@@ -1313,7 +1338,13 @@ function HubBar.build(parent, host)
   o.boxBg = Sk.rect(o.box, C.hubWell, "BACKGROUND", 1)
   call(o.boxBg, "SetAllPoints", o.box)
   o.boxEdge = Sk.edge(o.box, C.hubLine, "BORDER", 1)
-  hook(o.box, "OnEditFocusGained", function() Sk.edgeColour(o.boxEdge, C.hubGold) end)
+  hook(o.box, "OnEditFocusGained", function()
+    Sk.edgeColour(o.boxEdge, colours().hubGold)
+    local suggest=NS.HubSuggest
+    if o.warm and not o.restoring and suggest and suggest.boxPressed and searchText()=="" then
+      suggest.boxPressed()
+    end
+  end)
   hook(o.box, "OnEditFocusLost", function()
     Sk.edgeColour(o.boxEdge, colours().hubLine)
     if NS.SearchView and NS.SearchView.clearKeyTip then NS.SearchView.clearKeyTip() end
@@ -1576,7 +1607,7 @@ local function arrangeOnce()
   local leftEnd = Z.pad + Z.homeW + 6 + Z.sq + 4 + Z.sq + Z.gap
   local over = o.over or {}
   if o.showIndex and not over.questIndex then leftEnd = leftEnd + Z.near + o.questIndex.width() end
-  local rightW = Z.pad + Z.close + Z.gap
+  local rightW = Z.pad + (o.warm and Z.sq or Z.close) + Z.gap
   if not over.settings then rightW = rightW + Z.near + o.settings.width() end
   if (o.overK or 0) > 0 then rightW = rightW + Z.near + o.more.width() end
   if o.loot then rightW = rightW + Z.near + o.loot.width() end
@@ -1630,7 +1661,8 @@ local function arrangeOnce()
   -- A map that gives no coordinates (T.need's forms empty: a dungeon's own tiles) starts at 4 with none to place.
   local boxFloor, form, aboutShort, floorShort, words, slot = Z.boxMin, nil, false, false, nil, nil
   local tools, T = (m.where == "hub") and o.tools or nil, NS.HubMapTools
-  local canFold = (tools and o.dots and m.box ~= "wiki" and m.box ~= "small") and max(0, #texts - 1) or 0
+  local wikiBox = o.warm
+  local canFold = o.dots and (wikiBox or (tools and m.box ~= "wiki" and m.box ~= "small")) and max(0, #texts - 1) or 0
   local dotsW = canFold > 0 and measure(o.dots.fs, "wkCrumb", Z.crumbSize) or 0
   local function trail(k)                                      -- the trail's width with its first k crumbs behind "..."
     if k <= 0 then return natural end
@@ -1739,6 +1771,13 @@ local function arrangeOnce()
   end
   HubBar.view.form, HubBar.view.aboutShort, HubBar.view.boxFloor = form, aboutShort, boxFloor
   HubBar.view.floorShort, HubBar.view.words, HubBar.view.slot = floorShort, words, slot
+  local wikiWidth = 320 + 140 * min(1, max(0, (w - 938) / 500))
+  if wikiBox then
+    -- Studio caps the input at 460 beside its 100-wide type selector.
+    -- Spend spare width on the trail before folding any of its links.
+    while skip < canFold and trail(skip) + 240 > room do skip = skip + 1 end
+    wikiWidth = max(240,min(460 + Z.typeW,room-trail(skip)))
+  end
   if skip > 0 then
     -- the crumbs put away go with their arrows and the separators between them; "..." stands in their place
     local folded = trail(skip)
@@ -1750,7 +1789,7 @@ local function arrangeOnce()
   if m.box == "wiki" then
     -- The bar sits one unit inside the window on each side. Give the field its share
     -- before clipping measured crumbs. The same edit box stays focused across resizes.
-    boxW = 320 + 140 * min(1, max(0, (w - 938) / 500))
+    boxW = wikiWidth
   elseif m.box == "small" then
     boxW = min(Z.pageBox, max(120, room - 120))
   else
@@ -1758,7 +1797,7 @@ local function arrangeOnce()
   end
   boxW = floor(max(80, min(boxW, room)))
   call(o.box, "SetWidth", boxW)
-  local boxH = m.box == "wiki" and 30 or Z.boxH
+  local boxH = wikiBox and Z.boxH or (m.box == "wiki" and 30 or Z.boxH)
   call(o.box, "SetHeight", boxH)
   call(o.typeButton, "SetHeight", boxH - 2)
   call(o.typeEdge, "SetHeight", boxH - 2)
@@ -1997,6 +2036,7 @@ local function paintCrumbs(m)
     local p = crumbPiece(i)
     p.crumb = c
     if i > 1 then
+      Sk.ink(p.sep, C.hubFaint)
       call(p.sep, "ClearAllPoints")
       call(p.sep, "SetPoint", "LEFT", prev, "RIGHT", Z.crumbGap, 0)
       call(p.sep, "Show")
@@ -2011,6 +2051,7 @@ local function paintCrumbs(m)
     Sk.ink(p.fs, c.current and C.hubText or C.hubDim)
     local W = NS.WikiPage
     local text = tostring(c.text or "")
+    if o.warm and text=="Browse the Compendium" then text="Compendium" end
     if isTable(W) and isFn(W.safe) then local ok, s = pcall(W.safe, text) if ok and type(s) == "string" then text = s end end
     call(p.fs, "SetText", text)
     call(p.fs, "ClearAllPoints")
@@ -2054,26 +2095,54 @@ function HubBar.paint(frame, scopes, env)
   if not ok or not isTable(m) then caught("the hub's top bar (its model)", m) return end
   HubBar.paints = HubBar.paints + 1
   if m.where == "view" and o.host.state and o.host.state.view == "search" then m.box = "wiki" end
-  local changed = o.where ~= m.where or (o.model and o.model.box ~= m.box)
+  local modern = m.box=="wiki" and HubBar.palette()~=K().MIDNIGHT
+  -- Studio starts direct section entries at Compendium. Preserve the
+  -- contextual trail on nested views such as Classes and races > Shaman.
+  if modern and m.where=="page" and #m.crumbs==1 then
+    local leaf=m.crumbs[1]
+    if leaf.text~="Compendium" and leaf.text~="Browse the Compendium" and leaf.text~=NS.Wiki.TITLE then
+      table.insert(m.crumbs,1,{text="Compendium",page=true,open=true,link={kind="home"}})
+    end
+  end
+  local changed = o.where ~= m.where or (o.model and o.model.box ~= m.box) or modern~=o.warm
+  o.warm=modern
   o.model, o.where = m, m.where
   if changed then
     local Sk, C = K(), colours()
+    if modern and not o.homeIcon then
+      local ok,icon=call(o.home,"CreateTexture",nil,"ARTWORK")
+      if ok and icon then
+        call(icon,"SetSize",24,24)
+        call(icon,"SetPoint","CENTER",o.home,"CENTER",0,0)
+        local loaded,result=call(icon,"SetTexture","Interface\\Icons\\INV_Misc_Book_09")
+        if loaded and result~=false then o.homeIcon=icon else call(icon,"Hide") end
+      end
+    end
+    if o.homeIcon then
+      call(o.homeIcon,modern and "Show" or "Hide")
+      for _,tex in ipairs(o.book) do call(tex,modern and "Hide" or "Show") end
+    end
+    local size=modern and HubBar.SIZE.sq or HubBar.SIZE.close
+    call(o.close.b,"SetSize",size,size)
+    local ink=modern and C.hubDim or Sk.C.hubDim
+    call(o.glass,"SetVertexColor",ink[1],ink[2],ink[3],1)
+    for _,tex in ipairs(o.glassHandle) do Sk.fill(tex,ink) end
     Sk.fill(o.bg, C.hubBar)
     Sk.fill(o.rule, C.hubLine2)
     Sk.fill(o.boxBg, C.hubWell)
-    Sk.fill(o.typeBg, C.hubPanel2)
+    Sk.fill(o.typeBg, modern and C.hubPanel or C.hubPanel2)
     Sk.fill(o.typeEdge, C.hubLine)
     Sk.ink(o.typeLabel, m.where == "page" and C.hubText or C.hubGold)
     if o.sb.hint then Sk.ink(o.sb.hint, m.where == "page" and C.hubFaint or C.faint) end
     local _, focus = call(o.box, "HasFocus")
     Sk.edgeColour(o.boxEdge, focus and C.hubGold or C.hubLine)
-    for _, control in ipairs({o.back, o.fwd, o.settings, o.close, o.mapB}) do control.paint() end
+    for _, control in ipairs({o.back, o.fwd, o.settings, o.close, o.mapB, o.questIndex}) do control.paint() end
     if o.loot then o.loot.paint() end
   end
   setOn(o.back, m.canBack == true)
   setOn(o.fwd, m.canForward == true)
   local wiki = NS.Wiki
-  local showIndex = m.where == "hub" and isTable(wiki) and isFn(wiki.registered) and wiki.registered("quests") ~= nil
+  local showIndex = (m.where == "hub" or modern) and isTable(wiki) and isFn(wiki.registered) and wiki.registered("quests") ~= nil
   if o.showIndex ~= showIndex then
     o.showIndex = showIndex
     local idx = showIndex and not (o.over and o.over.questIndex)

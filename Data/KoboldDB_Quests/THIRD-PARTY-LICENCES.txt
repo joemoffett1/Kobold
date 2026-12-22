@@ -9,7 +9,7 @@ its permission notice stay with copies of its work, so here they are, whole.
 EG Link output (Efficient Games)
 https://github.com/JIVESCORP/eg-link-output-wowf
 
-Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); merged across client builds and reduced to facts by Kobold DB; its boss positions (where players' combat logs say a boss fight began) are merged across builds and thinned to one point per boss; its quest scan and its players' hand-ins are used as evidence for the mark "not in the game yet"; its creature numbers, XP per kill, flight times and durability are merged across builds with the counts behind them (P3-057).
+Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); merged across client builds and reduced to facts by Kobold DB; its boss positions (where players' combat logs say a boss fight began) are merged across builds and thinned to one point per boss; its quest scan and its players' hand-ins are used as evidence for the mark "not in the game yet"; its creature numbers, XP per kill, flight times and durability are merged across builds with the counts behind them (P3-057); its players' supply crate hand-ins give the silver of the crates we have not handed in ourselves (P3-095).
 
 Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/

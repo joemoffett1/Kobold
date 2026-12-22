@@ -98,6 +98,27 @@ function CD.ability(id, variant)
       and a.name:find("%S") and isTable(a.members) and isTable(a.members[1]) and a.members[1].id == a.id
       and not hidden("spell", a.id)) then return end
   local selected = variant == nil and a.id or tonumber(variant)
+  -- Trainer/book IDs remain the navigation keys. Some families begin with
+  -- a talent or quest rank that the lesson index does not contain.
+  local data = NS.CompendiumSpellData
+  local first = data and data.first and data.first[a.id]
+  if first and a.members[1].rank == 2 and not hidden("spell", first) then
+    local r = data.get(first)
+    if r and r.class_id == a.class and r.name == a.name and r.base_id == a.id then
+      local member = { id=first, subtext=r.rank, rank=1, icon=r.icon, level=r.level,
+        cast_ms=r.cast_ms, cooldown_ms=r.cooldown_ms, category_cooldown_ms=r.category_cooldown_ms,
+        races=a.members[1].races, races_hi=a.members[1].races_hi, talentGate=r.talent_gate==1 }
+      -- Mana Tide's spell-level 1 is a placeholder. Acquisition requires
+      -- points in Restoration and can vary with the character's progression.
+      if first == 16190 then member.level=nil end
+      local copy = {}
+      for k,v in pairs(a) do copy[k]=v end
+      copy.members={member}
+      for _,v in ipairs(a.members) do copy.members[#copy.members+1]=v end
+      a=copy
+      if not variant then selected=first end
+    end
+  end
   for _, m in ipairs(a.members) do
     if isTable(m) and m.id and m.id == selected and not hidden("spell", selected) then return a, m end
   end

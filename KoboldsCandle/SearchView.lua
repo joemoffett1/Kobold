@@ -1570,7 +1570,9 @@ function SV.start(text, env, opts)
     probe = isTable(opts) and opts.probe == true or nil }, Job)
   local asId = tonumber(nameText)
   local qa = asId and Q(asId, side) or nil
-  if #qf < SV.MIN and not qa and not res.toks then res.short = true job.done = true return job end
+  if res.opts and res.opts.redesign then job.numeric = asId end
+  local minimum = res.opts and res.opts.redesign and 2 or SV.MIN
+  if #qf < minimum and not qa and not res.toks and not job.numeric then res.short = true job.done = true return job end
   SV.fresh()                                   -- a part loaded late, or hidden() appeared: built again first
   if not SV.ready(side) then res.building = true job.done = true return job end
   local ck = side .. (wide and "\1w" or pages and "\1p" or "") .. "\0" .. raw
@@ -1591,6 +1593,7 @@ function SV.start(text, env, opts)
         quests = {}, items = {}, people = {} }
     end
   end
+  if res.opts and res.opts.redesign then ck = ck .. "\7redesign" end
   job.ck = ck
   local hit = SV.cache[ck]
   if hit then job.res, job.done, job.cached = hit, true, true return job end
@@ -1609,7 +1612,7 @@ function SV.start(text, env, opts)
   job.nq = #job.names
   res.src = { o = job.o, w = world, names = job.names, nq = job.nq, ws = job.ws, env = env }
   if qa and F and not SKs.test(F, 1, asId, tonumber(qa.level) or 0, SV.fold(qa.name)) then
-    if #qf < SV.MIN then job.done = true return job end
+    if #qf < minimum and not job.numeric then job.done = true return job end
     qa = nil
   end
   if qa and job.o.byId[asId] then
@@ -1624,7 +1627,7 @@ function SV.start(text, env, opts)
       res.hiddenId = asId
     end
     -- a short number (fewer than SV.MIN letters) finds only that quest: no name is searched for "12"
-    if #qf < SV.MIN then
+    if #qf < minimum and not job.numeric then
       res.found.quests, res.listed.quests = #res.quests, #res.quests
       res.sel = { quests = {}, people = {}, items = {}, zones = {} }
       job.done = true
@@ -1632,7 +1635,7 @@ function SV.start(text, env, opts)
     end
   end
   job.hidden0 = res.hidden
-  scanFrom(job, true)
+  scanFrom(job, not job.numeric)
   return job
 end
 
@@ -1693,7 +1696,7 @@ local function makeRow(res, g, c)
     local j = c - S.nq
     id, f, f2, rk = S.w.id[j], S.w.nm[j], S.w.nm2[j], S.w.rk[j]
   end
-  local s = rankOf(f, f2, qf, ws) or 4
+  local s = res.opts and res.opts.redesign and tonumber(qf)==id and -1 or rankOf(f, f2, qf, ws) or 4
   local o = S.o
   if g == "quests" then
     if not lv then local q = Q(id, side) lv = q and tonumber(q.level) or nil end
@@ -1857,7 +1860,9 @@ function Job:step(budget, ms)
         f, f2 = nm[j], nm2[j]
       end
       local hit
-      if nw == 1 then
+      if self.numeric then
+        hit = c > nq and world.id[c - nq] == self.numeric
+      elseif nw == 1 then
         hit = (f and find(f, w1, 1, true)) or (f2 and find(f2, w1, 1, true))
       else
         hit = allWords(f, ws, nw) or allWords(f2, ws, nw)
@@ -1872,7 +1877,7 @@ function Job:step(budget, ms)
       out.done = true
       self.lane.last = out
       -- a probe's scan is of no text the player typed: the next letter still narrows from the player's own last scan
-      if not self.probe then lastScan = out end
+      if not self.probe then lastScan = not self.numeric and out or nil end
       SV.stats.scans = SV.stats.scans + 1
       if self.narrowed then SV.stats.narrowed = SV.stats.narrowed + 1 end
       self.stage = "select"
@@ -1919,6 +1924,9 @@ function Job:step(budget, ms)
         if kind == 1 then local e = o.byId[id] qside = e and e.side end
       end
       local take = not w.skip[kind]
+      if take and kind == 5 and res.opts and res.opts.redesign then
+        take = NS.CompendiumReputation and NS.CompendiumReputation.allowed(id)
+      end
       local g = kind
       if kind > 4 and kind ~= SV.KIND.spell and not self.pages then take = false end
       if take and SV.WIKI_KIND_WIDE[GROUP[kind]] then take = SV.pageAvailable(GROUP[kind], id) end

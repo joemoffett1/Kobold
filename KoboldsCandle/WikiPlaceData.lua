@@ -902,11 +902,18 @@ local function npcIds()
 end
 
 local scans, scanOrder = {}, {}
-local function rowOf(id, s, map)
+local function rowOf(id, s, map, metadataOnly)
   local h, a, e = spawnField(s)
   if not a then return nil end
-  local flat, n = pointsOn(s, a, e, map)
-  if not flat then return nil end
+  local flat, n
+  if metadataOnly then
+    -- Classification needs a matching map, never the coordinate array.
+    local p = find(s, "[{,]" .. map .. ":%[", a)
+    if not p or (e and p > e) then return nil end
+  else
+    flat, n = pointsOn(s, a, e, map)
+    if not flat then return nil end
+  end
   local k = kindOf(id)
   local r = { id = id, name = h[1], title = h[2], minLevel = h[3], maxLevel = h[4], rank = h[5], side = h[6],
     flags = h[7] or 0, points = n, pts = flat }
@@ -971,11 +978,11 @@ local function namedOn(id, s, map)
   end
 end
 
-function PD.creatureAt(id, map)
+function PD.creatureAt(id, map, metadataOnly)
   if not id or not map or hiddenOf("creature", id) then return nil end
   local raw = rawOf("quests", "npcs")
   if not raw then return nil end
-  if type(raw[id]) == "string" then return rowOf(id, raw[id], map) end
+  if type(raw[id]) == "string" then return rowOf(id, raw[id], map, metadataOnly) end
   local names = rawOf("compendium", "creature")
   if names and type(names[id]) == "string" then return namedOn(id, names[id], map) end
 end

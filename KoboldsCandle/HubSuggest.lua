@@ -57,6 +57,11 @@ local function K() return NS.Skin end
 local function call(o, m, ...) return NS.Skin.call(o, m, ...) end
 local function caught(where, err) if isFn(NS.caught) then pcall(NS.caught, where, err) end end
 local function SV() return isTable(NS.SearchView) and NS.SearchView or nil end
+local function redesigned() return NS.CompendiumSearch and NS.Redesign.enabled() end
+local parchment = {
+  hubPanel={.082,.064,.054},hubFrame={.42,.33,.21},hubWin={.082,.064,.054},
+  hubText={.97,.87,.72},hubGold={1,.80,.45},hubDim={.79,.70,.58},hubFaint={.59,.51,.44}
+}
 
 -- Preview density. The scrollable list itself includes every matching result.
 HubSuggest.PER = 3            -- per kind at the top of the mixed overview
@@ -155,6 +160,14 @@ local function rowOf(g, r, env, folded, includeSide)
     l.detail = tostring(z.word or "zone") .. (lv and (SEP .. lv) or "")
   end
   l.detail = r.reason or l.detail
+  if NS.CompendiumSearch and NS.Redesign.enabled() then
+    l.destination,l.detail = NS.CompendiumSearch.destination(g,r,l.detail,env.side)
+    l.icon = NS.CompendiumSearch.icon(g,r,l.icon)
+    if g=="trainers" then
+      local place=S.placeOf(r.id,env)
+      if place.zone then l.zone=place.zone end
+    end
+  end
   l.text, l.lit = HubSuggest.lit(l.name, folded)
   return l
 end
@@ -164,12 +177,13 @@ end
 --   | { kind = "note", text, dim } | { kind = "all", text }
 -- res nil: still searching (no rows of an older text to show).
 function HubSuggest.lines(res, env, text)
+  if NS.CompendiumSearch and NS.Redesign.enabled() then res=NS.CompendiumSearch.results(res,true) end
   env = isTable(env) and env or {}
   local W = HubSuggest.WORDS
   local out = {}
   local typed = tostring(text or "")
   local allLine = { kind = "all", text = W.all:format(typed) }
-  if not isTable(res) then
+  if not isTable(res) or res.preparing then
     out[1] = { kind = "note", text = W.searching, dim = true }
     out[2] = allLine
     return out
@@ -187,7 +201,7 @@ function HubSuggest.lines(res, env, text)
   end
   local S = SV()
   local total = (S and isFn(S.total)) and S.total(res) or 0
-  if total == 0 then
+  if total == 0 and not res.additional then
     -- Nothing found (M1-197): the Search's own lines (SV.missLines: quests left out and the way to see them, the
     -- menus that narrowed it, other names that do find something), then the last line as always: Enter still opens
     -- the full results. Here every one is a note: the heading (heading = true), the help, and a name offered with
@@ -206,16 +220,17 @@ function HubSuggest.lines(res, env, text)
     return out
   end
   local shown, left = 0, 0
-  for _, group in ipairs(HubSuggest.GROUPS) do if (res.found[group.key] or 0) > 0 then left = left + 1 end end
-  local groups, exactOnly = S.suggestGroups(res, HubSuggest.GROUPS)
+  for _, group in ipairs(res.groups or HubSuggest.GROUPS) do if (res.found[group.key] or 0) > 0 then left = left + 1 end end
+  local groups, exactOnly = S.suggestGroups(res, res.groups or HubSuggest.GROUPS)
   for _, gdef in ipairs(groups) do
     local g = gdef.key
     local n = isTable(res.found) and tonumber(res.found[g]) or 0
     if n > 0 and shown < HubSuggest.MAX then
       out[#out + 1] = { kind = "head", group = g, title = res.scopeLabel or gdef.title, n = n }
-      local rows = S.rows(res, g, HubSuggest.PER)
+      local per = redesigned() and o and o.wide and 5 or HubSuggest.PER
+      local rows = S.rows(res, g, per)
       left = left - 1
-      for i = 1, min(#rows, HubSuggest.PER, HubSuggest.MAX - shown - left) do
+      for i = 1, min(#rows, per, HubSuggest.MAX - shown - left) do
         if shown >= HubSuggest.MAX then break end
         if exactOnly[g] and rows[i].score > 0 then break end
         local okR, l = pcall(rowOf, g, rows[i], env, res.folded, res.includeSide)
@@ -429,7 +444,7 @@ function startSearch(text)
   local surface = searchSurface()
   local filters = o.results and o.bar.filters or nil
   local folded = isFn(S.fold) and S.fold(trim(text)) or lower(trim(text))
-  local short = #folded < (S.MIN or 3) and shortName(S, trim(text))
+  local short = #folded < (redesigned() and 2 or S.MIN or 3) and shortName(S, trim(text))
   -- (a short name's own offer stays up while it is looked for again: nothing is said in between)
   local keep = short and o.res and o.res.short and o.resText == text
   if not keep and (filters ~= o.filters or key ~= o.contextKey or surface ~= o.surface or o.scope ~= o.bar.scope or o.includeSide ~= o.bar.includeSide) then
@@ -440,6 +455,7 @@ function startSearch(text)
   local wide = surface == "page" or (surface == "results" and o.bar.fromBook)
   -- its own lane (M1-222): the results' search can run at the same time, and neither takes the other's buffers
   local opts = S.options(o.bar.scope, wide, o.bar.includeSide, filters)
+  if NS.CompendiumSearch and NS.Redesign.enabled() then opts.redesign=true end
   opts.lane = "suggest"
   if short then return shortLook(S, text, env, opts) end
   local ok, job = pcall(S.start, text, env, opts)
@@ -453,6 +469,13 @@ function startSearch(text)
   end
   o.job = job
   if job.done then o.res, o.resText = job.res, text end
+end
+
+-- The base index knows nothing about supplemental matches. Avoid a full
+-- spelling scan after a successful trainer, talent, recipe or trade lookup.
+local function wantsCorrection(S,res)
+  if not S.fixWanted(res) then return false end
+  return not (res.opts and res.opts.redesign and NS.CompendiumSearch.results(res,true).additional)
 end
 
 -- one bounded piece of work a frame: the index a slice, else the search a step
@@ -499,6 +522,8 @@ local function work(t0)
       o.res, o.resText = o.job.res, o.text
     end
     more = true
+  elseif o.res and o.res.opts and o.res.opts.redesign and NS.CompendiumSearch.prepare(o.res) then
+    more = true
   elseif o.fix then
     -- the look for other names after a miss (M1-197; SearchView's SV.fixStart): a slice a frame, in its own lane
     local fix = o.fix
@@ -510,7 +535,7 @@ local function work(t0)
     end
     if done then o.fix = nil end
     more = true
-  elseif o.res and o.resText == o.text and S.fixWanted(o.res) then
+  elseif o.res and o.resText == o.text and wantsCorrection(S,o.res) then
     o.fix = S.fixStart(o.res, o.env, "suggest")
     more = true
   end
@@ -525,8 +550,9 @@ end
 local function settled()
   if not o then return o end
   if o.building or (o.job ~= nil and not o.job.done) or o.fix then return false end
+  if o.res and o.res.opts and o.res.opts.redesign and NS.CompendiumSearch.pending(o.res) then return false end
   local S = SV()
-  return not (S and o.res and o.resText == o.text and S.fixWanted(o.res))
+  return not (S and o.res and o.resText == o.text and wantsCorrection(S,o.res))
 end
 
 -- the list's OnUpdate: work only while the list shows; a repaint when the search is whole
@@ -601,6 +627,11 @@ local function newLine()
   local b = CreateFrame("Button", nil, o.frame)
   local p = { b = b }
   p.bg = Sk.rect(b, C.hubGold, "BACKGROUND", 0, 0.17)
+  p.edge = Sk.rect(b, C.hubGold, "ARTWORK")
+  call(p.edge, "SetPoint", "TOPLEFT", b, "TOPLEFT", 0, 0)
+  call(p.edge, "SetPoint", "BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+  call(p.edge, "SetWidth", 3)
+  call(p.edge, "Hide")
   call(p.bg, "SetAllPoints", b)
   call(p.bg, "Hide")
   p.highlight = Sk.rect(b, C.hubGold, "HIGHLIGHT", 0, 0.13)
@@ -665,6 +696,10 @@ local function paintLine(p, l, y, w, live)
   if p.line ~= l and keyOf(p.line) ~= keyOf(l) then p.down = nil end
   p.line, p.key, p.live = l, keyOf(l), live
   local h = heightOf(l)
+  local native=C==parchment
+  call(p.edge,"SetShown",native and live and p.key==o.selected)
+  if native and l.kind=="head" then Sk.fill(p.bg,{.16,.13,.11})
+  else Sk.fill(p.bg,C.hubGold,.17) end
   call(p.b, "ClearAllPoints")
   call(p.b, "SetPoint", "TOPLEFT", o.frame, "TOPLEFT", 1, -y)
   call(p.b, "SetPoint", "TOPRIGHT", o.frame, "TOPRIGHT", o.scrollable and -11 or -1, -y)
@@ -687,14 +722,14 @@ local function paintLine(p, l, y, w, live)
     call(p.icon, "SetTexture", icon)
     call(p.icon, "SetAlpha", l.grey and 0.45 or 1)
     call(p.icon, "Show")
-    Sk.font(p.name, "body", 13)
+    Sk.font(p.name, native and "line" or "body", 13)
     if l.grey then Sk.ink(p.name, C.hubFaint)
     elseif l.group == "items" and type(l.quality) == "number" and isFn(Sk.qualityColour) then
       local r, g, b = Sk.qualityColour(l.quality)
       call(p.name, "SetTextColor", r, g, b, 1)
     else Sk.ink(p.name, C.hubText) end
     call(p.name, "SetText", l.text or l.name or "")
-    call(p.detail, "SetText", l.detail or "")
+    call(p.detail, "SetText", (l.detail or "")..(l.group=="trainers" and l.zone and HubSuggest.SEP..l.zone or ""))
     call(p.detail, "Show")
     call(p.name, "SetPoint", "LEFT", p.icon, "RIGHT", Z.iconGap, 0)
     -- Use room left by a short detail for long names, still reserving space for
@@ -715,12 +750,24 @@ local function paintLine(p, l, y, w, live)
     call(p.bg, "Show")
     Sk.font(p.name, "pgLabel", 11)
     Sk.ink(p.name, C.hubGold)
-    call(p.name, "SetText", upper(tostring(l.title)) .. "  " .. tostring(l.n) .. (l.start and l.start > 1 and "  (continued)" or ""))
-    call(p.detail, "SetText", l.scope and "See all" or "All types")
+    call(p.name, "SetText", (native and l.title or upper(tostring(l.title))) .. "  " .. tostring(l.n) .. (l.start and l.start > 1 and "  (continued)" or ""))
+    call(p.detail, "SetText", native and l.group=="quests" and "All quests >" or
+      l.scope and (native and ("All "..l.n.." >") or "See all") or "All types")
     call(p.detail, "SetPoint", "RIGHT", p.b, "RIGHT", -Z.padX, 0)
     call(p.detail, "Show")
     call(p.name, "SetPoint", "LEFT", p.b, "LEFT", Z.padX, 0)
     call(p.name, "SetPoint", "RIGHT", p.detail, "LEFT", -8, 0)
+  elseif native and l.kind=="all" then
+    call(p.icon,"Hide")
+    Sk.font(p.name,"pgSub")
+    Sk.ink(p.name,C.hubDim)
+    call(p.name,"SetText","Up / Down   Move       Enter   Open       Esc   Close")
+    call(p.name,"SetPoint","LEFT",p.b,"LEFT",Z.padX,0)
+    call(p.detail,"SetText","See all "..o.total.." >")
+    call(p.detail,"SetPoint","RIGHT",p.b,"RIGHT",-Z.padX,0)
+    Sk.ink(p.detail,C.hubGold)
+    call(p.detail,"Show")
+    call(p.name,"SetPoint","RIGHT",p.detail,"LEFT",-10,0)
   elseif l.miss then
     -- A search that found nothing (M1-197), as the chosen mock-up draws it and as the results draw it: a gold
     -- heading with air above it, the help in the second-rank colour, what can be pressed in the link colour (the
@@ -777,6 +824,8 @@ local function room()
   end
   local _, bw = call(o.box, "GetWidth")
   local w = o.types and 185 or min(Z.maxW, max(Z.minW, tonumber(bw) or 0))
+  o.wide = bounds and bounds.w>=1100
+  if redesigned() and not o.types then w=o.wide and 640 or 520 end
   call(o.frame, "ClearAllPoints")
   if bounds and wf then
     local _, bl = call(o.box, "GetLeft")
@@ -785,7 +834,7 @@ local function room()
     w = min(w, bounds.w)
     local x = max(bounds.x, min(left, bounds.x + bounds.w - w))
     call(o.frame, "SetPoint", "TOPLEFT", wf, "TOPLEFT", x, -bounds.y)
-    return min(Z.maxH, bounds.h - Z.edge), w, x
+    return min(redesigned() and (o.wide and 460 or 380) or Z.maxH, bounds.h - Z.edge), w, x
   end
   call(o.frame, "SetPoint", "TOPLEFT", o.box, "BOTTOMLEFT", 0, -Z.gap)
   return Z.maxH, w
@@ -818,7 +867,7 @@ local function overview(res, roomH)
       space = space - heightOf(l)
     end
   end
-  local groups = S.suggestGroups(res, HubSuggest.GROUPS)
+  local groups = S.suggestGroups(res, res.groups or HubSuggest.GROUPS)
   for _, g in ipairs(groups) do append(g, 1, seen[g.key] or 0) end
   local initial = total
   for _, g in ipairs(groups) do
@@ -851,7 +900,8 @@ local function visibleLines(res, roomH)
       if remaining < Z.head + Z.row or at >= limit then break end
       local g = run.g.key
       local head = { kind = "head", group = g, n = res.found[g], title = res.scopeLabel or run.g.title,
-        start = run.from, scope = not res.scope and HubSuggest.scopes[g] or nil }
+        start = run.from, scope = not res.scope and (HubSuggest.scopes[g] or
+          ({recipes="Item",boards="Profession",bosses="Instances",trainers="NPC",talents="Spell"})[g]) or nil }
       out[#out + 1] = head
       remaining = remaining - Z.head
       while at < run.base + run.n and remaining >= Z.row and at < limit do
@@ -899,36 +949,45 @@ function paint()
   local Z = HubSuggest.SIZE
   local res = (o.resText ~= nil) and o.res or nil
   if o.res and o.res.building then res = o.res end
+  if NS.CompendiumSearch and NS.Redesign.enabled() then res=NS.CompendiumSearch.results(res,true) end
   local lines = {}
   local maxH, w, x = room()
   local Sk = K()
   local page = o.bar.model and o.bar.model.box == "wiki"
-  local palette = page and Sk.MIDNIGHT or Sk.C
+  local palette = page and (NS.HubBar and NS.HubBar.palette and NS.HubBar.palette() or Sk.MIDNIGHT) or Sk.C
+  if redesigned() then palette=parchment end
   if o.palette ~= palette then
     o.palette = palette
     Sk.fill(o.bg, page and palette.hubPanel or palette.hubWin)
     Sk.edgeColour(o.edge, page and palette.hubFrame or palette.hubGold)
   end
   o.maxOffset, o.last, o.total = 0, 0, 0
-  if o.types then
+  if o.recents then
+    lines=NS.CompendiumSearch.recentLines()
+  elseif o.types then
     for _, t in ipairs(NS.SearchKeys.SCOPES) do
       if NS.SearchKeys.scopeAvailable(t.key) then
         lines[#lines + 1] = { kind = "type", text = t.label, scope = t.key }
       end
     end
-  elseif res and res.listed and SV().total(res) > 0 then
+  elseif res and res.listed and (res.additional or SV().total(res) > 0) then
     lines = visibleLines(res, maxH)
   else
     lines = HubSuggest.fit(HubSuggest.lines(res, o.env, o.text), maxH)
   end
   o.scrollable = o.maxOffset > 0
-  local stale = not o.types and o.resText ~= nil and o.resText ~= o.text and not (o.res and o.res.building)
+  local stale = not o.types and not o.recents and o.resText ~= nil and o.resText ~= o.text and not (o.res and o.res.building)
   if o.selected and not stale and (o.types or (res and not res.building)) then
     local keep = false
     for _, l in ipairs(lines) do if keyOf(l) == o.selected then keep = true break end end
     if not keep then o.selected = nil end
   end
   -- the pool keyed by each line's own key: a line kept from the last paint keeps its button
+  if redesigned() and not stale and not o.selected and not o.types then
+    for _,l in ipairs(lines) do
+      if l.kind=="row" or l.action=="alt" then o.selected=keyOf(l) break end
+    end
+  end
   local byKey, used, free = {}, {}, {}
   for _, p in ipairs(o.pool) do if p.key and p.b then byKey[p.key] = byKey[p.key] or p end end
   local pick = {}
@@ -1054,7 +1113,7 @@ local function onClose(why)
   HubSuggest.stats.closes[tostring(why)] = (HubSuggest.stats.closes[tostring(why)] or 0) + 1
   HubSuggest.view.shown = false
   o.lostOnPress, o.types, o.selected, HubSuggest.view.selected = nil, nil, nil, nil
-  o.overview, o.results = nil, nil
+  o.overview, o.results, o.recents = nil, nil, nil
   tickOff()
   -- the fallback for a window without the seam (the box under the catcher): a click on the box closes the list as
   -- "outside"; the pointer over the box opens it again. With the seam the box is above the catcher and a click on it
@@ -1216,19 +1275,25 @@ function HubSuggest.fromResults()
 end
 
 function HubSuggest.boxPressed()
+  if redesigned() and not o and not attach() then return false end
   if o and o.types then HubSuggest.close("edit") end
   if not (o and o.box and o.frame) or HubSuggest.shown() or not HubSuggest.hasSeam() then return false end
   if not searchSurface() then return false end
   local okT, t = call(o.box, "GetText")
   local clean = trim(okT and t or "")
+  if redesigned() and clean=="" and NS.CompendiumSearch.hasRecents() then
+    o.text,o.recents,o.selected,o.res,o.resText="",true,nil,nil,nil
+    return showList()
+  end
   local S = SV()
   if not S then return false end
   local folded = isFn(S.fold) and S.fold(clean) or lower(clean)
-  if #folded < (S.MIN or 3) and not shortOpens(S, clean) then return false end
+  local minimum = redesigned() and 2 or S.MIN or 3
+  if #folded < minimum and not shortOpens(S, clean) then return false end
   o.text = clean
   if o.res and o.res.short and o.resText ~= clean then o.res, o.resText = nil, nil end
   -- a place's short name: looked for out of sight; the list opens by itself once there is a place to offer
-  if #folded < (S.MIN or 3) and shortName(S, clean) then
+  if #folded < minimum and shortName(S, clean) then
     o.res, o.resText = nil, nil
     return startSearch(clean) == "short"
   end
@@ -1294,6 +1359,7 @@ end
 -- What the box holds now (NS.HubBar.onText): typed by the player -> the list follows; set by the addon -> nothing
 function HubSuggest.onText(text, user)
   if user ~= true then return end
+  if o then o.recents=nil end
   if o and o.types then HubSuggest.close("typing") end
   dropShort()                      -- a short name being looked for is of the text before this key
   if not searchSurface() then if o then HubSuggest.close("another view") end return end
@@ -1304,10 +1370,11 @@ function HubSuggest.onText(text, user)
   local S = SV()
   local clean = trim(text)
   local folded = (S and isFn(S.fold)) and S.fold(clean) or lower(clean)
-  local minLetters = S and S.MIN or 3
+  local minLetters = redesigned() and 2 or S and S.MIN or 3
   local tooShort = not S or (#folded < minLetters and not shortOpens(S, clean))
   if clean == o.text and ((HubSuggest.shown() and sameContext()) or tooShort) then return end
   local changed = o.text ~= clean
+  if changed and redesigned() then o.selected=nil end
   if changed then o.offset, o.grouped, o.overview = 0, nil, nil end
   o.text = clean
   -- what was said of a text too short to search says nothing of any other text: never kept up over the next one
@@ -1398,6 +1465,19 @@ end
 
 function HubSuggest.press(l)
   if not (isTable(l) and o) then return false end
+  if redesigned() and (l.kind=="all" or l.kind=="head" or l.action=="recent" or l.action=="clearRecent") then
+    local text,scope=l.query or o.text,o.bar.scope
+    if l.kind=="head" then scope=l.group=="quests" and "Quest" or l.scope end
+    if l.action=="recent" then scope=l.recentScope end
+    o.leaving=HubSuggest.bookmark()
+    HubSuggest.close("all results")
+    call(o.box,"ClearFocus")
+    local result
+    if l.action=="clearRecent" then NS.CompendiumSearch.clearRecent() result=true
+    else result=NS.CompendiumSearch.open(text,scope) end
+    o.leaving=nil
+    return result
+  end
   HubSuggest.stats.presses = HubSuggest.stats.presses + 1
   local S, H = SV(), NS.Hub
   if l.action == "side" then
@@ -1473,7 +1553,11 @@ function HubSuggest.press(l)
   local h = hubHost()
   local done = false
   local surface = fromResults and "page" or searchSurface()
-  if l.group == "quests" and surface ~= "page" then
+  if l.destination then
+    local d=l.destination
+    NS.CompendiumSearch.remember(o.text,o.bar.scope)
+    done = page(d.kind,d.id,d.variant)==true
+  elseif l.group == "quests" and surface ~= "page" then
     local st = isTable(h) and h.state or nil
     if isTable(st) and isFn(st.openQuest) then done = pcall(st.openQuest, st, l.id) end
   elseif l.group == "spells" then

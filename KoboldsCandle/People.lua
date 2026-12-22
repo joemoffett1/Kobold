@@ -1214,11 +1214,20 @@ local function covered(ctx, x, y)
   end
   return false
 end
+local PIN_TRIES = { -1, 2, -2 }   -- servicePin's other spots, as multiples of the first (no table made a call)
 local function servicePin(rec, key, px, py, ctx)
   local offset = key == "repair" and 18 or -18
   if py < 28 then offset = 18
   elseif py + 28 > ctx.h then offset = -18
-  elseif covered(ctx, px, py + offset) and not covered(ctx, px, py - offset) then offset = -offset end
+  elseif covered(ctx, px, py + offset) then
+    -- the other side, then a stem twice as long on either side: the first spot no quest giver covers (P3-090: in
+    -- Orgrimmar the Winter Veil givers stand above the bank and an ambassador below it); all covered: the first
+    for _, f in ipairs(PIN_TRIES) do
+      local o = f * offset
+      local y = py + o
+      if y >= 10 and y + 10 <= ctx.h and not covered(ctx, px, y) then offset = o break end
+    end
+  end
   if rec.offset ~= offset and isTable(NS.Skin) and isFn(NS.Skin.rect) then
     local stem = rec.stem or NS.Skin.rect(rec.frame, { 0.1, 0.08, 0.06 })
     call(stem, "ClearAllPoints")

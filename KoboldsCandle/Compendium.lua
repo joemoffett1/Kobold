@@ -186,6 +186,7 @@ function Comp.search(text)
   Comp.log.searches = Comp.log.searches + 1
   Comp.log.last = "search " .. text
   Comp.lastSearch = text
+  if NS.CompendiumSearch and NS.Redesign.enabled() then return Comp.open("search", nil, text) end
   local Win = NS.Window
   if not (isTable(Win) and isFn(Win.openOn)) then return false end
   local key = isFn(Win.searchViewKey) and Win.searchViewKey() or nil

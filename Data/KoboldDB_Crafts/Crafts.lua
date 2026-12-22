@@ -13,6 +13,10 @@
 --                        (also KoboldDB.recipe(spell)); nil for a spell that is no craft
 --   C.recipeIds()        every craft's spell id, ascending (a new table each call)
 --   C.shinyRecipeIds()   Shiny's catalogue only, ascending. A listing does not mean learned.
+--   C.closedRecipeIds()  the crafts left out as closed content (their product or a material only closed content
+--                        gives, such as a pattern needing Molten Core's Fiery Core), ascending. A profession window
+--                        lists them too, learned or not: none is a recipe anyone can learn or make in WoW Forever.
+--                        {} with a Kobold DB older than 2026-12-21.
 --   C.shinyRecipe(id)    catalogue entry by spell, or nil for omitted spells
 --   C.shinyLearning(id)  primary method, skill, fee, item, level, skill_line, required_spell and all
 --                        paths. Also green and newForever. Nil for omitted spells. See notes/recipes.md.
@@ -121,6 +125,7 @@ end
 
 function C.recipeIds() return ids("recipe") end
 function C.shinyRecipeIds() return ids("shiny") end
+function C.closedRecipeIds() return ids("closed") end
 function C.shinyProductName(item) return (raw("shinyProduct") or {})[tonumber(item)] end
 
 function C.shinyRecipe(spell)

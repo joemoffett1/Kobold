@@ -11,29 +11,34 @@ This is an early version. If something looks different in game, the game is righ
 
 ## Install
 
-1. Open **[Releases](https://github.com/joemoffett1/Kobold/releases/latest)** and download one ZIP:
+**Only want Candle?** Download [Kobold-Candle.zip](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Candle.zip). It includes all eight shared data folders. If you downloaded Everything instead, **skip the `KoboldsShiny` folder**. Keep `KoboldsCandle` and every folder starting with `KoboldDB`. If Shiny is already installed, disable it on the character selection screen.
 
-   | Download | You get |
-   |---|---|
-   | `Kobold-Everything.zip` | Candle and Shiny |
-   | `Kobold-Candle.zip` | Candle |
-   | `Kobold-Shiny.zip` | Shiny |
+| Download | Includes |
+|---|---|
+| [Candle](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Candle.zip) | Quests, maps and the Compendium |
+| [Everything](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Everything.zip) | Candle and Shiny |
+| [Shiny](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Shiny.zip) | Professions and auction tools |
 
-2. Quit the game. Unzip the download into `World of Warcraft\_forever_\Interface\AddOns\`, so that
-   `...\AddOns\KoboldDB\KoboldDB.toc` exists.
-3. Start the game. On the character screen, open **AddOns** and check that every `Kobold` line is ticked.
+1. Quit WoW. Download one ZIP from [Releases](https://github.com/joemoffett1/Kobold/releases/latest). The green Code download has a different folder layout.
+2. Extract the addon folders directly into `World of Warcraft\_forever_\Interface\AddOns\`. Check that `AddOns\KoboldDB\KoboldDB.toc` exists with no extra wrapper folder.
+3. Start WoW. At character selection, enable your chosen addons and the included KoboldDB folders.
 
-Each download also holds folders whose names start with `KoboldDB`: the game data the addons read. Leave them where
-they land. You never pick them yourself, and two downloads share them.
+### Game tooltips
 
-Do not use the green **Code** button: that is the same files without the sorting. On this page `KoboldsCandle` and
-`KoboldsShiny` are the two addons and `Data` is the game data they share; the downloads put each where the game
-wants it.
+Both addons add lines to the game's tooltips by default. Each has its own switch.
+
+- **Shiny** adds auction prices, crafting costs and recipe information to item tooltips. In Shiny settings turn off **Tooltip lines** to hide them.
+- **Candle** adds quest progress and item effects. Use `/candle tips off` or clear **Quests and item effects in tooltips** under Settings → Tooltips. Use `/candle tips on` to restore them.
+
+### Try the new Compendium
+
+Type `/candle` for the main map and quest window. If you previously disabled the Hub, run `/candle hub on`. Run **`/candle redesign on`** to try the new Compendium. Use `/candle redesign off` to return to the previous layout.
+
+Quiet now shows chain markers. Quest names and level numbers start in **By level** colours. You can change both in Settings → Your quests. Spell calculations are estimates. When reporting a difference, include the spell rank, character level, bonuses and a screenshot of the game tooltip.
 
 ## Update
 
-Quit the game, delete every folder in `AddOns` whose name starts with `Kobold`, then unzip the new download there.
-Your settings, prices and quest history are kept somewhere else and stay.
+Quit WoW and back up your existing addon folders. Move the old copies of the folders included in your new ZIP out of AddOns, then install the new copies together. Leave your `WTF` folder alone so your settings, prices and quest history stay intact.
 
 ## Coming from Kebold's Shiny
 

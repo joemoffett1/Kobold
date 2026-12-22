@@ -4,7 +4,7 @@ KoboldDB = KoboldDB or {}
 KoboldDB.raw = KoboldDB.raw or {}
 KoboldDB.raw.core = KoboldDB.raw.core or {}
 local R = KoboldDB.raw.core
-R.flightMeta = { nodes = 101, placed = 84, build = "1.60.1.71427", routes = 295, maps = 56 }
+R.flightMeta = { nodes = 101, placed = 84, build = "1.60.1.71542", routes = 295, maps = 56 }
 -- [taxi node id] = packed [name, map, x, y, side, cmap, cx, cy]
 R.flight = {}
 do local t = R.flight; (function()

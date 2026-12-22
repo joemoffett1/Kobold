@@ -7,7 +7,7 @@ KoboldDB = KoboldDB or {}
 KoboldDB.raw = KoboldDB.raw or {}
 KoboldDB.raw.quests = KoboldDB.raw.quests or {}
 local R = KoboldDB.raw.quests
-R.notInGameMeta = { certain = 431, likely = 151, build = 71346, source = "kobold" }
+R.notInGameMeta = { certain = 428, likely = 149, build = 71542, source = "kobold" }
 R.notInGameWhy = {
 L1="it belongs to a raid that is not open",
 L2="it needs a quest first that is not in the game",
@@ -19,8 +19,6 @@ N1="the game server does not describe this quest",
 }
 -- [quest id] = "code"
 R.notInGame = {
-[3506]="N1",
-[3507]="N1",
 [6642]="N1",
 [6643]="N1",
 [6644]="N1",
@@ -596,9 +594,6 @@ R.notInGame = {
 [9338]="N1",
 [9341]="N1",
 [9343]="N1",
-[79953]="N1",
 [81951]="N1",
 [98471]="L4",
-[98977]="L5",
-[98983]="L5",
 }

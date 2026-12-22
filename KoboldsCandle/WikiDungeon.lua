@@ -1509,11 +1509,15 @@ local function castsOf(id)
       local effect = effects[sp]
       local data = not effect and craft and try(craft.spell, sp)
       local name = effect and effect[1] or (data and data.name) or W().spellName(sp) or ("Spell " .. sp)
-      list[#list + 1] = { spell = sp, actor = id, name = name, school = row.school, effect = effect and effect[2] }
+      list[#list + 1] = { spell = sp, actor = id, name = name, school = row.school,
+        cast_ms = row.cast_ms, effect = effect and effect[2] }
     end
   end
   return list
 end
+
+-- The native spell page verifies both caster and spell against the same source.
+WDg.castsOf = castsOf
 
 -- Search the encounter names immediately. Index ability and gear names in
 -- small batches, never one full creature page per result.

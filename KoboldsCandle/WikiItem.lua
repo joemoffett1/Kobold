@@ -2461,6 +2461,10 @@ local function questSource(cat, qid, role)
   local q, key, zone = rewardZone(cat, qid)
   if not q then return end
   local name = NS.Model.taggedName(qid, env)
+  if cat.native then
+    return { kind = "Quest", holder = "quest", id = qid, name = name, role = role,
+      minLevel = q.minLevel, level = q.level, zone = key, zoneName = zone }
+  end
   local giver = {}
   for _, id in ipairs(q.starts and q.starts.npc or EMPTY) do
     if not WDx().hidden("creature", id) then giver[#giver + 1] = WDx().creatureName(id) end
@@ -2498,7 +2502,7 @@ local function locations(cat, how, id, spell)
     used[key or false] = true
     local title = holder == "zone" and zone or name
     list[#list + 1] = { kind = kind, holder = holder, id = id, name = title, how = how, spell = spell,
-      zone = key, zoneName = zone, text = fold(title .. " " .. kind .. " " .. (zone or "")) }
+      zone = key, zoneName = zone, text = not cat.native and fold(title .. " " .. kind .. " " .. (zone or "")) }
   end
   if holder == "zone" then add(id) end
   for map in pairs(rec and rec.spawns or EMPTY) do add(map) end
@@ -2622,13 +2626,13 @@ function G.searchZone(keys, ctx, allowed)
   return step, lookup
 end
 
-local function catalog(env)
+local function catalog(env, native)
   local k, w = KDB(), WDx()
   local I, Q, C, D, V = part("Items"), part("Quests"), w.readyMade(), part("World"), part("Crafts")
   local reverse = C and isFn(C.listsCurrent) and isFn(C.questsOf)
   local cat = { env = env, level = env.level, I = I, Q = Q, C = C, D = D, V = V, missing = {}, omitted = { hidden = 0, noSource = 0,
     incomplete = 0, unreleased = 0 }, zones = {}, maps = {}, places = {}, items = {}, types = { [""] = {} },
-    visibility = NS.Model.questVisibilityKey(env) }
+    visibility = NS.Model.questVisibilityKey(env), native = native }
   local missing = cat.missing
   if not (I and isFn(I.item) and isFn(I.itemIds)) then missing.Items = true return cat end
   if not (Q and isFn(Q.quest) and isFn(Q.questIds)) then missing.Quest = true end
@@ -2695,12 +2699,14 @@ local function catalog(env)
     if #a.sources == 0 then
       if next(missing) then omit.incomplete = omit.incomplete + 1 else omit.noSource = omit.noSource + 1 end
     else
-      a.wear, a.reason = wear(it)
       a.type = typeOf(it)
-      -- Keep a zero-count button for a type eliminated by another filter.
-      cat.types[a.slot] = cat.types[a.slot] or {}
-      cat.types[a.slot][a.type], cat.types[""][a.type] = true, true
-      a.text = fold(concat({ it.name or "", it.id, a.slot, WI.SLOT[it.slot], a.type, WI.QUALITY[it.quality] or "" }, " "))
+      if not native then
+        a.wear, a.reason = wear(it)
+        -- Keep a zero-count button for a type eliminated by another filter.
+        cat.types[a.slot] = cat.types[a.slot] or {}
+        cat.types[a.slot][a.type], cat.types[""][a.type] = true, true
+        a.text = fold(concat({ it.name or "", it.id, a.slot, WI.SLOT[it.slot], a.type, WI.QUALITY[it.quality] or "" }, " "))
+      end
       cat.items[#cat.items + 1] = a
     end
     pending, current = nil, nil
@@ -2744,11 +2750,20 @@ local function catalog(env)
       end
       -- Walk keys directly when packed, avoiding itemIds' synchronous full
       -- sort and the cost of caching tens of thousands of non-gear items.
+      local it
       if raw and type(raw[id]) == "string" then
-        local h = fields(raw[id], 4, header)
+        local count = native and 8 or 4
+        for i=1,count do header[i]=nil end
+        local h = fields(raw[id], count, header)
         if not h or not WI.isGear(h[4]) then return end
+        -- Native rows resolve icons for the visible pool only. Keep just
+        -- the listing fields rather than decoding every full item record.
+        if native and type(h[1])=="string" then
+          it = { id=id, name=h[1], quality=h[3], class=h[4], subclass=h[5],
+            slot=h[6], item_level=h[7], required_level=h[8] }
+        end
       end
-      local it = I.item(id)
+      it = it or I.item(id)
       local slot = it and slotOf(it)
       if slot then
         if w.hidden("item", id) then cat.omitted.hidden = cat.omitted.hidden + 1
@@ -2910,15 +2925,25 @@ local function currentCatalog(cat, env)
     and cat.D == part("World") and cat.Q == part("Quests")
 end
 
-function G.start(picks, env, previous)
+function G.start(picks, env, previous, native)
   env = env or {}
   local cat = previous and previous.catalog
-  if not currentCatalog(cat, env) then cat = catalog(env) end
+  if not currentCatalog(cat, env) or cat.native ~= native then cat = catalog(env, native) end
   local j = { catalog = cat, missing = cat.missing, omitted = cat.omitted, zones = cat.zones,
     slotCounts = { [""]=0 }, typeCounts = { [""]=0 }, rows = {}, work = 0, ready = cat.missing.Items or false }
   local filter = {}
   for key, value in pairs(picks or EMPTY) do filter[key] = value end
-  local step = matchJob(j, cat, filter)
+  -- Native controls do their own matching and sorting over the raw sources.
+  local step
+  if native then
+    j.ready = j.ready or cat.ready or false
+    step = function()
+      cat.unit()
+      if cat.ready then j.ready = true end
+    end
+  else
+    step = matchJob(j, cat, filter)
+  end
   local clock = NS.SearchView and NS.SearchView.realClock
   function j.step()
     if j.cancelled or j.ready then return false end
@@ -3009,22 +3034,24 @@ local function gearTip(r)
   return lines
 end
 
-local active
+local active, savedCatalog
 function WI.gearModel(_, _, ctx)
   local env, picks = NS.WikiQuest.env(), ctx.picks.gear
+  local native = NS.Redesign and NS.Redesign.handles({kind="gear"}) or nil
   if not picks then
     ctx.bookmark.defaults = ctx.bookmark.defaults or { slot = "Head", wearable = true }
     picks = ctx.bookmark.defaults
   end
   local j = active and active.job
   if not j or j.cancelled or active.picks ~= picks or active.book ~= ctx.bookmark
-      or not currentCatalog(j.catalog, env) then
+      or j.catalog.native ~= native or not currentCatalog(j.catalog, env) then
     if j then j.cancel() end
-    j = G.start(picks, env, j)
+    j = G.start(picks, env, j or savedCatalog, native)
+    savedCatalog = nil
     active = { job = j, picks = picks, book = ctx.bookmark, env = env }
   end
   if not j.ready then
-    W().wait({ step = j.step, cancel = j.cancel, oneSlice = true })
+    W().wait({ step = j.step, cancel = j.cancel, oneSlice = true, batch = native })
   end
   local m = j.missing
   local partial = m.Quest or m.Drop or m.Vendor or m.shared
@@ -3043,7 +3070,13 @@ function WI.gearModel(_, _, ctx)
 end
 
 function WI.releaseGear()
-  if active then active.job.cancel() end
+  if active then
+    local cat = active.job.catalog
+    -- Keep one completed source index for Back and repeat visits. G.start
+    -- checks character, quest visibility, level and pack identity on reuse.
+    savedCatalog = cat.native and cat.ready and {catalog=cat} or nil
+    active.job.cancel()
+  end
   active = nil
 end
 

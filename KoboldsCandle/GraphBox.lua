@@ -75,6 +75,15 @@ local function makeLinks(parent, key, host)
   if side then
     columns[2] = { key = "name", title = "Quest", kind = "link", min = 130, flex = 1,
       colour = function(r) if r.here then return C.hubGold end end }
+    -- Preserve the full tagged title in the hover. At tight widths an ID
+    -- distinguishes same-named lead-ins without crowding out the status.
+    if chain then
+      columns[2].fit = function(r)
+        if not (NS.CompendiumMap and NS.CompendiumMap.enabled() and r.id and r.name) then return end
+        local base = r.name:match("^(.-) %(")
+        if base then return {r.name, base .. " #" .. r.id} end
+      end
+    end
   elseif chain then
     table.insert(columns, 3, cols[4])
   end

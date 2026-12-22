@@ -1247,6 +1247,7 @@ end
 local T = { rows = {}, ready = false }
 WQ.tableState = T
 function WQ.resetTable()
+  T.directory=nil
   T.byId, T.zones = nil, nil
   if T.job and isFn(T.job.cancel) then pcall(T.job.cancel, T.job) end
   T.rows, T.ready, T.job, T.sig, T.counts, T.countPos, T.ids, T.missing = {}, false, nil, nil, nil, nil, nil, nil
@@ -2411,7 +2412,7 @@ local function onWiki(why)
   local Wk = W()
   local c = isTable(Wk) and isFn(Wk.current) and Wk.current() or nil
   local here = c and (c.kind == "quests" or c.kind == "questProgress") or false
-  if shown and not here and (#T.rows > 0 or T.job) then WQ.tableLeft() end
+  if shown and not here and (#T.rows > 0 or T.job or T.directory) then WQ.tableLeft() end
   shown = here
 end
 
@@ -2503,6 +2504,11 @@ local function register()
       { title = "Endgame chains", kind = "questProgress", variant = "chains" } },
     build = function(id, variant, ctx)
       local picks = isTable(ctx) and isTable(ctx.picks) and ctx.picks or EMPTY
+      -- The redesign owns its filters. Keep legacy saved searches on Query.
+      if NS.CompendiumQuestIndex and NS.Redesign.enabled() and not next(picks)
+        and NS.DB and NS.DB.questIds and NS.DB.quest then
+        return NS.CompendiumQuestIndex(tableEnv())
+      end
       local m = WQ.tableModel(picks, variant, ctx and ctx.bookmark)
       if not T.ready or T.restate then Wk.wait(tableWork()) end
       return m

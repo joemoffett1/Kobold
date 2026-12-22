@@ -80,7 +80,7 @@ local index = {}
 local listCache = {}
 local namedCache = {}
 local rootNames = {}       -- [side .. root] = the unnamed group's name (its deepest quest, tagged)
-local nextInCache = {}     -- [side] = { [id] = { ids whose `next` names id } } (Chains.line's back walk, M1-056)
+local nextInCache = {}     -- [side] = reverse next edges, filled one connected group at a time when baked
 local posCache = {}        -- [shape key] = { n, map = { [id] = pos | false } } (Chains.pos, M1-056)
 local posBuckets = 0
 local closedCache          -- [zone key] = true: a dungeon or raid the quest data marks closed (hiddenPlaceIn)
@@ -622,19 +622,37 @@ local function leadOf(p, x, side)
   return false
 end
 
--- [id] = { the quests whose `next` names id }, per side, over the whole data (built once; Chains.reset drops it)
-local function nextIn(side)
+-- Every next edge joins its endpoints in the baked component graph. Only
+-- decode quests in the requested group, even for a quest without preAll.
+-- The fallback keeps the raw scan for synthetic or unmatched data sets.
+local function nextIn(side, target)
   local k = side or "-"
-  if nextInCache[k] then return nextInCache[k] end
-  local DB, t = NS.DB, {}
-  for _, id in ipairs((DB and type(DB.questIds) == "function" and DB.questIds()) or {}) do
+  local t = nextInCache[k]
+  if not t then
+    -- A substitute quest provider may inherit DB.meta without owning the
+    -- stamped quest data. Its edges must come from its own questIds.
+    local ix = NS.DB and rawget(NS.DB, "meta") and (index[k] or bakedIndex(side))
+    if ix then index[k] = ix end
+    t = { groups = ix and ix.baked and ix or nil, read = {}, edges = {} }
+    nextInCache[k] = t
+  end
+  local root = t.groups and t.groups.comp[target]
+  if t.groups and not root then return nil end
+  local edges = t.edges
+  if t.read[root or 0] then return edges[target] end
+  local DB = NS.DB
+  local ids = root and t.groups.members[root] or (DB and type(DB.questIds) == "function" and DB.questIds()) or {}
+  for _, id in ipairs(ids) do
     local q = Q(id, side)
     local nx = q and one(q.next)
-    if nx and nx ~= id then t[nx] = t[nx] or {}; table.insert(t[nx], id) end
+    if nx and nx ~= id then edges[nx] = edges[nx] or {}; table.insert(edges[nx], id) end
   end
-  for _, ys in pairs(t) do table.sort(ys) end
-  nextInCache[k] = t
-  return t
+  -- bakedIndex already sorts the member ids.
+  if not root then
+    for _, ys in pairs(edges) do table.sort(ys) end
+  end
+  t.read[root or 0] = true
+  return edges[target]
 end
 
 -- the step before x on its line: the prerequisite whose `next` names x, else the first of preAll then preAny (the
@@ -656,7 +674,7 @@ local function prevOfRaw(x, side, vside)
     end
   end
   if best or #cands > 0 then return best end
-  for _, p in ipairs(nextIn(side)[x] or {}) do
+  for _, p in ipairs(nextIn(side, x) or {}) do
     local qp = Q(p, side)
     if qp and not one(qp.breadcrumbFor) and not leadOf(p, x, side) then
       local rank = (vside and not viewable(p, vside)) and 1 or 0
@@ -725,7 +743,7 @@ local EMPTY = {}
 -- -> ids (s not among them; EMPTY, shared, when none)
 local function nextTwins(s, t, side, vside)
   local qs = t and Q(s, side)
-  local ins = qs and nextIn(side)[t]
+  local ins = qs and nextIn(side, t)
   if not ins or type(qs.name) ~= "string" then return EMPTY end
   local out
   local ps = prevOf(s, side, vside)

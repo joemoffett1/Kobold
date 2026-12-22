@@ -353,8 +353,10 @@ local function read(K)
 
   -- The profession API can list unavailable spells. Keep their old saved
   -- observations, but don't reintroduce those spells as game-only recipes.
-  -- Products closed entirely are absent even from recipeIds. These spell IDs
-  -- only filter legacy observations until the shared catalogue admits them.
+  -- Products closed entirely are absent even from recipeIds. Kobold DB lists
+  -- them (closedRecipeIds: a product or material only closed content gives,
+  -- such as Bloodvine Goggles); these spell IDs cover a Kobold DB older than
+  -- that list.
   local closed = {
     20853, 20854, 21161, 22727, 22967, 23637, 23708, 23709, 24121, 24122, 24123,
     24124, 24125, 24266, 24399, 24703, 26087, 27586, 27587, 27589, 27590, 27830,
@@ -362,6 +364,9 @@ local function read(K)
   }
   db.omitted = {}
   for _, id in ipairs(closed) do
+    if not db.byId[id] then db.omitted[id] = true end
+  end
+  for _, id in ipairs(C.closedRecipeIds and C.closedRecipeIds() or {}) do
     if not db.byId[id] then db.omitted[id] = true end
   end
   for _, id in ipairs(C.recipeIds()) do

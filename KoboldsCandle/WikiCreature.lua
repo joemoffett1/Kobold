@@ -1591,6 +1591,9 @@ function WC.build(id, variant, ctx)
   local m = WC.model(f, x, ctx)
   if f.name and ctx and ctx.full and ctx.bookmark and NS.Hub and NS.Hub.on and NS.Hub.on() then
     m.profile = { facts = visibleQuests(f), extra = x, incoming = variant or ctx.bookmark.fromZone }
+    if f.ready and NS.CompendiumPeople and NS.CompendiumPeople.prepare and NS.Redesign.enabled() then
+      NS.CompendiumPeople.prepare(m.profile, ctx)
+    end
   end
   return m
 end
@@ -1715,6 +1718,7 @@ local function register()
   Wk.register("creatures", { build = function()
     freshList()
     if not L.ready then Wk.wait({ step = WC.listStep, done = function() return L.ready end }) end
+    if L.ready and NS.CompendiumCreatures and NS.Redesign.enabled() then NS.CompendiumCreatures.prepare() end
     return WC.listModel()
   end })
   return true

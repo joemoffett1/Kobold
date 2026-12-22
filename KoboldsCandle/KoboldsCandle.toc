@@ -77,9 +77,22 @@
 #  25j. HubPicks.lua       the picked shelf row shown on the map (a map layer)
 #  25k. HubSuggest.lua     suggestions under the search box
 #  25l. HubSidePage.lua    a monster (or any page) shown small in the right column (the slot "sidePage")
+#  25l.1 Opt-in native Compendium before WikiView. Shared controls and models precede page owners.
+#        CompendiumArt.lua, CompendiumModel.lua, CompendiumClassViews.lua, CompendiumShell.lua, CompendiumRoutes.lua.
+#        CompendiumHomeArt.lua, CompendiumHomeMap.lua, CompendiumHomeTracker.lua.
+#        CompendiumHome.lua, CompendiumSearch.lua, CompendiumMap.lua, CompendiumPlaces.lua.
+#        CompendiumServices.lua, CompendiumQuestList.lua, CompendiumQuestDetail.lua, CompendiumCreatures.lua.
+#        CompendiumPeople.lua, CompendiumItemsData.lua, CompendiumItems.lua, CompendiumItemDetail.lua.
+#        CompendiumProfessions.lua, CompendiumRecipes.lua, CompendiumGathering.lua, CompendiumReputation.lua.
+#        CompendiumSpellData.lua, CompendiumEngine.lua, CompendiumDescription.lua, CompendiumInputs.lua.
+#        CompendiumTalentHints.lua, CompendiumRacials.lua, CompendiumSimulation.lua, CompendiumCalcWarrior.lua.
+#        CompendiumCalcPaladin.lua, CompendiumCalcHunter.lua, CompendiumCalcRogue.lua, CompendiumCalcPriest.lua.
+#        CompendiumCalcShaman.lua, CompendiumCalcMage.lua, CompendiumCalcWarlock.lua, CompendiumCalcDruid.lua.
+#        CompendiumTrade.lua, CompendiumClasses.lua, CompendiumBanner.lua, CompendiumBonuses.lua, CompendiumShaman.lua, CompendiumModifiers.lua, CompendiumSpells.lua, CompendiumInstances.lua.
+#        CompendiumPvP.lua.
 #  25m. WikiView.lua       the wiki pages and the Browse tree as a view of the window
 #  25n. WikiMenu.lua       the right-click menu (Open wiki page, Copy name) and the wiki key (M1-096, 2026-12-15)
-# 90 files (HubGroups.lua, the crowded quest groups folded into one row, logic only, before Hub.lua, M1-094, 2026-12-15; the wiki probe, WikiProbe.lua, removed 2026-12-13; the seven sections' twelve files added the same day;
+# 139 files (49 native Compendium modules added 2026-12-21, HubGroups.lua, the crowded quest groups folded into one row, logic only, before Hub.lua, M1-094, 2026-12-15; the wiki probe, WikiProbe.lua, removed 2026-12-13; the seven sections' twelve files added the same day;
 #   SearchKeys.lua and WikiHome.lua added by M1-050; the survey, Survey.lua, and the terrain probe, TerrainProbe.lua,
 #   removed by M1-055 the same day: a file gone from this list needs the game restarted, not a /reload; the hub's
 #   thirteen files added 2026-12-13: a file new to this list needs the game restarted too; the three shelf tabs' six
@@ -172,5 +185,54 @@ HubMapTools.lua
 HubPicks.lua
 HubSuggest.lua
 HubSidePage.lua
+CompendiumArt.lua
+CompendiumModel.lua
+CompendiumClassViews.lua
+CompendiumShell.lua
+CompendiumRoutes.lua
+CompendiumHomeArt.lua
+CompendiumHomeMap.lua
+CompendiumHomeTracker.lua
+CompendiumHome.lua
+CompendiumSearch.lua
+CompendiumMap.lua
+CompendiumPlaces.lua
+CompendiumServices.lua
+CompendiumQuestList.lua
+CompendiumQuestDetail.lua
+CompendiumCreatures.lua
+CompendiumPeople.lua
+CompendiumItemsData.lua
+CompendiumItems.lua
+CompendiumItemDetail.lua
+CompendiumProfessions.lua
+CompendiumRecipes.lua
+CompendiumGathering.lua
+CompendiumReputation.lua
+CompendiumTrade.lua
+CompendiumClasses.lua
+CompendiumBanner.lua
+CompendiumBonuses.lua
+CompendiumShaman.lua
+CompendiumSpellData.lua
+CompendiumEngine.lua
+CompendiumDescription.lua
+CompendiumInputs.lua
+CompendiumTalentHints.lua
+CompendiumRacials.lua
+CompendiumSimulation.lua
+CompendiumCalcWarrior.lua
+CompendiumCalcPaladin.lua
+CompendiumCalcHunter.lua
+CompendiumCalcRogue.lua
+CompendiumCalcPriest.lua
+CompendiumCalcShaman.lua
+CompendiumCalcMage.lua
+CompendiumCalcWarlock.lua
+CompendiumCalcDruid.lua
+CompendiumModifiers.lua
+CompendiumSpells.lua
+CompendiumInstances.lua
+CompendiumPvP.lua
 WikiView.lua
 WikiMenu.lua

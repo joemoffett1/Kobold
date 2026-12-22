@@ -767,6 +767,7 @@ end
 
 local function detailBack(move)
   if Hub.where() ~= "hub" then return false end
+  if NS.CompendiumMap and NS.CompendiumMap.back(move) then return true end
   local pick, side = Hub.selected(), NS.HubSidePage
   if not pick then return false end
   if side and side.previous and side.previous(pick, move) then return true end

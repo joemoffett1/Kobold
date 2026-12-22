@@ -368,6 +368,28 @@ function DB.questIds()
   return {}
 end
 
+-- The name index needs only the initial length-prefixed string, just like
+-- Quests.find. Respect Horde overrides, live/mined titles and custom readers.
+local originalQuest = DB.quest
+function DB.questIndexName(id, side)
+  local raw = KQ and K.raw and K.raw.quests
+  if raw and DB.quest == originalQuest then
+    local s = (side == "H" and raw.questsH and raw.questsH[id]) or (raw.quests and raw.quests[id])
+    if type(s) == "string" then
+      local c = collectTable()
+      if not c or not (readingOf(c,id) or minedOf(c,id)) then
+        local len, start = s:match("^%[(%d+)'()")
+        if start then
+          local stop = start + tonumber(len)
+          if s:sub(stop,stop) == "," then return s:sub(start,stop-1) end
+        end
+      end
+    end
+  end
+  local q = DB.quest(id,side)
+  return q and q.name
+end
+
 ---Is the quest marked "not in the game yet" by the data's build (KoboldDB_Quests/DataPresence.lua, kobold-db ticket
 ---P3-053)? -> "certain" | "likely" | nil, the reason in plain words, the reason's code. The mark is the build's and
 ---knows nothing about this player (NS.Model.notInGameHidden holds the rule). An older data addon without the mark

@@ -9,7 +9,7 @@ local R = KoboldDB.raw.maps
 -- Each floor's twelve picture files were checked to be in WoW Forever's own client. Which picture is which
 -- floor follows the table's own numbering and has NOT been seen in game. A floor in dungeonFloorsUnfit has
 -- no box; why = n: the table has no page for this floor, s: the table describes another set of pictures for this dungeon, p: WoW Forever's client does not hold this floor's pictures, f: the box does not have the picture's shape, r: the table's rows for this floor do not give one box.
-R.dungeonFloorsMeta = { maps = 20, floors = 52, unfit = 5, source = "questie-game-tables", build = "1.60.1.71427" }
+R.dungeonFloorsMeta = { maps = 20, floors = 52, unfit = 5, source = "questie-game-tables", build = "1.60.1.71542" }
 -- [instance map id] = "zone key;floor;floor;..." with floor = picture folder,floor number,the table's page,
 -- north,west,width,height[,x]: north and west of the picture's top left corner in the world's own yards (the
 -- game's x and y), width and height in yards. x = a picture set Candle does not draw (see KoboldDB_Maps/Maps.lua)

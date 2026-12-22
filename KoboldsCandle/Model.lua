@@ -1710,7 +1710,7 @@ local warming = {}           -- [side] = { ids, at, ix }: an index being built a
 function Model.resetNames() nameIndex = {}; tagCache = {}; sameCache = {}; warming = {} end
 Model.resetTags = function() tagCache = {} end
 -- Adds up to `budget` quests (all when nil) to the index being built for side k; true once it is whole.
-local function growNames(k, budget)
+local function growNames(k, budget, expired)
   if nameIndex[k] ~= nil then return true end
   local w = warming[k]
   if not w then
@@ -1722,15 +1722,23 @@ local function growNames(k, budget)
     warming[k] = w
   end
   local ids, ix = w.ids, w.ix
+  local readName = rawget(DB(),"questIndexName")
   local last = budget and math.min(#ids, w.at + budget) or #ids
   for i = w.at + 1, last do
     local x = ids[i]
-    local o = Q(x, k)
-    if o and o.name then
-      local nk = nameKey(o.name)
+    local title
+    if readName then title = readName(x,k)
+    else local o = Q(x,k); title = o and o.name end
+    if title then
+      local nk = nameKey(title)
       local l = ix[nk]
       if not l then l = {}; ix[nk] = l end
       l[#l + 1] = x
+    end
+    -- Poll between batches. Always advance, even if preparing the id list used the entire slice.
+    if expired and i < last and (i - w.at) % 8 == 0 and expired() then
+      w.at = i
+      return false
     end
   end
   w.at = last
@@ -1745,12 +1753,12 @@ local function namesOf(side)
   return nameIndex[k] or nil
 end
 Model.nameIndex = namesOf
--- Model.warmNames(side, budget) -> true when the index is whole. Builds the name index a slice at a time (review LG7:
--- the whole index decodes every quest of the side, about 100 ms at once): a caller with a timer (the game adapter,
+-- Model.warmNames(side, budget [, expired]) -> true when the index is whole.
+-- Read only packed titles where available. A caller with a timer (the game adapter,
 -- after login) can call it once a frame with a budget of a few hundred quests. Nothing has to call it: the first
 -- question that needs the index finishes it at once. Logic only, no game call.
-function Model.warmNames(side, budget)
-  return growNames(side == "H" and "H" or "A", tonumber(budget) or 200)
+function Model.warmNames(side, budget, expired)
+  return growNames(side == "H" and "H" or "A", tonumber(budget) or 200, expired)
 end
 
 local function sameCached(side, key, fn)

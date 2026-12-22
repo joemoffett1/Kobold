@@ -2127,11 +2127,20 @@ function P:hubPaintBox(env, rebuild)
   K.setLabel(H.more, moreText)
   local cw, ch, readW, x0 = self:hubGeometry()
   local band, barH = self:hubFoot(env, cw, readW, x0)
-  local key = cw .. "x" .. ch .. ":" .. band
+  -- The map's reading pane and the full entry have separate Back destinations.
+  local full = NS.CompendiumMap and NS.CompendiumMap.enabled() and st.sel and readW >= 310
+  if full and not H.full then
+    H.full = K.chip(H.frame, "Full page >", function()
+      if st.open and st.sel and NS.CompendiumMap.enabled() then NS.Hub.go("quest", st.sel) end
+    end)
+  end
+  if H.full then call(H.full, full and "Show" or "Hide") end
+  local key = cw .. "x" .. ch .. ":" .. band .. (full and "/full" or "")
   if self.hubKey ~= key then
     self.hubKey = key
     K.place(H.back, "TOPLEFT", self.boxHost, "TOPLEFT", x0, -Z.chipY)
-    K.place(H.more, "TOPRIGHT", self.boxHost, "TOPRIGHT", -(cw - x0 - readW), -Z.chipY)
+    K.place(full and H.full or H.more, "TOPRIGHT", self.boxHost, "TOPRIGHT", -(cw - x0 - readW), -Z.chipY)
+    if full then K.place(H.more, "TOPRIGHT", H.full, "TOPLEFT", -8, 0) end
     call(H.rule, "ClearAllPoints")
     call(H.rule, "SetPoint", "TOPLEFT", self.boxHost, "TOPLEFT", 0, -Z.head)
     call(H.rule, "SetPoint", "TOPRIGHT", self.boxHost, "TOPRIGHT", 0, -Z.head)

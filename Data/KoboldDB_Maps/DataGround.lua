@@ -7,7 +7,7 @@ KoboldDB = KoboldDB or {}
 KoboldDB.raw = KoboldDB.raw or {}
 KoboldDB.raw.maps = KoboldDB.raw.maps or {}
 local R = KoboldDB.raw.maps
-R.groundMeta = { continents = 2, squares = 1724, source = "openmap", check = "terrainworldmap", build = "1.60.1.71427" }
+R.groundMeta = { continents = 2, squares = 1724, source = "openmap", check = "terrainworldmap", build = "1.60.1.71542" }
 -- [continent (instance map id)] = "key:file,key:file,..." with key = column * 64 + row; a square is
 -- 1600 / 3 yards, columns run east and rows south (see KoboldDB_Maps/Maps.lua)
 R.ground = {

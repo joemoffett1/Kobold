@@ -5790,7 +5790,7 @@ function Win.paintOtherView(cur, d, env, W, bodyH)
     if cur.layout and (cur.lw ~= vw or cur.lh ~= bodyH or cur.le ~= epoch) then
       cur.lw, cur.lh, cur.le = vw, bodyH, epoch
       Win.viewLog.layouts = Win.viewLog.layouts + 1
-      local ok, err = pcall(cur.layout, fr, vw, bodyH)
+      local ok, err = pcall(cur.layout, fr, vw, bodyH, cur.paint ~= nil)
       if not ok then cur.err = "layout: " .. tostring(err); Win.viewLog.errors = Win.viewLog.errors + 1; bad = true
         cur.lw, cur.lh = nil, nil          -- laid out again at the next paint
         sayOnce("the view \"" .. tostring(cur.title) .. "\" could not be laid out: " .. tostring(err)) end
@@ -5878,8 +5878,16 @@ local function paintNow(d)
 
   -- wave C: the view the body shows. A change of view paints everything the new one needs.
   local cur = Win.currentView()
+  local edge = K.C.edge
+  if R and cur.key == "wiki" then
+    local bar=NS.HubBar
+    edge=(bar and bar.palette and bar.palette() or K.MIDNIGHT).hubFrame
+  end
+  if w.currentEdge ~= edge then
+    K.edgeColour(w.edge,edge)
+    w.currentEdge=edge
+  end
   if w.viewShown ~= cur.key then
-    K.edgeColour(w.edge, R and cur.key == "wiki" and K.MIDNIGHT.hubFrame or K.C.edge)
     d = Win.switchView(cur, d)
   end
   if d.view or d.chrome or d.find then Win.paintBar() end

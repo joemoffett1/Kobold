@@ -334,13 +334,23 @@ function Wiki.rememberQuestScroll(offset)
   if built.entry == hist[pos] and built.model and built.model.tables then built.model.tables.scroll = offset end
 end
 
-function Wiki.canBack() return pos > 1 end
-function Wiki.canForward() return pos < #hist end
+-- Retain native visits so they are available again when the player re-enables the Hub.
+local function destination(step)
+  local i = pos + step
+  local R = NS.Redesign
+  while hist[i] do
+    if not R or not R.supported or R.supported(hist[i].kind) then return i end
+    i = i + step
+  end
+end
+function Wiki.canBack() return destination(-1) ~= nil end
+function Wiki.canForward() return destination(1) ~= nil end
 
 function Wiki.back()
-  if pos <= 1 then return false end
+  local target = destination(-1)
+  if not target then return false end
   save()
-  pos = pos - 1
+  pos = target
   tree = hist[pos].tree or tree
   built.entry = false
   leaveOthers()
@@ -349,9 +359,10 @@ function Wiki.back()
 end
 
 function Wiki.forward()
-  if pos >= #hist then return false end
+  local target = destination(1)
+  if not target then return false end
   save()
-  pos = pos + 1
+  pos = target
   tree = hist[pos].tree or tree
   built.entry = false
   leaveOthers()

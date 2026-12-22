@@ -354,7 +354,7 @@ function WikiView.fill()
   V.crumbs = texts
   if isTable(H) and isFn(H.canBack) then V.back, V.forward = H.canBack() == true, H.canForward() == true
   elseif isTable(Wk) then V.back, V.forward = Wk.canBack() == true, Wk.canForward() == true end
-  V.page = b and b.page and b.page.view or nil
+  V.page = b and (b.redesignActive and b.redesign.view or b.page.view) or nil
   return V
 end
 
@@ -377,7 +377,10 @@ local function render(mode)
     else keepCur = true end
   elseif mode == "page" then keepCur = true end
   local Z = WikiView.SIZE
-  local noTree = e == nil or WikiView.NO_TREE[e.kind] == true
+  local modern = NS.Redesign and NS.Redesign.handles(e)
+  local started,sample
+  if modern and NS.Redesign.beginTiming then started,sample=NS.Redesign.beginTiming(e.kind,visit) end
+  local noTree = modern or e == nil or WikiView.NO_TREE[e.kind] == true
   paintTree(noTree)
   local treeW = noTree and 0 or (WikiView.view.shut and Z.shut or Z.tree)
   call(b.host, "ClearAllPoints")
@@ -396,11 +399,37 @@ local function render(mode)
   local m = W().model()
   local page = b.page
   page.kind = e and e.kind
-  if m ~= nil and m ~= page.model then
+  b.redesignActive = false
+  if modern and m then
+    local ok, result = pcall(function()
+      local model = NS.Redesign.build(e, m, pw, ph)
+      if not model then return false end
+      if not b.redesign then
+        b.redesign = NS.CompendiumShell.create(b.host, NS.Redesign.activate)
+        -- A hidden original page loses its OnUpdate. Keep incremental wiki work alive.
+        call(b.redesign.frame, "HookScript", "OnUpdate", function(_, elapsed)
+          if b.redesignActive and W().work() then NS.WikiPage.pump(b.redesign, elapsed) end
+        end)
+      end
+      b.redesign:Layout(pw, ph, true)
+      b.redesign:Show(model)
+      return true
+    end)
+    if not ok then caught("the redesigned Compendium", result) end
+    b.redesignActive = ok and result or false
+  end
+  if b.redesignActive then
+    call(page.frame, "Hide")
+    WikiView.log.drawn = WikiView.log.drawn + 1
+  elseif b.redesign then
+    b.redesign:Hide()
+    call(page.frame, "Show")
+  end
+  if not b.redesignActive and m ~= nil and m ~= page.model then
     page.w, page.h = pw, ph
     page:Show(m, sameEntry(e, shownEntry))
     WikiView.log.drawn = WikiView.log.drawn + 1
-  elseif m ~= nil and (itemLate or page.w ~= pw or page.h ~= ph or page.faceEpoch ~= K().faceEpoch) then
+  elseif not b.redesignActive and m ~= nil and (itemLate or page.w ~= pw or page.h ~= ph or page.faceEpoch ~= K().faceEpoch) then
     -- folded tree, new size, a late icon: the page keeps its scroll. (M1-236) And the small face taken late since
     -- the page's last layout (Skin.faceEpoch): the same model at the same size, in other letters
     page:Layout(pw, ph)
@@ -411,6 +440,7 @@ local function render(mode)
   WikiView.view.shown = true
   WikiView.fill()
   WikiView.log.paints = WikiView.log.paints + 1
+  if started and b.redesignActive then NS.Redesign.endTiming(started,sample,W().work()) end
   WikiView.log.last = tostring(mode) .. " " .. tostring(e and e.kind) .. " " .. tostring(e and e.id)
   return true
 end
@@ -463,12 +493,17 @@ local itemPending
 function WikiView.itemArrived()
   if not b then return false end
   if not WikiView.shown() then itemLate = true return false end   -- review of S07, SF2: laid out at the next render
-  local model = b.page.model
+  local model = b.redesignActive and b.redesign.model or b.page.model
   if itemPending and itemPending == model then return false end
   local T = rawget(_G, "C_Timer")
   local function run()
     if itemPending == model then itemPending = nil end
-    if not b or b.page.model ~= model then return end
+    if not b then return end
+    if b.redesignActive then
+      if b.redesign.model == model and WikiView.shown() then safeRender("icons") end
+      return
+    end
+    if b.page.model ~= model then return end
     if b and WikiView.shown() then
       local ok, err = pcall(b.page.Layout, b.page)
       if not ok then caught("the wiki view's icons", err) end
@@ -487,8 +522,11 @@ end
 -- The view's own calls (Window.lua's host)
 ---------------------------------------------------------------------------------------------------------------
 
-local function layout(frame, w, h)
+local function layout(frame, w, h, paintingNext)
   size.w, size.h = tonumber(w) or size.w, tonumber(h) or size.h
+  -- The window immediately calls paint with the new dimensions. Building
+  -- a complete redesigned page here would draw all its widgets twice.
+  if paintingNext and NS.Redesign and NS.Redesign.handles(current()) then return true end
   return safeRender("layout")
 end
 
@@ -528,7 +566,7 @@ function WikiView.register()
   if not ok then caught("the wiki view (registering)", res) return false end
   if res == true and W().beforeLeave then
     W().beforeLeave(function(visit)
-      if b and visit == b.visit and WikiView.shown() then
+      if b and not b.redesignActive and visit == b.visit and WikiView.shown() then
         visit.treeFirst = treeFirst
         b.page:savePlace()
         if b.page.indexRail and b.page.indexRail.leave then b.page.indexRail.leave() end
