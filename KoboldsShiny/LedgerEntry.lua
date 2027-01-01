@@ -14,6 +14,7 @@ local BOOK = "Interface\\Icons\\INV_Misc_Book_09"
 
 BINDING_HEADER_KOBOLDSSHINY = "Kobold's Shiny"
 BINDING_NAME_KEBOLDSSHINY_TOGGLE = "Open or close Kobold"
+BINDING_NAME_KOBOLDSSHINY_BUYNEXT = "Buy the next disenchant deal (auction house)"
 
 function KoboldsShiny_Toggle()
   NS.toggle()
@@ -199,6 +200,9 @@ end
 function NS.entryMenu()
   local at, busy = atAH(), progress() ~= nil
   local items = { { title = true, text = "Kobold's Shiny" } }
+  if at and NS.ahShow then
+    items[#items + 1] = { text = "Disenchant in auction house", func = function() NS.ahShow("de") end }
+  end
   for _, p in ipairs(NS.scanPresets()) do
     items[#items + 1] = { text = p.text, disabled = (not at) or busy or p.blocked ~= nil,
       tip = (not at) and "Open the auction house first." or (busy and "A scan is running." or (p.blocked or p.tip)),
@@ -257,7 +261,7 @@ local function ahClick(self, button)
   NS.openDocked()
 end
 
-local AH_TIP = { "Kobold's Shiny", "Left-click: the Kobold tab, with the scans and what the last one found. Click again to go back.", "Right-click: scans and the Kobold window." }
+local AH_TIP = { "Kobold's Shiny", "Left-click for scans and Disenchant inside the auction house. Click again to go back.", "Right-click to jump directly to Disenchant, any scan or the Kobold window." }
 
 local function ahButton()
   local S = settings()

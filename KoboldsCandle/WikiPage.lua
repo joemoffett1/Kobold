@@ -146,10 +146,15 @@ function WP.icon(spec)
   if t ~= "table" then return nil end
   local Sk = K()
   if tonumber(spec.item) then
-    if not isFn(Sk.item) then return nil end
-    local ok, it = pcall(Sk.item, tonumber(spec.item))
-    if ok and isTable(it) and it.icon ~= nil then return { file = it.icon } end
-    if spec.fallback then return { file = spec.fallback } end
+    local file
+    if isFn(Sk.item) then
+      local ok, it = pcall(Sk.item, tonumber(spec.item))
+      if ok and isTable(it) then file = it.icon end
+    end
+    if spec.fallback and (not file or isFn(Sk.itemIconMissing) and Sk.itemIconMissing(file)) then
+      file = spec.fallback
+    end
+    if type(file) == "string" or type(file) == "number" then return WP.icon(file) end
     return nil
   end
   if tonumber(spec.spell) then
@@ -506,13 +511,7 @@ local function rgbOf(c)
   return nil
 end
 
--- -> { lines = { { left, lc, right, rc } }, from = "C_TooltipInfo" | nil, retrieving = true | nil }
-function WP.itemLines(id, variant)
-  id = tonumber(id)
-  if not id then return { lines = {} } end
-  local key = variant or id
-  local hit = WP.tipLines[key]
-  if hit then return hit end
+local function readItemLines(id, variant, key)
   local out = { lines = {} }
   local TI = rawget(_G, "C_TooltipInfo")
   local read = isTable(TI) and TI.GetItemByID
@@ -520,6 +519,7 @@ function WP.itemLines(id, variant)
   if isFn(read) then
     local ok, data = pcall(read, key)
     if ok and isTable(data) and isTable(data.lines) then
+      out.instance = tonumber(data.dataInstanceID)
       for _, l in ipairs(data.lines) do
         if isTable(l) then
           out.lines[#out.lines + 1] = { left = type(l.leftText) == "string" and l.leftText or nil, lc = rgbOf(l.leftColor),
@@ -547,7 +547,7 @@ function WP.itemLines(id, variant)
     local n = (WP.tipTries[key] or 0) + 1
     WP.tipTries[key] = n
     if n > WP.TIP_TRIES then
-      out = { lines = { { left = WP.TIP_GAVE_UP, lc = { 0.6, 0.6, 0.6 } } }, gaveUp = true }
+      out = { lines = { { left = WP.TIP_GAVE_UP, lc = { 0.6, 0.6, 0.6 } } }, gaveUp = true, instance = out.instance }
       if tipKept >= WP.TIP_KEEP then WP.tipLines, tipKept = {}, 0 end
       WP.tipLines[key], WP.tipTries[key], tipKept = out, nil, tipKept + 1
       return out
@@ -559,6 +559,79 @@ function WP.itemLines(id, variant)
   if tipKept >= WP.TIP_KEEP then WP.tipLines, tipKept = {}, 0 end
   WP.tipLines[key], WP.tipTries[key], tipKept = out, nil, tipKept + 1
   return out
+end
+
+-- A card can include the candidate and two equipped variants. Track the
+-- reads on the rendered detail, never in history or on the shared tooltip.
+local function visibleTips()
+  local page = NS.WikiView and NS.WikiView.page
+  local detail = page and page.model and page.model.detail
+  return detail and detail.itemTips
+end
+
+-- -> { lines = { { left, lc, right, rc } }, from = "C_TooltipInfo" | nil, retrieving = true | nil }
+function WP.itemLines(id, variant, watch)
+  id = tonumber(id)
+  if not id then return { lines = {} } end
+  if variant and NS.Game and isFn(NS.Game.itemVariant) then variant = itemVariant(id, variant) end
+  local key = variant or id
+  if watch and watch[key] then return watch[key] end
+  local hit = WP.tipLines[key]
+  local visible = watch and visibleTips()
+  local prior = visible and visible[key]
+  -- A complete-looking read can still lack a spell that loaded off screen.
+  -- Recheck on entry, but reuse it through scrolling, filtering and repaint.
+  if hit and (hit.dirty or (watch and hit ~= prior)) then
+    WP.tipLines[key] = nil
+    tipKept = max(0, tipKept - 1)
+    hit = nil
+  end
+  local tip = hit or readItemLines(id, variant, key)
+  if watch then
+    if prior and prior.dirty == "probe" and #prior.lines == #tip.lines then
+      tip.wait = min(8, (prior.wait or .5) * 2)
+    end
+    tip.id, tip.key = id, key
+    watch[key] = tip
+  end
+  return tip
+end
+
+-- Older clients can report a spell or tooltip change without saying which
+-- card changed. Coalesce such events, back off on a storm, and never poll
+-- without a new event. An identified update bypasses the wait.
+local function probeLater(tip)
+  if tip.pending or tip.dirty or tip.gaveUp then return end
+  tip.pending = true
+  local function refresh()
+    tip.pending = nil
+    local visible = visibleTips()
+    if tip.dirty or not visible or visible[tip.key] ~= tip then return end
+    tip.dirty = "probe"
+    NS.Compendium.itemArrived()
+  end
+  if not NS.after or not NS.after(tip.wait or .5, refresh) then refresh() end
+end
+
+function WP.tipChanged(event, id, success)
+  if success == false then return false end
+  local tips = visibleTips()
+  if not tips then return false end
+  local changed = false
+  for _, tip in pairs(tips) do
+    local match
+    if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
+      match = tip.id == id
+    elseif event == "TOOLTIP_DATA_UPDATE" and tip.instance and id then
+      match = tip.instance == id
+    elseif not tip.instance or (NS.refusedEvents and NS.refusedEvents.TOOLTIP_DATA_UPDATE) then
+      probeLater(tip)
+    end
+    if match then
+      tip.dirty, changed = true, true
+    end
+  end
+  return changed
 end
 
 -- Whether a read may be kept for the session (M1-225): the item's data is loaded and every line has text (a line the

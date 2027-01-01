@@ -2107,7 +2107,8 @@ end
 function SV.total(res)
   local f = isTable(res) and res.found or {}
   local n = 0
-  for _, g in ipairs(GROUP) do n = n + (tonumber(f[g]) or 0) end
+  -- Compendium results can also contain recipes, talents, trainers and bosses.
+  for _, count in pairs(f) do n = n + (tonumber(count) or 0) end
   return n
 end
 
@@ -2641,6 +2642,7 @@ local function probeOpts(fix, bare)
   local o, src = { lane = fix.lane, probe = true }, fix.res.opts
   if src then
     o.pages, o.wide, o.fromBook, o.includeSide, o.suggest = src.pages, src.wide, src.fromBook, src.includeSide, src.suggest
+    o.redesign = src.redesign
     if not bare then o.scope, o.filters = src.scope, src.filters end
   end
   return o
@@ -2736,15 +2738,26 @@ function Fix:search(text, bare, t0)
     job:step(nil, give)
     if job.done then break end
   end
+  local res = job.res
+  if res.opts and res.opts.redesign and NS.CompendiumSearch then
+    -- A correction and "before narrowing" must count the same groups as
+    -- the page they open. A wider probe may still need its own index slices.
+    if self.turns > 0 then return nil end
+    self.turns = self.turns + 1
+    if NS.CompendiumSearch.prepare(res) then return nil end
+    res = NS.CompendiumSearch.results(res, true)
+  end
   self.job = nil
-  return job.res
+  return res
 end
 
 function Fix:before(t0)
   local r = self:search(self.res.text, true, t0)
   if not r then return false end
   self.out.before = SV.total(r)
-  if self.out.before > 0 then self:finish() end
+  -- Two-letter place initials can have unrelated matches in other scopes.
+  -- Still verify the place in this scope before suggesting a filter reset.
+  if self.out.before > 0 and not (r.opts and r.opts.redesign and SV.shortOffer(r.text)) then self:finish() end
   return true
 end
 
@@ -2999,7 +3012,7 @@ function SV.missLines(res, env)
   end
   -- narrowed by a menu: how many matches without them, and the way back
   local narrowed = res.scope ~= nil or res.menu
-  if narrowed and not (m and m.before == 0) then
+  if narrowed and #a == 0 and not (m and m.before == 0) then
     head(W.filtered)
     if W.names then
       local SKs = NS.SearchKeys

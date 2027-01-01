@@ -1,5 +1,6 @@
 -- PvP keeps the live, asynchronous WikiPvp readers and their per-visit filters.
 local NS = KoboldsCandleNS
+local ItemActions=NS.CompendiumItemActions
 local function itemIcon(id)
   local db=rawget(_G,"KoboldDB")
   local it=db and db.item and db.item(id)
@@ -180,7 +181,12 @@ local function listing(ctx,v,s)
   v.empty=s.loading and "Loading…" or s.empty or v.empty
   local goods=s.key=="pvpGoods"
   local people=s.key=="people"
+  local priceText
   if goods then
+    -- Use the same bundle quantity and price as the seller's tooltip.
+    for _,col in ipairs(s.columns or {}) do
+      if col.key=="price" then priceText=col.text break end
+    end
     v.columns={{label="Reward",width=3.6},{label="Level",width=1},{label="Standing",width=1.6},{label="Price",width=1.8}}
   elseif people then
     v.columns={{label="Name",width=3},{label="Side",width=1.4},{label="Role",width=2},{label="Zone",width=2}}
@@ -191,10 +197,11 @@ local function listing(ctx,v,s)
   for _, r in ipairs(s.rows or {}) do
     local row=NS.CompendiumModel.row(s,r)
     if goods then
-      row.icon=itemIcon(r.item)
+      row.icon,row.item=itemIcon(r.item),r.item
       row.tip=row.label.."\n"..(row.tip or "")
       row.label=r.name or row.label
-      row.cells={r.reqLevel or "—",r.rank or "—",r.price and NS.Wiki.money(r.price) or "—"}
+      local price=r.price and (priceText and priceText(r) or NS.Wiki.money(r.price))
+      row.cells={r.reqLevel or "—",r.rank or "—",price or "—"}
       if r.faction and r.rank then row.cellActions={[2]={kind="faction",id=r.faction}} end
       if r.faction and r.factionName and not seen[r.faction] and ctx.kind=="pvp" then
         seen[r.faction]=true
@@ -210,7 +217,7 @@ local function listing(ctx,v,s)
       end
     else
       local giver=r.giverName or "—"
-      row.tip=row.label.." · "..giver
+      row.tip=row.label..(row.tip and "\n"..row.tip or " · "..giver)
       if ctx.small then
         row.label=row.label:gsub(" %(choice, part (%d+) of (%d+), level %d+%)"," · %1/%2 *")
           :gsub(" %(part (%d+) of (%d+), level %d+%)"," · %1/%2"):gsub(" %(level %d+%)","")
@@ -293,7 +300,12 @@ local itemRanks={
 
 -- The seven quartermasters and title masks correspond to pvp-and-writs/tools/extract.py.
 -- Knight-Captain is mask 35, between Knight-Lieutenant and Knight-Champion.
+NS.CompendiumRankItems=itemRanks
 local sellers={H={12792,14581,12799,12793},A={12777,12782,12805}}
+NS.CompendiumRankSide={}
+for side,ids in pairs(sellers) do
+  for _,id in ipairs(ids) do NS.CompendiumRankSide[id]=side end
+end
 local function ranks(side)
   local titles={}
   for _,t in ipairs(NS.WikiPvpData.titles() or {}) do
@@ -417,7 +429,8 @@ local function rankGoods(ctx,v,side,titles)
     end
     if NS.CompendiumItems and NS.CompendiumItems.against then NS.CompendiumItems.against(lines,picked.item) end
   end
-  v.detail={title=picked and picked.label or "Rank goods",icon=picked and picked.icon,lines=lines}
+  v.detail={title=picked and picked.label or "Rank goods",icon=picked and picked.icon,lines=lines,
+    item=picked and picked.item,itemAction=picked and lines[1].action,itemNote=picked and picked.vendor}
   v.filter.placeholder="Item, ID, class, title, slot or vendor"
   v.subtitle=(titles[state.rank] or "All ranks").." · "..#v.rows.." listings · Item rank or name"
 end
@@ -454,6 +467,29 @@ local function fieldArt(r,title,w,h)
     end
   end
 end
+-- Rank goods and the battleground directory share the "bgs" reader.
+-- Select the local view before the reader repaints, even from Rewards.
+local function hubTabs(ctx)
+  local state=ctx.state
+  if ctx.model.tab=="rewards" then state.browse=false
+  elseif state.browse==nil then state.browse=ctx.tab~="bgs" and ctx.variant~="bgs" end
+  local function selectTab(key)
+    local browse=key=="ranks"
+    state.browse,state.query,state.scroll=browse,nil,0
+    state.rank,state.pick,state.rewardField=nil,nil,nil
+    if not browse then state.vendorSide=nil end
+    local reader=browse and "bgs" or key
+    if ctx.tab==reader then return ctx.refresh() end
+    return NS.Wiki.setTab(reader)
+  end
+  local tabs={{label="Rank goods",active=state.browse,action=function() return selectTab("ranks") end}}
+  for _,t in ipairs(ctx.model.tabs or {}) do
+    local key=t.key
+    tabs[#tabs+1]={label=t.label,active=t.cur and not state.browse,action=function() return selectTab(key) end}
+  end
+  return tabs
+end
+
 local function progressBand(ctx,v)
   local state=ctx.state
   local info=facts(ctx.model.facts)
@@ -465,15 +501,12 @@ local function progressBand(ctx,v)
   for _,s in ipairs(ctx.model.sections or {}) do
     if s.titleLink and s.titleLink.kind=="battleground" then fields[#fields+1]=s end
   end
-  if #fields==0 then return end
-  if state.browse==nil then state.browse=true end
   local function choose(i)
     state.browse=true
     state.rank=i~=state.rank and i or nil
     state.pick,state.query,state.scroll=nil,nil,0
     ctx.refresh()
   end
-  table.insert(v.tabs,1,{label="Rank goods",active=state.browse,action=function() choose(nil) end})
   if state.browse then
     local function switch(nextSide)
       if nextSide==side then return end
@@ -482,15 +515,9 @@ local function progressBand(ctx,v)
       ctx.refresh()
     end
     v.sides={selected=side,exclusive=true,H=function() switch("H") end,A=function() switch("A") end}
-    local main=v.tabs[2]
-    main.active=false
-    main.action=function()
-      state.browse,state.query,state.scroll=false,nil,0
-      state.vendorSide,state.rank,state.pick=nil,nil,nil
-      ctx.refresh()
-    end
     rankGoods(ctx,v,side,titles)
   end
+  if #fields==0 then return end
   table.sort(fields,function(a,b)
     local function low(x) return tonumber((facts(x.facts).Levels or ""):match("%d+")) or 100 end
     if low(a)==low(b) then return a.title<b.title end
@@ -528,7 +555,11 @@ local function progressBand(ctx,v)
       if r.entrance then r.entrance:Hide() end
       if r.marks then r.marks:Hide() end
       if r.markIcon then r.markIcon:Hide() end
-      for _,link in pairs(r.links or {}) do link.b:Hide() link.target=nil end
+      for _,link in pairs(r.links or {}) do
+        ItemActions.bind(link.b,nil)
+        link.b:Hide()
+        link.target=nil
+      end
       return r
     end
     -- Nested targets leave the title and unused card surface as the match link.
@@ -540,11 +571,19 @@ local function progressBand(ctx,v)
         link={b=b}
         r.links[key]=link
         S.rect(b,gold,"HIGHLIGHT",0,.17):SetAllPoints(b)
-        b:SetScript("OnEnter",function() S.tipShow(b,{link.tip}) end)
-        b:SetScript("OnLeave",function() S.tipHide() end)
-        b:SetScript("OnClick",function() S.tipHide() if link.target then ctx.activate(link.target) end end)
+        local function follow()
+          if not ItemActions.leave(b) then S.tipHide() end
+          if link.target then link.activate(link.target) end
+        end
+        if key=="mark" then ItemActions.target(b,follow)
+        else
+          b:SetScript("OnEnter",function() S.tipShow(b,{link.tip}) end)
+          b:SetScript("OnLeave",function() S.tipHide() end)
+          b:SetScript("OnClick",follow)
+        end
       end
-      link.target,link.tip=target,tip
+      link.target,link.tip,link.activate=target,tip,ctx.activate
+      if key=="mark" then ItemActions.bind(link.b,target.id,tip) end
       place(link.b,r.b,x,y,width,17)
     end
     local function text(r,k,value,x,y,tw,th,color,align)
@@ -746,12 +785,29 @@ local function battleground(ctx,v,first)
           S.rect(b,i%2==1 and {.14,.11,.08} or {.10,.08,.06}):SetAllPoints(b)
           S.rect(b,gold,"HIGHLIGHT",0,.10):SetAllPoints(b)
           b:EnableMouseWheel(true)
-          b:SetScript("OnEnter",function() S.tipShow(b,{r.fact.label,tostring(r.fact.value or "Unknown")}) end)
-          b:SetScript("OnLeave",function() S.tipHide() end)
-          b:SetScript("OnClick",function() S.tipHide() if r.fact.link then ctx.activate(r.fact.link) end end)
+          r.enter=function()
+            r.hover=true
+            if not ItemActions.enter(b) then S.tipShow(b,{r.fact.label,tostring(r.fact.value or "Unknown")}) end
+          end
+          local function leave()
+            if r.hover and not ItemActions.leave(b) then S.tipHide() end
+            r.hover=nil
+          end
+          b:SetScript("OnEnter",r.enter)
+          b:SetScript("OnLeave",leave)
+          b:SetScript("OnHide",leave)
+          ItemActions.wire(b,function()
+            leave()
+            if r.fact.link then r.activate(r.fact.link) end
+          end)
         end
         local f=rows[top+i]
-        r.fact=f
+        local refreshTip=r.hover and r.fact~=f
+        r.fact,r.activate=f,ctx.activate
+        ItemActions.bindRow(r.b,{action=f.link,label=f.value})
+        -- Wheel scrolling changes the fact under a stationary pointer,
+        -- including between a mark and a non-item location or faction.
+        if refreshTip then r.enter() end
         place(r.b,host,0,mh+5+(i-1)*step,w,step-1)
         local function text(fs,x,width,value,color)
           place(fs,r.b,x,0,width,step-1)
@@ -764,9 +820,12 @@ local function battleground(ctx,v,first)
         text(r.name,8,split-11,f.label,gold)
         text(r.value,split,w-split-22,f.value or "Unknown",f.link and blue or paper)
         text(r.arrow,w-18,16,i==1 and top>0 and "^" or i==count and top+count<#rows and "v" or "",gold)
-        r.b:SetScript("OnMouseWheel",function(_,d) S.tipHide() paint(top-d) end)
+        r.b:SetScript("OnMouseWheel",function(_,d) paint(top-d) end)
       end
-      for i=count+1,#host.pool do host.pool[i].b:Hide() end
+      for i=count+1,#host.pool do
+        ItemActions.bind(host.pool[i].b,nil)
+        host.pool[i].b:Hide()
+      end
     end
     paint(ctx.state.matchTop or 0)
   end}
@@ -774,14 +833,15 @@ end
 
 NS.Redesign.register("PvP",function(ctx)
   local m=ctx.model
-  local v={title=m.title or "PvP",subtitle=m.sub,icon=m.icon,rows={},tabs=NS.CompendiumModel.tabs(m),
+  local hub=ctx.kind=="pvp" and NS.WikiPvpData and NS.WikiPvpData.titles and NS.env
+  local v={title=m.title or "PvP",subtitle=m.sub,icon=m.icon,rows={},tabs=hub and hubTabs(ctx) or NS.CompendiumModel.tabs(m),
     empty="PvP data unavailable"}
   if type(m.icon)=="table" and m.icon.item then v.icon=itemIcon(m.icon.item) end
   details(m,v)
   local first=m.sections and m.sections[1]
   if ctx.kind=="pvp" and not (first and first.key=="pvpGoods") then
     cards(ctx,v)
-    if NS.WikiPvpData and NS.WikiPvpData.titles and NS.env then progressBand(ctx,v) end
+    if hub then progressBand(ctx,v) end
   elseif first and first.kind=="list" then
     listing(ctx,v,first)
     if ctx.kind=="battleground" then battleground(ctx,v,first) end

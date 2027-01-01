@@ -353,13 +353,115 @@ function WDg.withChest(kill, chest)
   return out
 end
 
+-- Encounter titles sometimes differ from creature names. These IDs are only
+-- fallbacks for a missing link, never replacements for the database's own
+-- record. Keep the original encounter number and name for navigation.
+local encounterMembers = {
+  -- Alternate spelling of the same Blackfathom fight on another difficulty.
+  [2914] = { 6243 }, -- Gelihast
+  -- These combat-log names differ from the encounter names. Verified by
+  -- the matching fight positions and kill counts across two builds each.
+  [3355] = { 250660 }, -- The Butcher: The Baron
+  [3495] = { 261316 }, -- Infurnus: Magmatus
+  -- Krol'dok: same instance, matching kill counts and builds.
+  [3451] = { 258968 }, -- Overlord Mugg
+  [3453] = { 259281 }, -- War Handler Ashka
+  -- Four Deathless opponents recorded together in The Drowned City.
+  [3478] = { 260202, 268476, 268477, 268478 },
+  -- Time-Lost Battalion, build 71427. Both recorded fight positions match
+  -- Vaelorian. Basaltus and Astraea were the only other level 63 attackers
+  -- within 90 yards, with 14 and 12 spawns, two deaths each in two kills.
+  [3339] = { 250081, 250080, 261790 },
+  -- Hyjal: client creature names and titles, quest objectives 93314 and 99602.
+  [3340] = { 257638, 250071 }, -- Sylvestris Dusksong and Stormwraith
+  [3341] = { 249787 }, -- Anara Chillwind, Priestess of the Eclipse
+  [3345] = { 250075 }, -- Gharalis the Abyssal
+  [3346] = { 250077 }, -- Kathris
+  [3349] = { 250079 }, -- Valdrus Blackthorne, The Wild King
+}
+local encounterHelpers = { [2742] = 642, [2747] = 636 }
+local function helperOf(id)
+  local helper = encounterHelpers[id]
+  if helper and not W().hidden("creature", helper) then return helper end
+end
+WDg.encounterQuest = { [1084] = 7509 }
+
+-- The guide also includes a small set of measured actors missing from the
+-- creature directory. These can have names and casts but no creature page.
+local memberNames = {
+  [250071] = "Stormwraith", [249787] = "Anara Chillwind", [250075] = "Gharalis the Abyssal",
+}
+local function supplementalName(npc)
+  local data = NS.CompendiumStopsData
+  return memberNames[npc] or (data and data.names and data.names[npc])
+end
+
+local function combatOf(npc, extra)
+  if extra and extra.combat and #extra.combat > 0 then return extra end
+  local data = NS.CompendiumStopsData
+  local v = data and data.vitals and data.vitals[npc]
+  if not v then return extra end
+  return { combat = { { level = v[1], health = { v[2], v[3] } } } }
+end
+
+function WDg.melee(npc, measured)
+  if measured and measured.melee then return measured.melee end
+  local data = NS.CompendiumStopsData
+  local range = data and data.melee and data.melee[npc]
+  if not range then return end
+  local text = W().num(range[1])
+  if range[2] and range[2] ~= range[1] then text = text .. " to " .. W().num(range[2]) end
+  return text .. " a hit"
+end
+
+-- One roster for guide, loot, objectives and individual boss pages. Helpers
+-- (e.g. Sneed's Shredder) can cast in a fight but do not own its loot.
+function WDg.membersOf(row, primary)
+  local ids, seen, C = {}, {}, part("Compendium")
+  local function add(id)
+    id = tonumber(id)
+    if not id or seen[id] or W().hidden("creature", id) then return end
+    ids[#ids+1], seen[id] = id, true
+  end
+  add(primary or row.npc)
+  if C then
+    local tied
+    for _, enc in ipairs(row.ids or { row.id }) do
+      local npc = try(C.bossNpc, enc)
+      if npc then
+        tied = true
+        add(npc)
+        local members = try(C.bossNpcs, enc)
+        if isTable(members) and members[1] == npc then
+          for _, id in ipairs(members) do add(id) end
+        end
+      end
+    end
+    local known = encounterMembers[row.id]
+    if not tied and known and (#ids == 0 or ids[1] == known[1]) then
+      for _, id in ipairs(known) do add(id) end
+    end
+  end
+  return ids
+end
+
 local function resolveNpcs(job)
   local rec = job.rec
-  local names, encs = {}, {}
+  local names, encs, matched = {}, {}, {}
+  job.members = {}
   for _, r in ipairs(job.bosses) do
-    names[#names + 1] = r.name
-    encs[r.name] = isTable(r.ids) and r.ids or r.id
+    local ids = WDg.membersOf(r)
+    job.members[r.id] = ids
+    if ids[1] then
+      matched[r.name] = ids[1]
+    else
+      names[#names + 1] = r.name
+      encs[r.name] = isTable(r.ids) and r.ids or r.id
+    end
   end
+  job.npcs = matched
+  -- No full creature-name scan when every encounter has a verified ID.
+  if #names == 0 then return end
   local maps = {}
   if rec.zoneNo then maps[#maps + 1] = rec.zoneNo end
   if rec.map and rec.map ~= rec.zoneNo then maps[#maps + 1] = rec.map end
@@ -375,7 +477,12 @@ local function resolveNpcs(job)
   maps.door = rec.entrance and rec.entrance.map or nil
   local WM = NS.WikiMap
   local got = (#names > 0 and isTable(WM) and isFn(WM.bossNpcs)) and try(WM.bossNpcs, names, maps, encs) or nil
-  job.npcs = isTable(got) and got or {}
+  for _, r in ipairs(job.bosses) do
+    local npc = isTable(got) and got[r.name]
+    if npc and not matched[r.name] and not W().hidden("creature", npc) then
+      matched[r.name], job.members[r.id][1] = npc, npc
+    end
+  end
 end
 
 -- the bosses' facts one creature at a time (WikiData keeps at most WD.PENDING pages waiting and drops the oldest)
@@ -387,8 +494,9 @@ local function askNext(job, now)
     job.order, job.i = {}, 0
     local seen = {}
     for _, r in ipairs(job.bosses) do
-      local npc = job.npcs[r.name]
-      if npc and not seen[npc] then seen[npc] = true job.order[#job.order + 1] = npc end
+      for _, npc in ipairs(job.members[r.id]) do
+        if not seen[npc] then seen[npc] = true job.order[#job.order + 1] = npc end
+      end
     end
   end
   job.i = job.i + 1
@@ -610,26 +718,52 @@ function WDg.gather(key, opts)
   for _, r in ipairs(job.bosses) do
     local npc = job.npcs and job.npcs[r.name] or nil
     local b = { order = r.order, name = r.name, id = r.id, npc = npc, place = placeText(r, os), logged = loggedText(r.id),
-      key = key }
+      key = key, ids = r.ids, helper = helperOf(r.id),
+      members = (job.members and job.members[r.id]) or { npc } }
     for _, e in ipairs(isTable(r.ids) and r.ids or { r.id }) do orderOf[e] = r.order end
     if npc then
-      npcSet[npc] = true
       local rr = dbCall("npc", npc)
       if isTable(rr) then
         b.level = W().levels(rr.minLevel, rr.maxLevel)
         b.minLevel, b.maxLevel = tonumber(rr.minLevel) or tonumber(rr.maxLevel), tonumber(rr.maxLevel) or tonumber(rr.minLevel)
       end
-      local f = job.facts and job.facts[npc] or nil
-      if isTable(f) then
-        local WC = WCx()
-        if WC then
-          local groups = WC.dropGroups(f.drops)
-          for _, g in ipairs(groups) do if g.how == "kill" then b.drops = g.rows end end
-          local me = WC.measured(WC.extra(f))
-          b.health = me.healthBox or me.health
-        end
-        if not f.ready and not f.cancelled then b.dropsWait = true end
-      elseif not job.asked then b.dropsWait = true end
+      local WC = WCx()
+      local byItem = {}
+      for _, member in ipairs(b.members) do
+        npcSet[member] = true
+        local f = job.facts and job.facts[member]
+        if isTable(f) and WC then
+          for _, g in ipairs(WC.dropGroups(f.drops)) do
+            if g.how == "kill" then
+              if #b.members == 1 then b.drops = g.rows
+              else
+                -- The guide lists each item once. Show the best recorded
+                -- chance with its actual holder, never a sum. The encounter
+                -- and All drops keep the other sources for the same item.
+                b.drops, b.holders = b.drops or {}, b.holders or {}
+                for _, row in ipairs(g.rows) do
+                  local at = byItem[row.item] or (#b.drops+1)
+                  local current = b.drops[at]
+                  if not current or (row.chance or -1) > (current.chance or -1) then
+                    byItem[row.item], b.drops[at], b.holders[row] = at, row, member
+                  end
+                end
+              end
+            end
+          end
+          if member == npc then
+            local x = combatOf(npc, WC.extra(f))
+            local me = WC.measured(x)
+            b.health, b.melee = me.healthBox or me.health, WDg.melee(npc, me)
+            local combat = x and x.combat
+            local level = combat and #combat == 1 and tonumber(combat[1].level)
+            if not b.level and level and level > 0 then
+              b.minLevel, b.maxLevel, b.level = level, level, tostring(level)
+            end
+          end
+          if not (f.ready or f.cancelled or f.dropped) then b.dropsWait = true end
+        elseif not job.asked then b.dropsWait = true end
+      end
     end
     -- a fight whose loot is in a chest (the part's bossChests: The Seven, King Gordok, Prince Tortheldrin): the
     -- chest's drops are the boss's too (the prototype's bossDrops gives a boss's loot in one list)
@@ -649,16 +783,23 @@ function WDg.gather(key, opts)
     local fl = d.floors
     for _, b in ipairs(d.bosses) do
       local on, count = nil, 0
+      b.floors = {}
       for n = 1, fl.n do
         if not (fl.info.fallback and n == fl.n) then
           for _, mk in ipairs(fl.marks[n] or EMPTY) do
-            if mk.text == b.order then on, count = n, count + 1 break end
+            if mk.text == b.order then
+              on, count, b.floors[n] = n, count + 1, true
+              break
+            end
           end
         end
       end
       b.floorNo = count == 1 and on or nil
     end
     local pick = tonumber(opts.floor)
+    -- The Guide starts on encounter one. Subsequent floor choices, including
+    -- an explicit selection restored with Back, always take precedence.
+    if not pick and opts.guide and d.bosses[1] then pick = d.bosses[1].floorNo end
     if not (pick and pick == floor(pick) and pick >= 1 and pick <= d.floors.n) then
       -- the prototype's rule over its painted floors (the most sure marks, then the most marks); the minimap view
       -- (not in the prototype) only when no painted floor has a mark
@@ -764,7 +905,7 @@ local function itemOf(r) return r.item end
 -- holds the row (The Seven's Chest). The Bosses row's featured drop and the Map tab's drops list open the item on
 -- it, as the Drops table does. A boss with no creature known carries none (the item opens on its first source).
 local function bossSource(b, row)
-  local holder, id = "creature", b.npc
+  local holder, id = "creature", (b.holders and b.holders[row]) or b.npc
   for _, c in ipairs(isTable(b.chests) and b.chests or EMPTY) do
     for _, x in ipairs(isTable(c.rows) and c.rows or EMPTY) do
       if x == row then holder, id = "object", c.id end
@@ -877,6 +1018,28 @@ end
 -- what a blank means, for both cases. Never a guess.
 local function chance(r) return W().pct(r.chance) or "" end
 local CHANCE_NOTE = "Quest drops depend on eligibility. A blank chance is not known, or the drop is shared and has no chance of its own."
+-- Use the instance's visible objectives before any quest started by an item.
+-- The Loot tab and the overview use the same order and wording.
+local function questOfItem(id, home, env, cp)
+  local qid, priority
+  for _, q in ipairs(cp and try(cp.questsOf, "item", id) or EMPTY) do
+    if (q.role == "objective" or q.role == "need") and home and home[q.quest] then
+      qid, priority = q.quest, 1
+      break
+    end
+  end
+  if not qid then
+    local it = dbCall("item", id)
+    local start = it and it.startsQuest
+    if start and not W().hidden("quest", start, env) then qid, priority = start, 2 end
+  end
+  local name = qid and NS.WikiQuest.questName(qid, env)
+  return qid, priority or 3, name and ((priority == 1 and "Needs · " or "Starts · ") .. name)
+end
+function WDg.questOfItem(id, home, env)
+  return questOfItem(id, home, env, WDx().readyMade())
+end
+
 function dropTable(d)
   -- heads: the table's headings in its own order, by a row's priority (places-a-drops.png; WikiPage's dropRows
   -- puts one over each run of rows while the table is not sorted by a column)
@@ -901,17 +1064,35 @@ function dropTable(d)
   for _, id in ipairs(d.quests) do home[id] = true end
   -- label: the source's line at the left, where a boss carries its number in the fights' order so that it reads as
   -- a boss beside the creatures and chests (M1-204); the rows' Source column keeps the plain name
-  local function source(key, name, id, rows, label)
-    if seen[key] then return end
+  local function source(key, name, id, rows, label, alias)
     local chest = key:sub(1,1) == "o"
+    -- The same boss can appear solo and in a multi-enemy encounter. Its
+    -- physical loot source is still one creature, not two independent rolls.
+    local identity = (chest and "o" or "n") .. id
+    if seen[identity] then return end
     if chest then name = chestName(id, name) end
-    seen[key] = true
-    sources[#sources+1] = { key = key, name = name, label = label or name, id = id, rows = rows,
+    seen[identity] = true
+    sources[#sources+1] = { key = key, name = name, label = label or name, search = alias and (name .. " " .. alias) or name,
+      id = id, rows = rows,
       order = #sources + 1, chestBand = chest and chestBand(id) ~= nil }
   end
+  local solo = {}
   for _, b in ipairs(d.bosses) do
-    local f = b.npc and d.job.facts[b.npc]
-    if f then source("b" .. b.id, b.name, b.npc, f.drops or EMPTY, b.order and (b.order .. ". " .. b.name) or nil) end
+    if #b.members == 1 then solo[b.npc] = true end
+  end
+  for _, b in ipairs(d.bosses) do
+    for _, member in ipairs(b.members) do
+      local f = d.job.facts[member]
+      local group = #b.members > 1
+      if f and (not group or not solo[member]) then
+        local actor = f.name or supplementalName(member)
+        local name = group and actor or b.name
+        -- The source column uses a member's name for group fights. Both
+        -- names should find the item, including The Butcher / The Baron.
+        local alias = actor and actor ~= b.name and (group and b.name or actor) or nil
+        source("b" .. b.id, name, member, f.drops or EMPTY, b.order and (b.order .. ". " .. b.name) or nil, alias)
+      end
+    end
     for _, c in ipairs(b.chests or EMPTY) do source("o" .. c.id, c.name, c.id, c.rows) end
   end
   for _, c in ipairs(WDg.chestsOf(d)) do source("o" .. c.id, c.name, c.id) end
@@ -938,16 +1119,8 @@ function dropTable(d)
   local function itemInfo(id)
     if info[id] then return info[id] end
     local h = wi.head(id) or EMPTY
-    local it = dbCall("item", id)
-    local start = it and it.startsQuest
-    local qid, priority
-    for _, q in ipairs(cp and try(cp.questsOf, "item", id) or EMPTY) do
-      if (q.role == "objective" or q.role == "need") and home[q.quest] then qid, priority = q.quest, 1 break end
-    end
-    if not qid and start and not W().hidden("quest", start) then qid, priority = start, 2 end
-    local qname = qid and NS.WikiQuest.questName(qid, env)
-    local item = { head = h, quest = qid, priority = priority or 3,
-      related = qname and ((priority == 1 and "Needs · " or "Starts · ") .. qname),
+    local qid, priority, related = questOfItem(id, home, env, cp)
+    local item = { head = h, quest = qid, priority = priority, related = related,
       pool = wi.isGear(h.class) and cp and try(cp.worldDrop, id) ~= nil }
     info[id] = item
     return item
@@ -976,10 +1149,10 @@ function dropTable(d)
     local row = { item = r.item, name = r.name or h.name or ("Item " .. r.item), quality = h.quality,
       holder = src.id, sourceKey = src.key, sourceName = src.name, zoneKey = d.key, chestBand = src.chestBand,
       how = how, method = pool and "Shared" or method, chance = not pool and rate or nil,
-      key = concat({ src.key, how, r.item, tostring(r.quest), tostring(r.group), tostring(r.difficulty) }, ":"),
+      key = concat({ src.key, src.id, how, r.item, tostring(r.quest), tostring(r.group), tostring(r.difficulty) }, ":"),
       kind = kind, itemLevel = h.itemLevel, reqLevel = (h.reqLevel or 0) > 1 and h.reqLevel or nil, related = it.related, questID = it.quest,
       priority = it.priority, belongs = { all = true, [kind] = true, [src.key] = true } }
-    row.search = NS.Names.fold(concat({row.name, src.name, kind, method, it.related or "", r.item}, " "))
+    row.search = NS.Names.fold(concat({row.name, src.search, kind, method, it.related or "", r.item}, " "))
     if not methods[how] then
       methods[how] = true
       a.methods[#a.methods+1] = { key = how, name = method }
@@ -1144,6 +1317,9 @@ function WDg.mapSections(d, picks)
     or { zone = d.key, label = d.name, floor = d.floor, art = d.art, marks = fl and fl.marks[d.floor] }
   if outside and not NS.WikiMap.validPoint(spec.x, spec.y, 100) then spec.x, spec.y = nil, nil end
   local sections, selected = NS.WikiMap.embed(spec, rows, picks, "Bosses")
+  -- The embedded map omits the overview's Monsters section. Keep its
+  -- already-scanned rows for the same guide and Trash controls on this tab.
+  spec.embed.monsters = d.trash
   local options = {}
   if door then options[1] = { key = "door", label = "Show entrance" } end
   -- M1-224: with no floor to pick (no art) the inside is still a choice, so the picker marks the view shown (it marked
@@ -1442,7 +1618,7 @@ local guides = {
     "Keep a heal ready for Rhahk'Zor's Slam." },
   [2742] = { "Fear and disarm", "Clear room for fleeing allies. Pick up Sneed when he ejects and call for cover if disarmed.",
     "Save an ability you can use while disarmed. The Shredder casts Terrify.",
-    helper = 642, caveat = "The ejection trigger is unknown." },
+    caveat = "The ejection trigger is unknown." },
   [3676] = { "Possible armor loss", "Check the first floor for Miner Johnson. Keep a clear path behind the group.",
     "Watch the tank's armor and leave room to stop a retreat.",
     caveat = "Unverified — Johnson may flee or use Pierce Armor." },
@@ -1456,7 +1632,7 @@ local guides = {
     "Watch for Cookie's Cooking. It can undo your progress." },
   [2747] = { "Stealthed allies", "Keep Blackguards off the healer. Leave the tank on VanCleef and watch for extra attacks.",
     "Watch for extra attacks. Assign a guard to catch Blackguards.",
-    helper = 636, caveat = "The number of Blackguards and the summon trigger are unknown." },
+    caveat = "The number of Blackguards and the summon trigger are unknown." },
   [1084] = { "Fire breath", "For Quel'Serrar, agree with the tank where the breath will cross the blade. Move clear once it is down.",
     "Check your faction before following a Head of Onyxia quest. The encounter guide has the blade steps.",
     caveat = "Unverified — If Onyxia takes flight, move clear of a deep breath." },
@@ -1482,35 +1658,35 @@ local effects = {
 }
 
 local function actorList(r, primary)
-  local seen, actors, C = {}, {}, part("Compendium")
+  local seen, actors = {}, {}
   local function add(id, helper)
     if not tonumber(id) or seen[id] or W().hidden("creature", id) then return end
     seen[id] = true
-    local name = try(WDx() and WDx().creatureName, id)
+    local name = try(WDx() and WDx().creatureName, id) or supplementalName(id)
     actors[#actors + 1] = { id = id, name = name or (id == primary and r.name) or ("Creature " .. id), helper = helper }
   end
-  add(primary)
-  if C then
-    for _, enc in ipairs(r.ids or { r.id }) do
-      local members = try(C.bossNpcs, enc)
-      if isTable(members) and #members > 1 then for _, id in ipairs(members) do add(id) end end
-    end
-  end
-  local g = guides[r.id]
-  if g and g.helper then add(g.helper, true) end
+  for _, id in ipairs(WDg.membersOf(r, primary)) do add(id) end
+  add(helperOf(r.id), true)
   return actors
 end
 
 local function castsOf(id)
   local C, craft, list = part("Compendium"), part("Crafts"), {}
-  for _, row in ipairs(C and try(C.casts, id) or EMPTY) do
-    local sp = row.spell
+  local rows = C and try(C.casts, id)
+  if not rows or #rows == 0 then
+    local data = NS.CompendiumStopsData
+    rows = data and data.spells and data.spells[id]
+  end
+  for _, row in ipairs(rows or EMPTY) do
+    local sp = row.spell or row[1]
     if sp and not W().hidden("spell", sp) then
       local effect = effects[sp]
       local data = not effect and craft and try(craft.spell, sp)
-      local name = effect and effect[1] or (data and data.name) or W().spellName(sp) or ("Spell " .. sp)
-      list[#list + 1] = { spell = sp, actor = id, name = name, school = row.school,
-        cast_ms = row.cast_ms, effect = effect and effect[2] }
+      local fallback = NS.CompendiumBossCasts and NS.CompendiumBossCasts[sp]
+      local name = effect and effect[1] or (data and data.name) or W().spellName(sp)
+      if not name or name == "Spell " .. sp then name = fallback and fallback[1] or "Spell " .. sp end
+      list[#list + 1] = { spell = sp, actor = id, name = name, school = row.school or row[2], castIcon = fallback and fallback[2],
+        cast_ms = row.cast_ms or row[3], effect = effect and effect[2] or (fallback and fallback[5]) }
     end
   end
   return list
@@ -1570,7 +1746,7 @@ local function roster(key, selected, book, job)
           local g = guides[row.id]
           local r = { key = rec.key, instance = rec.name, id = row.id, ids = row.ids, order = row.order,
             name = row.name, hint = g and g[1], floor = #fs == 1 and tostring(fs[1]) or (#fs > 1 and "?" or "-"),
-            npc = rec.key == key and job.npcs[row.name] or try(NS.WikiMap and NS.WikiMap.tiedNpc, row.ids or row.id) }
+            npc = rec.key == key and job.npcs[row.name] or WDg.membersOf(row)[1] }
           r.words = indexed[r.id]
           if not r.words then pending[#pending + 1] = r end
           rail.rows[#rail.rows + 1] = r
@@ -1621,22 +1797,35 @@ local function mechanics(actors, selected, individual, key, enc, npc, guide)
     picker = not individual and #actors > 1 and picker or nil }
 end
 
-local function relatedQuests(r, npc, drops)
+local function relatedQuests(r, members, drops, helper)
   local ids, seen, C = {}, {}, part("Compendium")
   local function add(id)
     if id and not seen[id] and dbCall("quest", id) and not W().hidden("quest", id) then
       seen[id], ids[#ids + 1] = true, id
     end
   end
-  if r.id == 1084 then add(7509) end
+  if WDg.encounterQuest[r.id] then add(WDg.encounterQuest[r.id]) end
   if C then
-    for _, q in ipairs(npc and try(C.questsOf, "npc", npc) or EMPTY) do
-      if q.role == "objective" then add(q.quest) end
+    for _, npc in ipairs(members) do
+      for _, q in ipairs(try(C.questsOf, "npc", npc) or EMPTY) do
+        if q.role == "objective" then add(q.quest) end
+      end
+    end
+    local function fromItem(item, class)
+      for _, q in ipairs(try(C.questsOf, "item", item) or EMPTY) do
+        if q.role == "starts" or (q.role == "objective" and (class == 12 or item == 3637)) then add(q.quest) end
+      end
     end
     for _, g in ipairs(drops and drops.groups or EMPTY) do
-      for _, d in ipairs(g.rows) do
-        for _, q in ipairs(try(C.questsOf, "item", d.item) or EMPTY) do
-          if q.role == "starts" or (q.role == "objective" and (d.class == 12 or d.item == 3637)) then add(q.quest) end
+      for _, d in ipairs(g.rows) do fromItem(d.item, d.class) end
+    end
+    -- Helpers own their own loot. A quest such as Underground Assault
+    -- still belongs to the encounter when the Shredder carries its item.
+    if helper then
+      for _, drop in ipairs(try(C.dropsBy, "kill", helper) or EMPTY) do
+        if drop.item and not W().hidden("item", drop.item) then
+          local h = try(NS.WikiItem and NS.WikiItem.head, drop.item)
+          fromItem(drop.item, h and h.class)
         end
       end
     end
@@ -1669,8 +1858,8 @@ local function encounterDrops(dr, npc, name)
       if sides[d.item] then label = label .. DOT .. sides[d.item] end
       rows[#rows + 1] = {
         item = d.item, name = label, quality = d.quality or h.quality,
-        how = d.how, holder = g.chest or npc, holderKind = g.chest and "object" or "creature",
-        sourceName = pooled and "World drop" or (g.chest and g.title or name),
+        how = d.how, holder = g.chest or g.npc or npc, holderKind = g.chest and "object" or "creature",
+        sourceName = pooled and "World drop" or (g.chest and g.title or g.name or name),
         chance = not pooled and d.chance or nil, kind = WI and WI.CLASS[cls],
         itemLevel = h.itemLevel, reqLevel = h.reqLevel,
         quest = d.quest, difficulty = d.difficulty, group = d.group,
@@ -1713,10 +1902,24 @@ function WDg.bossModel(key, enc, picks, individual, book)
   local work = rail.work
   local WD, WC = WDx(), WCx()
   local f, x
+  local members = inspected and { inspected.id } or job.members[r.id]
+  local collected = {}
   if npc and isTable(WD) and isFn(WD.creature) and isTable(WC) then
-    f = WD.creature(npc, { side = isFn(WC.side) and WC.side() or "A" })
-    if isTable(f) and not f.ready then work = work and both(WC.workOf(f), work) or WC.workOf(f) end
-    x = isTable(f) and WC.extra(f) or nil
+    local side = isFn(WC.side) and WC.side() or "A"
+    for _, member in ipairs(members) do
+      local facts = WD.creature(member, { side = side })
+      if member == npc then f = facts end
+      if facts then
+        collected[#collected + 1] = facts
+        if not facts.ready then
+          -- One pending member per refresh. Opening The Seven directly must
+          -- never queue seven pages and evict the oldest unfinished creature.
+          work = work and both(WC.workOf(facts), work) or WC.workOf(facts)
+          break
+        end
+      end
+    end
+    x = combatOf(npc, isTable(f) and WC.extra(f) or nil)
   end
   if work then W().wait(work) end
   local nr = npc and dbCall("npc", npc) or nil
@@ -1762,16 +1965,25 @@ function WDg.bossModel(key, enc, picks, individual, book)
       end
     end
   end
-  if not individual and r.id == 1084 and dbCall("quest", 7509) and not W().hidden("quest", 7509) then
-    S[#S + 1] = { kind = "text", title = "Forging Quel'Serrar", headLink = { text = "Open quest", kind = "quest", id = 7509 },
+  local quest = WDg.encounterQuest[r.id]
+  if not individual and r.id == 1084 and dbCall("quest", quest) and not W().hidden("quest", quest) then
+    S[#S + 1] = { kind = "text", title = "Forging Quel'Serrar", headLink = { text = "Open quest", kind = "quest", id = quest },
       text = "1. Place the Unfired Ancient Blade in the path of Onyxia's fire breath.\n2. Collect the Heated Ancient Blade before it cools.\n3. Defeat Onyxia and drive the heated blade into her corpse." }
   end
   S[#S + 1] = mechanics(actors, selected, individual, key, enc, npc, guide)
   local dr
-  if f and f.drops and #f.drops > 0 then
-    local groups, total = WC.dropGroups(f.drops)
-    dr = { title = "Drops", kind = "list", groups = groups, columns = WC.DROP_COLUMNS, total = total,
-      itemOf = itemOf, link = itemLink, loading = not f.ready }
+  for _, facts in ipairs(collected) do
+    local groups, total = WC.dropGroups(facts.drops)
+    if total > 0 then
+      dr = dr or { title = "Drops", kind = "list", groups = {}, columns = WC.DROP_COLUMNS, total = 0,
+        itemOf = itemOf, link = itemLink }
+      dr.total = dr.total + total
+      for _, g in ipairs(groups) do
+        local who = #members > 1 and (facts.name or supplementalName(facts.id))
+        dr.groups[#dr.groups+1] = { title = who and (who .. DOT .. g.title) or g.title, sub = g.sub,
+          rows = g.rows, npc = facts.id, name = who or nil }
+      end
+    end
   end
   -- a fight whose loot is in a chest (the part's bossChests): the chest's drops are a group of the boss's Drops,
   -- headed by the chest's name, after the creature's own (left-out items out)
@@ -1785,7 +1997,7 @@ function WDg.bossModel(key, enc, picks, individual, book)
     end
     dr.groups, dr.total, dr.loading = groups, (dr.total or 0) + #chestRows, nil
   end
-  local quests = relatedQuests(r, npc, dr)
+  local quests = relatedQuests(r, members, dr, not individual and helperOf(r.id))
   if not individual and quests then S[#S + 1] = quests end
   if dr then
     dr.headLink = { kind = "dungeon", id = key, variant = "loot:b" .. enc, text = "Instance drops" }
@@ -1796,20 +2008,21 @@ function WDg.bossModel(key, enc, picks, individual, book)
   if individual and quests then S[#S + 1] = quests end
   -- The recorded creature facts and the encounter totals are distinct.
   local me = (isTable(WC) and x) and WC.measured(x) or EMPTY
-  local cname = isTable(nr) and nr.name or (isTable(f) and f.name) or nil
+  local directoryName = npc and try(WD and WD.creatureName, npc)
+  local cname = directoryName or supplementalName(npc) or (isTable(f) and f.name) or (npc and r.name)
   m.infobox = {
     groups = {
       { title = "Boss", rows = {
         { label = kindWord, value = rec.name, link = { kind = "dungeon", id = key } },
         { "Order", i .. " of " .. nB },
-        npc and { label = "Creature", value = cname or ("creature " .. npc), link = { kind = "creature", id = npc } }
+        npc and { label = "Creature", value = cname, link = directoryName and { kind = "creature", id = npc } or nil }
           or { "Creature", nil },
         { "Level", level },
         { "Rank", isTable(nr) and WDg.RANK[tonumber(nr.rank) or 0] or nil },
         { "Place", placeText(r, os) },
         { "Logged", loggedText(enc) },
         { label = "Loot", value = "All drops", link = { kind = "dungeon", id = key, variant = "loot" } } } },
-      { title = "Fight", rows = { { "Health", me.healthBox or me.health }, { "Damage", nil }, { "Timings", nil } } },
+      { title = "Fight", rows = { { "Health", me.healthBox or me.health }, { "Damage", WDg.melee(npc, me) }, { "Timings", nil } } },
     },
   }
   return m
@@ -1940,19 +2153,22 @@ function WDg.lootModel(d, mob, mobFacts, picks)
   local function ok(lr) return (slot == "all" or lr.bucket == slot) and (arm == "all" or lr.arm == arm) end
   local G, shown, all, waiting, cnt = {}, 0, 0, false, {}
   local srcOf = {}
-  local function add(id, title, rows, holder, hid)
+  local function add(id, title, rows, holder, hid, boss)
     local kept, n = {}, 0
     for _, r in ipairs(rows) do
       if r.item and not W().hidden("item", r.item) then
         n = n + 1
         local lr = lootRow(r)
-        if holder and not srcOf[lr] then srcOf[lr] = sourcedLink(r.item, holder, hid, r.how or "kill").source end
+        if boss then srcOf[lr] = bossSource(boss, r).source
+        elseif holder then srcOf[lr] = sourcedLink(r.item, holder, hid, r.how or "kill").source end
         if ok(lr) then kept[#kept + 1] = lr end
       end
     end
     cnt[id], all, shown = n, all + n, shown + #kept
     if #kept > 0 then
-      G[#G + 1] = { title = title, sub = (#kept < n) and (#kept .. " of " .. plural(n, "item")) or plural(n, "item"), rows = kept }
+      G[#G + 1] = { title = title, sub = (#kept < n) and (#kept .. " of " .. plural(n, "item")) or plural(n, "item"),
+        key = id, name = boss and boss.name or title, encounter = boss and boss.id, rows = kept,
+        npc = holder == "creature" and hid or nil, chest = holder == "object" and hid or nil }
     end
   end
   local mobName
@@ -1961,7 +2177,7 @@ function WDg.lootModel(d, mob, mobFacts, picks)
     if not mob or mob == id then
       if mob then mobName = b.name end
       if b.dropsWait then waiting = true end
-      if isTable(b.drops) then add(id, b.order .. ". " .. b.name, b.drops, "creature", b.npc) end
+      if isTable(b.drops) then add(id, b.order .. ". " .. b.name, b.drops, "creature", b.npc, b) end
     elseif isTable(b.drops) then
       local n = 0
       for _, r in ipairs(b.drops) do if r.item and not W().hidden("item", r.item) then n = n + 1 end end
@@ -1998,7 +2214,8 @@ function WDg.lootModel(d, mob, mobFacts, picks)
       end
     end
   end
-  local m = { title = d.name .. " loot", tag = "Loot", sections = {} }
+  local m = { title = d.name .. " loot", tag = "Loot", sections = {}, questHome = {} }
+  for _, id in ipairs(d.quests or EMPTY) do m.questHome[id] = true end
   m.sub = mobName and ("What " .. mobName .. " drops")
     or "What each boss drops. Pick a monster at the right for its own drops."
   m.facts = { { { label = d.kind == "raid" and "Raid" or "Dungeon", value = d.name, link = { kind = "dungeon", id = d.key } } } }
@@ -2101,7 +2318,7 @@ function WDg.build(id, variant, ctx)
   job.overview = true
   if not jobDone(job) then W().wait(job.work) end
   local mapFloor = picks.mapChoice and picks.mapChoice.floor
-  return WDg.model(WDg.gather(key, { job = job, floor = mapFloor or picks.floor }), picks)
+  return WDg.model(WDg.gather(key, { job = job, floor = mapFloor or picks.floor, guide = true }), picks)
 end
 
 ---------------------------------------------------------------------------------------------------------------

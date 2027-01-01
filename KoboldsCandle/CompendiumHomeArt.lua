@@ -60,7 +60,11 @@ local function piece(a,kind,parent,make)
   return entry.o,entry
 end
 local function finish(a)
-  for i=a.next+1,#a.pieces do call(a.pieces[i].o,"Hide") end
+  for i=a.next+1,#a.pieces do
+    local c=a.pieces[i]
+    call(c.o,"Hide")
+    if c.kind=="button" then c.dest,c.tip,c.activate=nil,nil,nil end
+  end
 end
 local function rect(a,p,x,y,w,h,color,alpha,layer,sub)
   layer=layer or "BACKGROUND"
@@ -107,9 +111,9 @@ local function label(a,p,x,y,w,h,s,role,color,wrap,inline)
   end
   local used=min(w,math.ceil(Skin.textWidth(fs,role)*1.18)+2)
   if inline then call(fs,"SetWidth",max(1,used)) end
-  return used
+  return used,fs
 end
-local function button(a,p,x,y,w,h,ctx,dest,tip)
+local function button(a,p,x,y,w,h,ctx,dest,tip,tipKey)
   local b,c=piece(a,"button",p,function() return read(CreateFrame,"Button",nil,p) end)
   if not c.bound then
     c.bound=true
@@ -127,8 +131,13 @@ local function button(a,p,x,y,w,h,ctx,dest,tip)
     end
     call(b,"SetScript","OnLeave",leave)
     call(b,"SetScript","OnHide",leave)
+    c.leave=leave
     call(Skin.rect(b,title,"HIGHLIGHT",0,.12),"SetAllPoints",b)
   end
+  -- A learned skill can change rank or be replaced under the pointer.
+  -- Compare its label without calling the lazy cap reader on every paint.
+  if c.over and c.tipKey~=(tipKey or tip) then c.leave() end
+  c.tipKey=tipKey or tip
   c.activate,c.dest,c.tip=ctx.activate,dest,tip
   call(b,"EnableMouse",dest~=nil)
   place(b,p,x,y,w,h)
@@ -193,7 +202,7 @@ function Art.banner(parent,w,h,m,ctx)
   local a=begin(parent)
   local e=m.env or {}
   local s=shortcuts(m)
-  local small=h<64
+  local small=h<64 or w<1084
   if not a.edge then Skin.edge(parent,line,"OVERLAY") a.edge=true end
   rect(a,parent,1,1,w-2,h-2,{.125,.10,.077})
   pic(a,parent,1,1,w-2,h-2,kalimdor,false,"BORDER",.115,.38,.48)
@@ -235,7 +244,12 @@ function Art.banner(parent,w,h,m,ctx)
   local cap=tonumber(e.xpMax) or (e.mine and read(UnitXPMax,"player"))
   local money=tonumber(e.money) or (e.mine and read(GetMoney))
   local x=left+nameWidth+inset
-  local bar=small and 74 or 120
+  -- Reserve the character facts first. Use the space left beside XP for
+  -- every learned profession, shortening only the bar for a crowded row.
+  local zoneW,hearthW,moneyW=small and 145 or 164,small and 154 or 175,small and 125 or 140
+  local right,count=w-inset,#s.jobs
+  local available=right-zoneW-hearthW-moneyW-x-48-10
+  local bar=max(50,min(small and 74 or 120,available-min(count,6)*24))
   local pct=type(cap)=="number" and cap>0 and type(xp)=="number" and min(1,max(0,xp/cap))
   local capped=e.level and NS.Xp and NS.Xp.MAX_LEVEL and e.level>=NS.Xp.MAX_LEVEL
   separator(x-inset)
@@ -244,9 +258,14 @@ function Art.banner(parent,w,h,m,ctx)
   rect(a,parent,x+42,middle-11,bar*(pct or 0),7,{.86,.65,.25},pct and pct>0 and not capped and 1 or 0,"ARTWORK")
   label(a,parent,x,middle+1,bar+48,17,capped and "Level cap" or e.level and "XP to level "..(e.level+1) or "Experience","small",dim)
 
-  local right=w-inset
-  local count=small and 0 or min(#s.jobs,math.max(0,floor((right-x-bar-508)/65)))
-  right=right-count*65
+  -- Keep ranks alongside the icons when possible, below them in a narrow
+  -- banner, and in the tooltip for two rows of tightly packed skills.
+  local room=available-bar
+  local stacked=room<count*65
+  local twoRows=room<count*24
+  local columns=twoRows and math.ceil(count/2) or count
+  local stride=min(stacked and 38 or 65,floor(room/max(1,columns)))
+  right=right-columns*stride
   local firstSkill=right
   local function fact(key,value,width,shortcut,ink)
     right=right-width
@@ -255,9 +274,9 @@ function Art.banner(parent,w,h,m,ctx)
     label(a,b,inset,20,width-inset-6,16,key,"small",dim)
     separator(right)
   end
-  fact("Money",type(money)=="number" and (money==0 and "0" or Skin.coins(money)) or "—",small and 125 or 140)
-  fact("Hearth",s.hearth and s.hearth.label:gsub("^Hearth · ","") or "—",small and 154 or 175,s.hearth)
-  fact("Current zone",s.place and s.place.label or "—",small and 145 or 164,s.place,blue)
+  fact("Money",type(money)=="number" and (money==0 and "0" or Skin.coins(money)) or "—",moneyW)
+  fact("Hearth",s.hearth and s.hearth.label:gsub("^Hearth · ","") or "—",hearthW,s.hearth)
+  fact("Current zone",s.place and s.place.label or "—",zoneW,s.place,blue)
   if count>0 then separator(firstSkill-4) end
   for i=1,count do
     local job=s.jobs[i]
@@ -271,9 +290,19 @@ function Art.banner(parent,w,h,m,ctx)
       end
       return job.label
     end
-    local b=button(a,parent,firstSkill+(i-1)*65,middle-15,64,30,ctx,job.action,tip)
-    pic(a,b,0,2,26,26,IC..(jobs[job.action.id] or "INV_Misc_Book_09"))
-    label(a,b,29,5,33,20,job.label:match("(%d+)$"),"chip",ivory)
+    local bx=firstSkill+(i-1)%columns*stride
+    local bh=twoRows and 23 or stacked and 44 or 30
+    local by=twoRows and (i<=columns and middle-24 or middle+1) or middle-bh/2
+    local bw=stride-1
+    local icon=min(twoRows and 21 or 26,bw-2)
+    local b=button(a,parent,bx,by,bw,bh,ctx,job.action,tip,job.label)
+    pic(a,b,stacked and (bw-icon)/2 or 0,stacked and 1 or 2,icon,icon,IC..(jobs[job.action.id] or "INV_Misc_Book_09"))
+    -- Keep the same pooled regions across size changes, including the
+    -- hidden rank text, so a resize never replaces the next button.
+    local rank=job.label:match("(%d+)$")
+    local _,fs=label(a,b,stacked and 0 or 29,stacked and 27 or 5,stacked and bw or 33,stacked and 16 or 20,rank,"chip",ivory)
+    call(fs,"SetJustifyH",stacked and "CENTER" or "LEFT")
+    if twoRows then call(fs,"Hide") end
   end
   finish(a)
 end

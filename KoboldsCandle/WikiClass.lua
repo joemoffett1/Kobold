@@ -25,6 +25,9 @@ local function isTable(x) return type(x) == "table" end
 local function isFn(x) return type(x) == "function" end
 local function W() return NS.Wiki end
 local function CD() return NS.WikiClassData end
+local function classTalents(id, tree)
+  return (NS.CompendiumShaman or CD()).talents(id, tree)
+end
 local function KDB() local k = rawget(_G, "KoboldDB") return isTable(k) and k or nil end
 local EMPTY = {}
 local function nd() return W().noData() end
@@ -412,7 +415,7 @@ local function infobox(c, scan)
     { title = "Learning", rows = {
       tabRow("Spells", missing and "Unknown" or num(WCl.spellCount(c.id)), c.id, "spells"),
       tabRow("Lessons", missing and "Unknown" or num(#CD().lessons(c.id)), c.id, "spells"),
-      tabRow("Talents", num(#CD().talents(c.id)), c.id, "talents"),
+      tabRow("Talents", num(#classTalents(c.id)), c.id, "talents"),
       tabRow("Trainers", missing and "Unknown" or num(#CD().trainers(c.id)), c.id, "trainers"),
       tabRow("Class quests", classCount(scan, "quests", c.id), c.id, "quests"),
       tabRow("Class items", classCount(scan, "items", c.id), c.id, "items") } },
@@ -463,7 +466,7 @@ function WCl.talentSections(c, picks)
   local tree
   for _, t in ipairs(trees) do if t.id == k then tree = t end end
   tree = tree or trees[1]
-  local list = CD().talents(c.id, tree.id)
+  local list = classTalents(c.id, tree.id)
   local sel = tonumber(picks.tal) or 0
   local cells, anyT = {}, false
   for _, t in ipairs(list) do
@@ -625,7 +628,8 @@ function WCl.itemRows(cid)
     local it = CD().item(id)
     if it then
       rows[#rows + 1] = { id = id, name = it.name or ("item " .. id), quality = it.quality, class = it.class,
-        subclass = it.subclass, itemLevel = it.itemLevel, reqLevel = it.reqLevel }
+        subclass = it.subclass, itemLevel = it.itemLevel, reqLevel = it.reqLevel, icon = it.icon,
+        setId = it.setId, tier = it.tier, classSet = it.classSet }
     end
   end
   sort(rows, function(a, b)
@@ -676,7 +680,7 @@ function WCl.classModel(id, tab, picks)
   local m = { title = c.name, tag = "Class", icon = classIcon(c.id), tabsAt = "head",
     sub = "Resource " .. (CD().POWER[c.power] or "not known"):lower() .. " · "
       .. (missing and "Lessons unknown" or (WCl.spellCount(c.id) .. " spells in " .. #CD().lessons(c.id) .. " lessons"))
-      .. " · " .. #CD().talents(c.id) .. " talents in " .. #trees .. " trees · "
+      .. " · " .. #classTalents(c.id) .. " talents in " .. #trees .. " trees · "
       .. (missing and "Trainers unknown" or (#CD().trainers(c.id) .. " trainers")),
     tabs = {} }
   local make = {
@@ -775,9 +779,9 @@ local function classPreview(side, c)
     { label = "Class quests", value = classCount(scan, "quests", id) }, { label = "Class items", value = classCount(scan, "items", id) } }
   local trees = {}
   for _, t in ipairs(CD().trees(id)) do
-    trees[#trees + 1] = { id = t.id, name = t.name, count = #CD().talents(id, t.id) }
+    trees[#trees + 1] = { id = t.id, name = t.name, count = #classTalents(id, t.id) }
   end
-  side.heading = "Talent trees · " .. #CD().talents(id) .. " talents"
+  side.heading = "Talent trees · " .. #classTalents(id) .. " talents"
   side.list = { slotKey = "trees:" .. id, rows = trees, columns = treeColumns }
 end
 

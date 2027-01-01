@@ -41,7 +41,8 @@ local function build(parent)
   WikiView.built,WikiView.page=b,page
   WikiView.log.builds=WikiView.log.builds+1
   call(page.frame,"HookScript","OnUpdate",function(_,elapsed)
-    if W().work() then NS.WikiPage.pump(page,elapsed) end
+    -- Keep the visit's partial index while the window is closed or on the map.
+    if W().work() and WikiView.shown() then NS.WikiPage.pump(page,elapsed) end
   end)
   b.glyphFs=K().text(f,"wkCrumb",K().MIDNIGHT.hubText)
   call(b.glyphFs,"SetAlpha",0)
@@ -77,6 +78,16 @@ function WikiView.fill()
   V.page = b and b.page.view or nil
   return V
 end
+local function sameTrail(old, new)
+  if old==new then return true end
+  if not old or not new or #old~=#new then return false end
+  for i,c in ipairs(new) do
+    local prior=old[i]
+    if c.text~=prior.text or c.kind~=prior.kind or c.id~=prior.id
+      or c.variant~=prior.variant or c.tab~=prior.tab then return false end
+  end
+  return true
+end
 local function render(mode)
   if not b then return false end
   local e = current()
@@ -108,6 +119,13 @@ local function render(mode)
   end
   b.page:Layout(pw,ph,true)
   b.page:Show(model)
+  -- In-page tabs and local board changes bypass Hub.go. Only redraw the
+  -- breadcrumb when its labels or destinations change.
+  if visit and (visit.sectionLabel~=model.sectionLabel or not sameTrail(visit.pageTrail,model.pageTrail)) then
+    visit.sectionLabel,visit.pageTrail=model.sectionLabel,model.pageTrail
+    if NS.HubBar and isFn(NS.HubBar.paint) then NS.HubBar.paint() end
+  end
+  b.epoch=K().faceEpoch
   b.redesignActive=true
   WikiView.log.drawn=WikiView.log.drawn+1
   WikiView.view.shown = true
@@ -169,11 +187,22 @@ local function layout(frame,w,h,paintingNext)
   if paintingNext then return true end
   return safeRender("layout")
 end
-local function paint() return safeRender("state") end
+local function paint(_,dirty)
+  -- A Wiki page change paints the body first. Hub then dirties the bar
+  -- and the side panel separately. Neither changes the already drawn body.
+  if dirty and dirty.hub and next(dirty)=="hub" and not next(dirty,"hub")
+      and b and b.page.model and b.visit==W().visit() and b.epoch==K().faceEpoch
+      and b.page.w==floor(size.w+.5) and b.page.h==floor(size.h+.5) then
+    WikiView.log.skipped=WikiView.log.skipped+1
+    return true
+  end
+  return safeRender("state")
+end
 local function onShow() WikiView.log.shows=WikiView.log.shows+1 end
 local function onHide()
   WikiView.log.hides=WikiView.log.hides+1
   WikiView.view.shown=false
+  if b and b.page then b.page:Hide() end
   pcall(K().tipHide)
 end
 function WikiView.register()

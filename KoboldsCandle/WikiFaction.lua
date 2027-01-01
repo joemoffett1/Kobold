@@ -568,20 +568,59 @@ local function delivery(s, side)
   return rows
 end
 
-local function crateDetail(r, side, picks, e)
+-- Price the whole requested stack only when yield is fixed. A variable
+-- recipe still has useful per-craft materials, but cannot promise an order total.
+function WF.craftCount(recipe, quantity)
+  local n = tonumber(recipe.made_min)
+  if n and n > 0 and n == recipe.made_max and quantity then return math.ceil(quantity / n) end
+end
+
+local function craftRows(recipe, quantity, item, bags, quote, orderCost, rep)
+  local count = WF.craftCount(recipe, quantity)
+  local crafts = count or 1
+  local makes = count and crafts * recipe.made_min or "Variable"
+  local rows = { { "Makes", makes } }
+  if recipe.spell then
+    rows[#rows + 1] = { "Recipe", "View recipe", { kind = "recipe", id = recipe.spell } }
+  end
+  local materials = recipe.materials or EMPTY
+  local cost = count and #materials > 0 and 0 or nil
+  for _, mat in ipairs(materials) do
+    local need = mat.count * crafts
+    local have, short = FD().fillCounts(need, NS.HubShelf.bagCount(bags, mat.item))
+    local amount = quote and quote(mat.item, need)
+    cost = cost and amount and cost + amount or nil
+    rows[#rows + 1] = item("× " .. need, mat.item)
+    local ready = have and (have .. "/" .. need .. (short == 0 and " · Ready" or " · Short " .. short)) or "Unknown"
+    rows[#rows + 1] = { price(amount), "Bags " .. ready }
+  end
+  if count and #materials > 0 then
+    rows[#rows + 1] = { "Materials", price(cost) }
+    if rep and rep > 0 then
+      local total = cost and orderCost and cost + orderCost
+      rows[#rows + 1] = { "With writ", price(total) }
+      rows[#rows + 1] = { "Per rep", price(total and math.floor(total / rep + .5)) }
+    end
+  end
+  local label = count and (count .. (count == 1 and " craft" or " crafts")) or "Per craft · variable yield"
+  return rows, label
+end
+
+local function crateDetail(r, side, picks, e, quote)
   local s, groups = r.source, {}
   local function group(title, rows) groups[#groups + 1] = { title = title, rows = rows } end
   local function item(label, id, name)
     local it = not name and (NS.WikiProfData.item(id) or NS.DB.item(id, side))
     return { label, name or (it and it.name) or ("Item " .. id), { kind = "item", id = id } }
   end
-  local info = delivery(s, side)
-  info[#info + 1] = item("Crate", r.item)
-  info[#info + 1] = item("Deliver as", s.sealed)
+  group(r.class .. " · Level " .. s.level, delivery(s, side))
+  local info = { item("Crate", r.item), item("Deliver as", s.sealed) }
   if s.quest and not W().hidden("quest", s.quest, e) then
-    info[#info + 1] = { "Quest", NS.Model.taggedName(s.quest, e) or ("Quest " .. s.quest), { kind = "quest", id = s.quest } }
+    -- A tagged name can contain the character's NPC, which differs when
+    -- previewing the opposite trade faction.
+    local quest = NS.DB.quest(s.quest, side)
+    info[#info + 1] = { "Quest", (quest and quest.name or "Quest") .. " #" .. s.quest, { kind = "quest", id = s.quest } }
   end
-  group(r.class .. " · Level " .. s.level, info)
   local chosen, choices, bagsOf = r.best or r.options[1], {}, { env = e }
   for _, f in ipairs(r.options) do
     if f.item == picks.fill then chosen = f end
@@ -596,26 +635,23 @@ local function crateDetail(r, side, picks, e)
     choices[#choices + 1] = { price(f.cost), "Bags " .. bags }
   end
   group("Choose one fill", choices)
+  local rate = chosen.total and chosen.total > 0 and r.favor and r.favor * 10000 / chosen.total
   group("Order cost", { { "Crate price", price(r.cratePrice) }, { "Fill cost", price(chosen.cost) },
+    { "Total", price(chosen.total) }, { "Favor / gold", rate and ("%.2f"):format(rate) or "—" },
     { "Coin back", price(r.coin) }, { "Net cost", price(chosen.net) }, { "Favor", r.favor or "—" },
     { "Per Favor", price(chosen.perFavor) } })
+  group("Delivery items", info)
   for _, recipe in ipairs(FD().fillRecipes(chosen.item)) do
-    local output = recipe.made_min
-    local fixed = output and output > 0 and output == recipe.made_max
-    local crafts = fixed and math.ceil(chosen.count / output) or 1
-    local mats = { { "Makes", fixed and output * crafts or "Variable" } }
-    for _, mat in ipairs(recipe.materials or EMPTY) do
-      mats[#mats + 1] = item("× " .. mat.count * crafts, mat.item)
-    end
-    group((NS.WikiProfData.name(recipe.skill_line) or "Recipe") .. " · " .. crafts ..
-      (crafts == 1 and " craft" or " crafts"), mats)
+    local mats, label = craftRows(recipe, chosen.count, item, bagsOf, quote)
+    group((NS.WikiProfData.name(recipe.skill_line) or "Recipe") .. " · " .. label, mats)
   end
   return { title = r.name, detail = true, groups = groups }
 end
 
 function WF.crates(ctx, side)
   local picks, e = ctx.picks, env() or {}
-  local data = FD().crates(NS.Game.auctionStackReader())
+  local quote = NS.Game.auctionStackReader()
+  local data = FD().crates(quote)
   local m = { title = "Crates", bare = true }
   if #data.rows == 0 then m.lead = "Crate requirements are unavailable." return m end
   local status, rows, selected = picks.crateStatus or "all", {}, nil
@@ -637,7 +673,7 @@ function WF.crates(ctx, side)
       else W().pick("tradeSide", key) end
     end }
   if selected then
-    m.infobox = crateDetail(selected, side, picks, e)
+    m.infobox = crateDetail(selected, side, picks, e, quote)
   else
     local counts = { data.crafted .. " crafted", (#data.rows - data.crafted) .. " raw" }
     for _, t in ipairs(data.tiers) do counts[#counts + 1] = t[1] .. " " .. t[2] end
@@ -689,7 +725,7 @@ local function writProgress(data, picks)
     note = data.shared and "Shared writs count for each profession and once overall." or nil }
 end
 
-local function writDetail(r, side, e)
+local function writDetail(r, side, e, quote)
   local w = r.source
   local groups = {}
   local function group(title, rows) groups[#groups + 1] = { title = title, rows = rows } end
@@ -716,14 +752,10 @@ local function writDetail(r, side, e)
   group("Reward", rewards)
   group("Order cost", { { "Writ price", price(r.writPrice) }, { "Item price", price(r.itemPrice) },
     { "Total", price(r.total) }, { "Per rep", price(r.perRep) } })
+  local bags = { env = e }
   for _, craft in ipairs(r.recipes) do
-    local recipe = craft.recipe
-    local rows = { { "Makes", recipe.made_min == recipe.made_max and recipe.made_min or
-      (recipe.made_min and recipe.made_max and (recipe.made_min .. "–" .. recipe.made_max)) } }
-    for _, mat in ipairs(recipe.materials or EMPTY) do
-      rows[#rows + 1] = item("× " .. mat.count, mat.item)
-    end
-    group(craft.name .. " · 1 craft", rows)
+    local rows, label = craftRows(craft.recipe, r.count, item, bags, quote, r.writPrice, r.rep)
+    group(craft.name .. " · " .. label, rows)
   end
   -- (M1-236) the labels' share 0.285 (a detail box's 0.32): a writ's labels are short ("Journeyman", "Reward × 10")
   -- and "Craftsman's Writ: Elixir of Wisdom" beside "Quest" was newly cut at the smallest window. A crate's detail
@@ -731,10 +763,11 @@ local function writDetail(r, side, e)
   return { title = r.name, groups = groups, detail = true, labelShare = 0.285 }
 end
 
-function WF.writs(ctx)
+function WF.writs(ctx, side)
   local e, picks = env() or {}, ctx.picks
-  local side = picks.tradeSide or e.side or "A"
-  local data = FD().writs(e, side, NS.Game.auctionStackReader(), picks.profession)
+  side = side or picks.tradeSide or e.side or "A"
+  local quote = NS.Game.auctionStackReader()
+  local data = FD().writs(e, side, quote, picks.profession)
   local m = { title = "Writs" }
   if not data or data.all.total == 0 then
     m.lead = "Writ requirements are unavailable."
@@ -766,7 +799,9 @@ function WF.writs(ctx)
       elseif key == "ledger" then ledger(selected.item)
       else W().pick("tradeSide", key) end
     end }
-  m.infobox = selected and writDetail(selected, side, e) or writProgress(data, picks)
+  local progress = writProgress(data, picks)
+  m.progress = progress.progress
+  m.infobox = selected and writDetail(selected, side, e, quote) or progress
   m.sections = { { kind = "list", key = "writs", rows = rows, columns = writColumns,
     filterHint = "Search writs, customers, zones or IDs", clearPickOnFilter = picks.writ and "writ",
     picker = { name = "status", selected = status, options = {
@@ -865,21 +900,22 @@ local function register()
   local Wk = W()
   if not (isTable(Wk) and isFn(Wk.register) and isTable(FD())) then return false end
   Wk.register("rep", { build = function(_, _, ctx) return WF.listModel(nil, ctx) end, children = WF.children() })
-  local trade = { section = "rep", title = "Writs",
+  local trade = { section = "profs", title = "Merchant's Favor",
     children = { { title = "Merchant's Favor", kind = "writs" }, { title = "Waylaid crates", kind = "crate", allIds = true } },
-    build = function(_, _, ctx)
-      local tab = ctx.picks.tradeTab or "writs"
-      local side = ctx.picks.tradeSide or (env() or {}).side or "A"
+    build = function(_, variant, ctx)
+      -- New visits start with Crates. Keep explicit order links and legacy writ filters.
+      local tab = ctx.picks.tradeTab or (ctx.picks.writ or ctx.picks.status) and "writs" or "crates"
+      local side = ctx.picks.tradeSide or (variant == "H" or variant == "A") and variant or (env() or {}).side or "A"
       local build = tab == "crates" and WF.crates or tab == "quests" and WF.deliveries or WF.writs
       local m = build(ctx, side)
-      local options = { { "writs", "Writs" } }
-      if WF.crates then options[#options + 1] = { "crates", "Crates" } end
-      if WF.deliveries then options[#options + 1] = { "quests", "Quests" } end
+      m.title = "Merchant's Favor"
+      local options = { { "crates", "Crates" }, { "writs", "Writs" } }
+      if WF.deliveries then options[#options + 1] = { "quests", "Deliveries" } end
       m.tradeTabs = { name = "tradeTab", selected = tab, options = options }
       return m
     end }
   Wk.register("writs", trade)
-  Wk.register("crate", { section = "rep", title = "Crates", build = trade.build })
+  Wk.register("crate", { section = "profs", title = trade.title, build = trade.build })
   Wk.register("repGroup", { section = "rep",
     title = function(id) local g = FD().group(id) return g and FD().groupName(g) or nil end,
     build = function(id, _, ctx) return WF.listModel(id, ctx) end })

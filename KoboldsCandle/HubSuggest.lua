@@ -309,6 +309,7 @@ local function searchSurface()
   local H = NS.Hub
   if not (isTable(H) and isFn(H.on) and H.on()) then return false end
   local ok, w = pcall(H.where)
+  if ok and w=="page" and NS.CompendiumSearch.current() then return "results" end
   if ok and w == "view" and o and o.results and o.bar.host.state.view == "search" then return "results" end
   return ok and (w == "hub" or w == "page") and w
 end
@@ -340,7 +341,7 @@ end
 
 local function sameContext()
   local S = SV()
-  return S and o.filters == (o.results and o.bar.filters or nil) and o.scope == o.bar.scope and o.includeSide == o.bar.includeSide and o.surface == searchSurface()
+  return S and o.filters == (o.surface=="results" and o.bar.filters or nil) and o.scope == o.bar.scope and o.includeSide == o.bar.includeSide and o.surface == searchSurface()
     and o.contextKey == S.suggestKey(envNow())
 end
 
@@ -441,7 +442,7 @@ function startSearch(text)
   local env = envNow()
   local key = S.suggestKey(env)
   local surface = searchSurface()
-  local filters = o.results and o.bar.filters or nil
+  local filters = surface=="results" and o.bar.filters or nil
   local folded = isFn(S.fold) and S.fold(trim(text)) or lower(trim(text))
   local short = #folded < (2) and shortName(S, trim(text))
   -- (a short name's own offer stays up while it is looked for again: nothing is said in between)
@@ -451,7 +452,8 @@ function startSearch(text)
   end
   o.contextKey, o.scope, o.includeSide, o.surface = key, o.bar.scope, o.bar.includeSide, surface
   o.env, o.filters = env, filters
-  local wide = surface == "page" or (surface == "results" and o.bar.fromBook)
+  local state=surface=="results" and NS.CompendiumSearch.current()
+  local wide = surface=="page" or (surface=="results" and (state and not state.fromMap or o.bar.fromBook))
   -- its own lane (M1-222): the results' search can run at the same time, and neither takes the other's buffers
   local opts = S.options(o.bar.scope, wide, o.bar.includeSide, filters)
   if NS.CompendiumSearch then opts.redesign=true end
@@ -1254,7 +1256,7 @@ end
 function HubSuggest.choose()
   if not (HubSuggest.shown() and boxFocused() and o.selected) then return false end
   for _, l in ipairs(HubSuggest.view.lines) do
-    if keyOf(l) == o.selected and (l.kind == "type" or ((l.action or l.kind == "row") and not HubSuggest.view.stale)) then
+    if keyOf(l) == o.selected and (l.kind == "type" or l.kind == "all" or ((l.action or l.kind == "row") and not HubSuggest.view.stale)) then
       HubSuggest.press(l)
       return true
     end
@@ -1408,6 +1410,7 @@ end
 -- A closed list stays closed. Reopening it checks the same key, even when the text has not changed.
 if isFn(NS.on) then
   local function refresh()
+    NS.CompendiumSearch.refreshVisibility()
     if not HubSuggest.shown() or o.types or sameContext() then return end
     -- Settings may have returned to the list without giving the box focus.
     startSearch(o.text)
@@ -1462,6 +1465,13 @@ function HubSuggest.returnTo(origin)
   if not HubSuggest.boxPressed() and origin.draft then o.results = nil end
 end
 
+local function openResults(text, scope)
+  local state = NS.CompendiumSearch.current()
+  return NS.CompendiumSearch.open(text, scope, {
+    fromMap = NS.Hub.where() == "hub" or state and state.fromMap,
+    includeSide = o.bar.includeSide, filters = o.bar.filters })
+end
+
 function HubSuggest.press(l)
   if not (isTable(l) and o) then return false end
   if (l.kind=="all" or l.kind=="head" or l.action=="recent" or l.action=="clearRecent") then
@@ -1473,7 +1483,7 @@ function HubSuggest.press(l)
     call(o.box,"ClearFocus")
     local result
     if l.action=="clearRecent" then NS.CompendiumSearch.clearRecent() result=true
-    else result=NS.CompendiumSearch.open(text,scope) end
+    else result=openResults(text,scope) end
     o.leaving=nil
     return result
   end
@@ -1494,9 +1504,10 @@ function HubSuggest.press(l)
     -- A name offered after a miss (or the words without the typed filters): its full results, as the last line
     -- opens them. The list's place is remembered first, so Back returns to the words typed (M1-197).
     o.leaving = HubSuggest.bookmark()
-    if o.leaving and o.results then o.leaving.draft = true end
+    if o.leaving and searchSurface() == "results" then o.leaving.draft = true end
     HubSuggest.close("another name")
-    local ok, done = pcall(NS.HubBar.searchFor, l.query)
+    call(o.box, "ClearFocus")
+    local ok, done = pcall(openResults, l.query, o.bar.scope)
     o.leaving = nil
     if not ok then caught("the suggestions' other name", done) return false end
     HubSuggest.view.pressed = "alt " .. tostring(l.query)
@@ -1520,9 +1531,9 @@ function HubSuggest.press(l)
     local back = not l.scope and o.grouped and o.grouped.text == o.text and o.grouped
     o.offset = back and back.offset or 0
     o.selected = back and back.selected or nil
-    NS.HubBar.setScope(l.scope)
+    local applied=NS.HubBar.setScope(l.scope)
     o.res, o.resText = nil, nil
-    HubSuggest.boxPressed()
+    if not applied then HubSuggest.boxPressed() end
     return true
   end
   if l.kind == "all" then
@@ -1552,7 +1563,10 @@ function HubSuggest.press(l)
   local h = hubHost()
   local done = false
   local surface = fromResults and "page" or searchSurface()
-  if l.destination then
+  if surface=="hub" and l.group=="quests" then
+    local st=h and h.state
+    if st and isFn(st.openQuest) then done=pcall(st.openQuest,st,l.id) end
+  elseif l.destination and not (surface=="hub" and (l.group=="spells" or l.group=="people")) then
     local d=l.destination
     NS.CompendiumSearch.remember(o.text,o.bar.scope)
     done = page(d.kind,d.id,d.variant)==true
@@ -1579,7 +1593,10 @@ function HubSuggest.press(l)
         if old and old.kind == "creature" then H.select(nil) end
       end
     end
-    if not done and kind and S.hasWiki(l.group) and isTable(H) and isFn(H.go) then done = page(kind, l.id) == true end
+    if not done and kind and S.hasWiki(l.group) and isTable(H) and isFn(H.go) then
+      if l.destination then NS.CompendiumSearch.remember(o.text, o.bar.scope) end
+      done = page(kind, l.id) == true
+    end
   elseif l.page and S.pageAvailable(l.group, l.id) then
     done = page(S.WIKI_KIND_WIDE[l.group], l.id) == true
   elseif l.group == "zones" or l.group == "dungeons" or l.group == "bgs" then

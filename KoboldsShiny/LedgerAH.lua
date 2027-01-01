@@ -12,7 +12,7 @@
 --   * a click on a line asks the window for its Buy page and searches the item (NS.searchAH).
 --   No field is written onto Blizzard's tables, nothing is inserted into AuctionHouseFrame.Tabs, no PanelTemplates
 --   call is made on Blizzard's frames and no Blizzard script is replaced. Nothing is hooked before the page is
---   first shown. The addon never buys, posts, cancels or bids.
+--   first shown. LedgerBuyout checks each explicit Buy 1 click in the list, cart or review.
 --
 -- The logic output is row tables (NS.ahRows), read by tests/lua/ah_tab_mock.lua without a screen.
 
@@ -274,11 +274,9 @@ function NS.ahHide()
 end
 
 -- The Buy page of Blizzard's window, then the search (the page of ours would hide the result).
-function NS.ahSearch(item)
+function NS.ahSearch(item, name)
   NS.ahHide()
-  local ah, mode = ahFrame(), AuctionHouseFrameDisplayMode
-  if ah and isTable(mode) and mode.Buy ~= nil and type(ah.SetDisplayMode) == "function" then pcall(ah.SetDisplayMode, ah, mode.Buy) end
-  return NS.searchAH(item)
+  return NS.searchAH(item, name)
 end
 
 -- A click on a line. Left: search the item on the Buy tab. Shift: link it. Right: the line's menu.
@@ -291,15 +289,17 @@ function NS.ahRowClick(row, button, owner)
   if button == "RightButton" then
     local items = NS.rowMenu(row)
     for _, it in ipairs(items) do   -- the search of the menu must leave this page too
-      if it.text == "Search the auction house" then it.func = function() NS.ahSearch(row.item) end end
+      if it.text == "Search the auction house" then it.func = function() NS.ahSearch(row.item, row.searchName) end end
     end
     local at = atAH()
-    items[#items + 1] = { text = "Scan this item again", disabled = (not at) or nil, tip = (not at) and "Open the auction house first." or nil,
-      func = function() NS.scanItem(row.item) end }
+    if not row.variant then
+      items[#items + 1] = { text = "Scan this item again", disabled = (not at) or nil, tip = (not at) and "Open the auction house first." or nil,
+        func = function() NS.scanItem(row.item) end }
+    end
     UI.menu(owner, items)
     return "menu"
   end
-  NS.ahSearch(row.item)
+  NS.ahSearch(row.item, row.searchName)
   return "search"
 end
 
@@ -377,6 +377,23 @@ end
 -- The whole page again, from the Prices page's rows.
 function NS.ahPaint()
   if not NS.ahShown() then return end
+  if page.review and page.review:IsShown() then
+    if page.market and not progress() then
+      page.review:Layout(page.w - 2 * PAD, page.h - 2 * PAD)
+      return
+    end
+    page.review:Close()
+  end
+  if page.market then
+    if not page.live then page.live = NS.auction.liveView(page) end
+    page.live:Layout(page.w - 2 * PAD, page.h - 2 * PAD)
+    page.live:Paint()
+    page.view:Hide()
+    page.live:Show()
+    return
+  end
+  if page.live then page.live.direct:Close() page.live:Hide() end
+  page.view:Show()
   local ok, rows = pcall(NS.buildScan)
   if not ok then
     NS.say("The Kobold tab hit an error: " .. tostring(rows))
@@ -430,7 +447,30 @@ local function build(ah)
     click = function(line, button) NS.ahRowClick(rawget(line, "row"), button, line) end })
   f.view:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -PAD)
   f.view:Layout(f.w - 2 * PAD, f.h - 2 * PAD)
-  f:SetScript("OnHide", function() mark(false) end)   -- hidden with the auction house, whatever closed it
+  f.live, f.market, f.review = false, false, false
+  f.disenchant = UI.button(f.view.cScan, "Disenchant", 116, function() NS.ahShow("de") end,
+    { "Disenchant gear", "Compare buyouts, profit per hour and available quantities in this auction house." }, true)
+  f.disenchant:SetPoint("TOPRIGHT", f.view.cScan, "TOPRIGHT", -5, -3)
+  UI.primary(f.disenchant)
+  -- Auctionator and other hosts can resize the anchored content after opening it.
+  -- Listen to our own page so a resize does not touch the host's scripts or tabs.
+  f:SetScript("OnSizeChanged", function(self, w, h)
+    if page ~= self or not self:IsShown() or w < 470 or h < 230 then return end
+    if math.abs(self.w - w) < 0.5 and math.abs(self.h - h) < 0.5 then return end
+    self.w, self.h = w, h
+    if self.review and self.review:IsShown() then
+      self.review:Layout(w - 2 * PAD, h - 2 * PAD)
+    elseif self.market and self.live then
+      self.live:Layout(w - 2 * PAD, h - 2 * PAD)
+    else
+      self.view:Layout(w - 2 * PAD, h - 2 * PAD)
+    end
+  end)
+  f:SetScript("OnHide", function()
+    if f.live then f.live.direct:Close() end
+    if f.review then f.review:Close() end
+    mark(false)
+  end)
   return f
 end
 
@@ -440,7 +480,7 @@ function NS.ahSetProf(prof)
 end
 
 -- Shows the page inside the auction house. False when there is no auction house window to show it in.
-function NS.ahShow()
+function NS.ahShow(mode)
   local ah = ahFrame()
   if not ah or not atAH() then return false end
   if type(ah.IsShown) == "function" and not ah:IsShown() then return false end
@@ -455,6 +495,9 @@ function NS.ahShow()
     anchor(page, ah)
     page.view:Layout(page.w - 2 * PAD, page.h - 2 * PAD)
   end
+  if mode then page.market = mode == "de" end
+  -- Leave the previous tab's title and Cancel buttons behind when buying gear.
+  if page.market and not (InCombatLockdown and InCombatLockdown()) then NS.showBuyTab(ah) end
   modeSeen = ah.displayMode   -- read only: the mode the window is in while our page lies over it
   pcall(NS.ahWatchTabs)
   page:Show()
@@ -474,6 +517,18 @@ function NS.ahToggle()
 end
 
 function NS.ahPage() return page, page and page.view or nil end   -- for tests: the frame and its view
+
+-- Price events can arrive in a burst. Paint once, and only while the player is
+-- actually looking at this view. Returning from Buy always reads the latest book.
+local queued = false
+function NS.ahPriceChanged()
+  if queued or not NS.ahShown() or not page.market then return end
+  queued = true
+  C_Timer.After(0.12, function()
+    queued = false
+    if NS.ahShown() and page.market and not progress() then NS.ahPaint() end
+  end)
+end
 
 -- ---- following the scanner (called by LedgerEntry.lua) --------------------------------------------------------------
 
@@ -496,7 +551,7 @@ function NS.ahTick(p)
   if p then
     if not wasBusy then NS.ahPaint() end
     wasBusy = true
-    page.view:Tick(p)   -- the bar every time; the table only when an item is settled
+    if page.market then page.live:Tick(p) else page.view:Tick(p) end
   else
     wasBusy = false
     NS.ahPaint()        -- the counts and times may have moved with the new prices
@@ -528,6 +583,10 @@ SlashCmdList["KOBOLDSSHINYAH"] = function(msg)
   end
   if cmd == "" then
     if not NS.ahToggle() then NS.say("Open the auction house first.") end
+  elseif cmd == "why" then
+    NS.auction.buyout.why(page)
+  elseif cmd == "de" or cmd == "scans" then
+    if not NS.ahShow(cmd) then NS.say("Open the auction house first.") end
   elseif cmd == "follow on" or cmd == "follow off" then
     S.ahFollow = cmd == "follow on"
     NS.say("The Kobold tab " .. (S.ahFollow and "opens" or "no longer opens") .. " when a scan starts.")
@@ -562,7 +621,7 @@ SlashCmdList["KOBOLDSSHINYAH"] = function(msg)
     NS.say("Watching " .. tostring(ok and n or 0) .. " tab buttons of the auction house" .. (modeHooked and " and its display mode." or "; its display mode could not be watched."))
   else
     local g = place()
-    NS.say("Usage: /koboldah (show or hide the tab's page) | follow on | follow off | level <n> | strata <auto | medium | high | dialog> | inset <left> <top> <right> <bottom> | reset | tabs")
+    NS.say("Usage: /koboldah (toggle) | de | scans | why | follow on | follow off | level <n> | strata <auto | medium | high | dialog> | inset <left> <top> <right> <bottom> | reset | tabs")
     NS.say("Now: inset " .. g.left .. " " .. g.top .. " " .. g.right .. " " .. g.bottom .. ", level " .. g.level .. ", strata " .. g.strata .. ", follow " .. (S.ahFollow ~= false and "on" or "off") .. ".")
   end
 end

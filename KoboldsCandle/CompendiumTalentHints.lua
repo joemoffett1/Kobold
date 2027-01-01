@@ -141,7 +141,6 @@ hints[1510]={
 }
 owner[1978]=3
 hints[1978]={
-  {label="Improved Serpent Sting",effect="Talent affects direct amount and periodic amount. Excluded from preview.",icon=132204},
   {label="Improved Stings",effect="Talent affects periodic amount. Excluded from preview.",icon=132204},
 }
 owner[2643]=3
@@ -335,11 +334,11 @@ owner[331]=7
 hints[331]={
   {label="Healing Way",effect="Talent affects direct amount. Excluded from preview.",icon=136044},
   {label="Improved Healing Wave",effect="Talent affects cast time. Excluded from preview.",icon=136052},
-  {label="Purification",effect="Talent affects direct amount. Excluded from preview.",icon=135865},
+  {label="Purification",effect="Talent affects cast time and direct amount. Excluded from preview.",icon=135865},
 }
 owner[403]=7
 hints[403]={
-  {label="Call of Thunder",effect="Talent affects critical chance. Excluded from preview.",icon=136014},
+  {label="Call of Thunder",effect="Talent affects cost and critical chance. Excluded from preview.",icon=136014},
   {label="Concussion",effect="Talent affects direct amount. Excluded from preview.",icon=136026},
   {label="Convection",effect="Talent affects cost. Excluded from preview.",icon=136116},
   {label="Elemental Alacrity",effect="Talent affects cast time. Excluded from preview.",icon=135990},
@@ -349,7 +348,7 @@ hints[403]={
 }
 owner[421]=7
 hints[421]={
-  {label="Call of Thunder",effect="Talent affects critical chance. Excluded from preview.",icon=136014},
+  {label="Call of Thunder",effect="Talent affects cost and critical chance. Excluded from preview.",icon=136014},
   {label="Concussion",effect="Talent affects direct amount. Excluded from preview.",icon=136026},
   {label="Convection",effect="Talent affects cost. Excluded from preview.",icon=136116},
   {label="Elemental Alacrity",effect="Talent affects cast time. Excluded from preview.",icon=135990},
@@ -359,7 +358,7 @@ hints[421]={
 }
 owner[1064]=7
 hints[1064]={
-  {label="Purification",effect="Talent affects direct amount. Excluded from preview.",icon=135865},
+  {label="Purification",effect="Talent affects cast time and direct amount. Excluded from preview.",icon=135865},
 }
 owner[2645]=7
 hints[2645]={
@@ -543,8 +542,8 @@ hints[1822]={
 }
 owner[2912]=11
 hints[2912]={
-  {label="Improved Moonfire",effect="Talent affects cast pushback. Excluded from preview.",icon=136096},
-  {label="Improved Wrath",effect="Talent affects cast time. Excluded from preview.",icon=136006},
+  {label="Moon and Stars",effect="Talent affects cast pushback. Excluded from preview.",icon=136096},
+  {label="Starlight Wrath",effect="Talent affects cast time. Excluded from preview.",icon=136006},
 }
 owner[3029]=11
 hints[3029]={
@@ -554,7 +553,7 @@ hints[3029]={
 owner[5176]=11
 hints[5176]={
   {label="Eclipse",effect="Talent affects critical chance. Excluded from preview.",icon=236151},
-  {label="Improved Wrath",effect="Talent affects cast time and cost. Excluded from preview.",icon=136006},
+  {label="Starlight Wrath",effect="Talent affects cast time and cost. Excluded from preview.",icon=136006},
 }
 owner[5185]=11
 hints[5185]={
@@ -577,7 +576,7 @@ hints[6808]={
 }
 owner[8921]=11
 hints[8921]={
-  {label="Improved Moonfire",effect="Talent affects critical chance and direct amount and periodic amount. Excluded from preview.",icon=136096},
+  {label="Moon and Stars",effect="Talent affects critical chance and direct amount and periodic amount. Excluded from preview.",icon=136096},
   {label="Nature's Splendor",effect="Talent affects duration. Excluded from preview.",icon=136061},
 }
 owner[8936]=11

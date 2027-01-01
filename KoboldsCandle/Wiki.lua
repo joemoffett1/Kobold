@@ -251,6 +251,15 @@ function Wiki.from(source)
   pendingFrom = isTable(source) and { holder = source.holder, id = source.id, how = source.how } or nil
 end
 
+-- Class ranks share a base spell ID. A talent, racial trait or creature
+-- ability list instead identifies its sibling spells by their common source.
+local function sameSpellPage(prior, id, variant)
+  if not prior or prior.kind ~= "spell" then return false end
+  if prior.id == id then return true end
+  if not str(variant) or variant ~= prior.variant then return false end
+  return variant:match("^talent:%d+$") or variant:match("^race:%d+$") or variant:match("^actor:%d+$")
+end
+
 function Wiki.open(kind, id, variant, tab, search)
   if not str(kind) then return false end
   local rd = registry[kind] and registry[kind].redirect      -- M1-043 (additive): one step to another kind's page
@@ -286,14 +295,19 @@ function Wiki.open(kind, id, variant, tab, search)
     e.bookmark = {}
     for _, k in ipairs({ "scope", "floor", "query", "offset" }) do e.bookmark[k] = prior.bookmark[k] end
   end
-  if kind == "spell" and prior and prior.kind == kind and prior.id == id then
-    if prior.variant ~= variant then
+  if kind == "spell" and sameSpellPage(prior, id, variant) then
+    if prior.id ~= id or prior.variant ~= variant then
       cancel(prior)
-      prior.variant, built.entry = variant, false
+      prior.id, prior.variant, built.entry = id, variant, false
     end
     if search then prior.search = search end
   end
-  if same(hist[pos], e) then
+  -- A proficiency opened from an individual lesson is a destination.
+  -- Ordinary clicks on the class tabs still use setTab on the same visit.
+  if kind == "class" and same(prior, e) and prior.tab == "trainers" and tab == "skills" then
+    local state = prior.visit.redesign
+    if state then e.visit.redesign = { race = state.race, level = state.level } end
+  elseif same(hist[pos], e) then
     if tab ~= nil and hist[pos].tab ~= tab then
       cancel(hist[pos], true)
       hist[pos].tab = tab
@@ -567,7 +581,8 @@ local function sectionList(list, picks)
           local gs, all = {}, {}
           for _, g in ipairs(s.groups) do
             if isTable(g) and isTable(g.rows) and #g.rows > 0 then
-              gs[#gs + 1] = { key = textOf(g.key), title = textOf(g.title), sub = textOf(g.sub), rows = g.rows, limit = tonumber(g.limit) }
+              gs[#gs + 1] = { key = textOf(g.key), title = textOf(g.title), sub = textOf(g.sub), rows = g.rows, limit = tonumber(g.limit),
+                name = textOf(g.name), encounter = tonumber(g.encounter), npc = tonumber(g.npc), chest = tonumber(g.chest) }
               for _, r in ipairs(g.rows) do all[#all + 1] = r end
             end
           end
@@ -649,6 +664,7 @@ function Wiki.normalise(m, fallbackTitle, ctx)
     offers = isTable(m.offers) and m.offers or nil,
     fieldGuide = textOf(m.fieldGuide),
     questIndex = isTable(m.questIndex) and m.questIndex or nil,
+    questHome = isTable(m.questHome) and m.questHome or nil,
     ribbon = pickerOf(m.ribbon, ctx.picks),
     tradeTabs = pickerOf(m.tradeTabs, ctx.picks),
     questTrees = isTable(m.questTrees) and m.questTrees or nil,
@@ -822,6 +838,16 @@ function Wiki.breadcrumb()
   local e = hist[pos]
   if not e then return { { text = Wiki.TITLE, current = true } } end
   local out = {}
+  -- A native detail can resolve a more specific parent than the registry
+  -- (for example a spell shared by a class and a creature). Store only
+  -- those resolved link fields on its visit, never controls or callbacks.
+  local trail = e.visit and e.visit.pageTrail
+  if trail and #trail > 0 then
+    for i, c in ipairs(trail) do
+      out[i] = { text = c.text, kind = c.kind, id = c.id, variant = c.variant, tab = c.tab, current = i == #trail }
+    end
+    return out
+  end
   local sk = sectionOf(e)
   local s = sk and sectionBy[sk]
   local isSection = s and e.kind == sk and e.id == nil

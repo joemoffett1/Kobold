@@ -410,6 +410,33 @@ local function newPin(parent,pool)
   return pin
 end
 
+-- The entrance count is a target, not a zone level. A small gold-edged
+-- disk stays legible over parchment and needs no downloaded texture.
+local cuts={0,1,2,4}
+local function entranceDisk(pin,size)
+  if pin.diskSize==size then return end
+  pin.diskSize=size
+  local pieces=pin.disk or {}
+  pin.disk=pieces
+  if not size then
+    for _,t in ipairs(pieces) do t:Hide() end
+    return
+  end
+  local n=0
+  for inset=0,1 do
+    local d=size-2*inset
+    for i,cut in ipairs(cuts) do
+      n=n+1
+      local t=pieces[n] or S.rect(pin.button,inset==0 and {.89,.75,.47} or {.17,.106,.065},"BACKGROUND",inset)
+      pieces[n]=t
+      t:ClearAllPoints()
+      t:SetPoint("CENTER")
+      t:SetSize(d-2*cut,d-2*cuts[#cuts+1-i])
+      t:Show()
+    end
+  end
+end
+
 -- Keep small-window hit boxes disjoint, moving the closest label first.
 local function position(pins,n,x,y,w,h,width,height)
   local function free(cx,cy)
@@ -497,8 +524,18 @@ local function draw(parent,w,h,m,ctx)
         S.ink(pin.fs,colour)
         pw=ceil(S.textWidth(pin.fs,"line"))+6
       end
+      local disk=m.entrances and z.count and (w<520 and 16 or 20)
+      entranceDisk(pin,disk)
+      if disk then pw,ph=disk,disk end
       pin.w,pin.h=pw,ph
-      pin.x,pin.y=position(visible,#visible+1,a[2]*sx,a[3]*sy,pw,ph,w,h)
+      -- Directory counts sit on the first recorded entrance in their zone.
+      -- Preserve the zone anchor when the client has no compatible projection.
+      local px,py=a[2],a[3]
+      if disk and z.pinX and z.pinY then
+        px,py=z.pinX*10.02+(z.continent==1414 and -310 or 138),z.pinY*6.68
+        if px<0 or px>850 or py<0 or py>668 then px,py=a[2],a[3] end
+      end
+      pin.x,pin.y=position(visible,#visible+1,px*sx,py*sy,pw,ph,w,h)
       visible[#visible+1]=pin
       place(pin.button,parent,pin.x-pw/2,pin.y-ph/2,pw,ph)
     end

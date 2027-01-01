@@ -14,6 +14,8 @@ local owners = {
 }
 local extras = { recipe="Recipe", gathering="Gathering", node="Resource", object="Object", people="Services",
   person="Person", talent="Talent", talents="Talents", search="Search" }
+local parentSections={recipe="profs",node="profs",gathering="profs",people="places",person="creatures",
+  talent="classes",talents="classes"}
 local function stub(title) return function() return {title=title} end end
 function R.register(name, fn)
   assert(type(fn)=="function" and not builders[name], "duplicate or invalid Compendium section "..name)
@@ -36,7 +38,7 @@ function R.register(name, fn)
           return {title=title}
         end
       end
-      NS.Wiki.register(k,{title=title,build=build})
+      NS.Wiki.register(k,{title=title,build=build,section=parentSections[k]})
     end
   end
 end
@@ -54,18 +56,53 @@ function R.activate(a)
     if node and (node.kind=="ore" or node.kind=="herb") then k="node" end
   end
   if not k then return false end
-  if a.source then NS.Wiki.from(a.source) end
+  if a.source then
+    -- Wiki.open consumes the source on success. A refused or failed move
+    -- must also clear it before an unrelated item can be opened.
+    NS.Wiki.from(a.source)
+    local ok,result=pcall(NS.Compendium.open,k,a.id or a[2],a.variant or a[3],a.tab)
+    NS.Wiki.from(nil)
+    if not ok then error(result,0) end
+    return result
+  end
   return NS.Compendium.open(k,a.id or a[2],a.variant or a[3],a.tab)
 end
 function R.refresh()
   return NS.WikiView.repaint("redesign")
 end
 local function owner(e)
-  if e.kind=="place" and type(e.variant)=="string" and e.variant~="" then return "Services" end
+  -- The service board is the town landing page. Explicit tabs use the
+  -- requested town data, including map selections and local quest starts.
+  if e.kind=="place" and type(e.variant)=="string" and e.variant~=""
+    and (not e.tab or e.tab=="overview") then return "Services" end
   return owners[e.kind]
 end
 function R.handles(e)
   return e and builders[owner(e)] and true or false
+end
+-- Local sections belong to this visit. Reuse the visible tab actions so
+-- going up in the trail resets the same search/scroll state as a click.
+-- Never promote a filter, individual result or preview to a destination.
+local function section(e,model)
+  local tabs=model.tabs
+  if not tabs or not tabs[1] then return end
+  if e.kind=="quests" and model.zoneLabel then return model.zoneLabel,tabs[1].action end
+  if e.kind=="dungeon" then
+    -- Bosses and loot are destinations with their own existing trail.
+    if e.variant then return end
+    if model.trash and model.trash.active then return "Trash",model.trash.open end
+    for _,tab in ipairs(tabs) do
+      if tab.label=="Entrance" and tab.active then return "Entrance",tab.action end
+    end
+  elseif e.kind~="class" and e.kind~="profession" and e.kind~="quests"
+      and e.kind~="writs" and e.kind~="crate" and e.kind~="pvp" then return end
+  for i,tab in ipairs(tabs) do
+    if tab.active then
+      if i==1 and e.kind=="quests" then return end
+      if e.kind=="pvp" and i>3 then return end
+      return tab.label,i~=1 and tabs[1].action or nil
+    end
+  end
 end
 function R.build(e,m,w,h)
   if not R.handles(e) then return end
@@ -78,6 +115,7 @@ function R.build(e,m,w,h)
   if e.kind=="creature" and builders.People and NS.CompendiumPeople and NS.CompendiumPeople.matches(ctx) then fn=builders.People end
   local out=fn(ctx)
   if not out then return end
+  out.sectionLabel,out.sectionParent=section(e,out)
   out.navigationState=state
   out.scroll=out.scroll or state.scroll or 0
   local onScroll=out.onScroll

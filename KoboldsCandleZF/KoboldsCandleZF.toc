@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Kobold's Candle - Dungeon Pointer
+## Notes: Estimates your position on Candle's dungeon maps. /candlepointer
+## Dependencies: KoboldsCandle, KoboldDB_Maps
+## SavedVariables: KoboldsCandleZFDB
+## X-License: GPL-3.0-or-later
+## Version: 0.3
+Landmarks.lua
+Track.lua
+Live.lua

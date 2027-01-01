@@ -198,28 +198,27 @@ function NS.routePreview(d, now)
   if not (c and c.prof and c.from and c.to and c.to > c.from) then return "Nothing to plan: the target is not above the start.", nil end
   if now and nPreviews > 40 then previews, nPreviews = {}, 0 end
   local this = planWith(c, d.fast and "time" or "cost", d.tv, d.maxPoint, not now)
-  local cheap = planWith(c, "cost", 0, nil, not now)
-  local fast = planWith(c, "time", 0, nil, not now)
-  if not (this and cheap and fast) then return nil, nil end
-  local function one(x)
-    local sign = x.cost < 0 and "+" or ""
-    return sign .. money(x.cost) .. ", " .. mins(x.time) .. (x.gaps > 0 and (RED .. " (" .. x.gaps .. " points with no step)|r") or "")
-  end
+  local cheap = planWith(c, "cost", 0, d.maxPoint, not now)
+  local balanced = planWith(c, "cost", BALANCED, d.maxPoint, not now)
+  local fast = planWith(c, "time", 0, d.maxPoint, not now)
+  local custom = planWith(c, "cost", d.tv, d.maxPoint, not now)
+  if not (this and cheap and balanced and fast and custom) then return nil, nil end
   local name = presetOf(d)
-  local text = "This route: " .. one(this) .. "."
-  if name == "cheapest" and not d.maxPoint then
-    text = text .. " Fastest would be " .. one(fast) .. "."
-  elseif name == "fastest" and not d.maxPoint then
-    text = text .. " Cheapest would be " .. one(cheap) .. "."
-  else
-    text = text .. " Cheapest would be " .. one(cheap) .. "; fastest " .. one(fast) .. "."
+  local function one(key, label, x)
+    local sign = x.cost < 0 and "+" or ""
+    local mark = name == key and GOLD .. "> " or DIM .. "  "
+    return mark .. label .. "|r  " .. sign .. money(x.cost) .. "    ·    " .. mins(x.time)
+      .. (x.gaps > 0 and (RED .. "    " .. x.gaps .. " uncovered|r") or "")
   end
+  local text = GOLD .. "After sales and learning    ·    Casting time|r\n"
+    .. one("cheapest", "Cheapest", cheap) .. "\n" .. one("balanced", "Balanced", balanced) .. "\n" .. one("fastest", "Fastest", fast)
+  if not name then text = text .. "\n" .. one(nil, "Custom", this) end
   -- The route is built one skill point at a time, so the lowest price for each point is not always the lowest
   -- total: when the Cheapest preset comes out dearer than the values shown, say so rather than hide it.
   if not d.fast and cheap.gaps <= this.gaps and cheap.cost > this.cost + 1 then
-    text = text .. DIM .. " (Here the cheapest price for each point adds up to more: keep these values.)|r"
+    text = text .. "\n" .. DIM .. "The cheapest recipe at each skill adds up to more for this range.|r"
   end
-  return text, { this = this, cheap = cheap, fast = fast }
+  return text, { this = this, cheap = cheap, balanced = balanced, fast = fast, custom = custom }
 end
 
 -- The values being edited in the panel, before Apply.
@@ -349,7 +348,7 @@ local function buildPanel(host)
   p:EnableMouse(true)
   local bg = p:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints()
-  bg:SetColorTexture(0.06, 0.06, 0.08, 0.97)
+  bg:SetColorTexture(0.145, 0.112, 0.085, 1)
   for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true }, { "TOPLEFT", "BOTTOMLEFT", false }, { "TOPRIGHT", "BOTTOMRIGHT", false } }) do
     local line = p:CreateTexture(nil, "BORDER")
     line:SetColorTexture(1, 0.82, 0, 0.45)
@@ -522,7 +521,7 @@ local function buildPanel(host)
     self.preview:SetText(UI.show(by.preview.left))
     self.note:SetText(by.note and by.note.left or "")
     self.bApply:SetEnabled(not by.apply.off, by.apply.why)
-    self:Layout()
+    if not (NS.guideRoutePanel and NS.guideRoutePanel(self, d, by)) then self:Layout() end
     -- the three routes are planned a moment after the panel is drawn, never while a number is being typed
     if by.preview.pending and not self.pending and type(C_Timer) == "table" and type(C_Timer.After) == "function" then
       self.pending = true
@@ -546,10 +545,12 @@ function NS.routePanel(open, host, anchor)
   if not panel then
     if not host then return false end
     panel = buildPanel(host)
-    panel:SetPoint("TOPRIGHT", anchor or host, anchor and "BOTTOMRIGHT" or "TOPRIGHT", 0, -2)
   end
   if open == nil then open = not panel:IsShown() end
   if open then
+    panel.customSelection = false
+    panel:ClearAllPoints()
+    panel:SetPoint("TOPRIGHT", anchor or panel.host, anchor and "BOTTOMRIGHT" or "TOPRIGHT", 0, -2)
     NS.routeDraft(true)
     panel:Show()
     panel:Refresh()
@@ -986,7 +987,15 @@ end
 function NS.stepAlternates(ctx, st, prof, route, g, limit)
   if not g.r or g.stock then return {} end
   local v = ctx   -- kept on the step for as long as the context lives (see NS.stepBuffer)
-  if g.alts and g.altsV == v then return g.alts end
+  -- Cache the full ordering. Opening a comparison must work after reading the preview.
+  local function first(list)
+    local n = limit or 4
+    if n >= #list then return list, #list end
+    local preview = {}
+    for i = 1, n do preview[i] = list[i] end
+    return preview, #list
+  end
+  if g.alts and g.altsV == v then return first(g.alts) end
   local S = settings()
   local rate = (ctx.opts.timeValue or 0) * 10000 / 3600
   local byTime = ctx.opts.mode == "time"
@@ -1045,9 +1054,8 @@ function NS.stepAlternates(ctx, st, prof, route, g, limit)
     if abs(x.score - y.score) > 1e-9 then return x.score < y.score end
     return x.r.i < y.r.i
   end)
-  for k = #list, (limit or 4) + 1, -1 do list[k] = nil end
   g.alts, g.altsV = list, v
-  return list
+  return first(list)
 end
 
 -- One line of words for an alternate: its difference from the step's recipe, what a point costs, why it was not chosen.

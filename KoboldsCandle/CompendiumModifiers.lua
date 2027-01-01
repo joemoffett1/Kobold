@@ -15,7 +15,7 @@ local races={
   [3]="Dwarf · Hit chance does not affect damage per cast.",
   [6]="Tauren · No racial bonus to this spell.",
   [8]="Troll · Bonuses depend on the target and cast.",
-  [96]="Skyborne · Skysight affects movement only."
+  [96]="Skyborne · Bonuses depend on the target and cast."
 }
 
 local function talentAction(ctx,talents,label)
@@ -151,7 +151,9 @@ function M.draw(ctx,x,y,w,h,sim,tile)
         end
       end
     else
-      local tip={row.label,row.effect or ""}
+      local effect=row.describe and row.describe(sim) or row.effect or ""
+      local tip={row.label,effect}
+      if row.describe then tip[#tip+1]=row.effect end
       local jump=talentAction(ctx,talents,row.label)
       if jump then tip[#tip+1]="Open in Talents" end
       local size=row.icon and (compact and 24 or 32) or 0
@@ -162,7 +164,7 @@ function M.draw(ctx,x,y,w,h,sim,tile)
         nameWidth=nameWidth-knob-2
         local label=row.max==1 and (row.points==1 and "On" or "Off") or row.points.." / "..row.max.." v"
         if row.max>=100 then label=row.points.."/"..row.max.." v" end
-        if row.id=="mael" then label=row.points.." stacks" end
+        if row.id=="mael" then label=row.points..(row.points==1 and " stack" or " stacks") end
         local function choose()
           if row.max==1 then set(1-row.points) else s.modifierMenu=menuKey ctx.refresh() end
         end
@@ -170,7 +172,7 @@ function M.draw(ctx,x,y,w,h,sim,tile)
         tile(px,mid-12,knob,24,{bg=edge})
         tile(px+1,mid-11,knob-2,22,{label=label,bg=bar,align="CENTER",
           color=sim.enabled and gold or muted,role=compact and "pgLabel" or "line",
-          tip={row.label,row.effect,sim.enabled and "Click to select or scroll to adjust" or "Apply bonuses is off"},
+          tip={row.label,effect,sim.enabled and "Click to select or scroll to adjust" or "Apply bonuses is off"},
           action=sim.enabled and choose or nil,wheel=sim.enabled and function(d) set(row.points+d) end or wheel})
       end
       if size>0 then
@@ -182,15 +184,16 @@ function M.draw(ctx,x,y,w,h,sim,tile)
       tile(start,line+1,nameWidth,tab==3 and 16 or floor(height/2)-1,
         {label=title,bg=panel,role=nameWidth<121 and "small" or compact and "line" or "pgBody",tip=tip,action=jump,wheel=wheel})
       local effectY=tab==3 and line+17 or mid
-      local effect=row.effect or ""
       if nameWidth<164 then
         effect=effect:gsub(" sec","s"):gsub(" at 1 point"," at 1 pt")
       elseif row.id=="mael" and nameWidth<340 then
-        effect="-20% mana and cast time per stack"
+        effect=caption(effect,nameWidth)
       end
-      if sim.universal then effect=caption(effect,nameWidth,tab==3 and 2 or 1) end
-      tile(start,effectY,nameWidth,line+height-effectY-1,{label=effect,role=compact and "pgLabel" or "line",
-        wrap=tab==3,bg=panel,color=sim.enabled and (row.points or 0)>0 and green or muted,tip=tip,action=jump,wheel=wheel})
+      local effectH=line+height-effectY-1
+      local wrap=tab==3 or sim.universal and effectH>=26
+      if sim.universal then effect=caption(effect,nameWidth,wrap and 2 or 1) end
+      tile(start,effectY,nameWidth,effectH,{label=effect,role=compact and "pgLabel" or "line",
+        wrap=wrap,bg=panel,color=sim.enabled and (row.points or 0)>0 and green or muted,tip=tip,action=jump,wheel=wheel})
     end
     tile(left+5,line+height-1,width-10,1,{bg=edge})
   end

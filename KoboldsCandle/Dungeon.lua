@@ -891,6 +891,10 @@ function Dungeon.artCaption(art)
   local h = Dungeon.artHere()
   if h and isTable(art) and h.key == art.art then
     local floors = (tonumber(art.floors) or 1) > 1
+    if Dungeon.pointerCaption then
+      local text = Dungeon.pointerCaption(art, h.instanceID)
+      if text then return text, floors and Dungeon.PICK_FLOOR or nil end
+    end
     return "You are inside " .. h.name .. ".\nThe game gives no position here"
       .. (floors and ": pick the floor you are on." or "."), floors and Dungeon.PICK_FLOOR or nil
   end
@@ -1399,9 +1403,41 @@ local function bossNumber(rec, n, c, a)
   rec.numText = tostring(n)
 end
 
+-- Use the wiki's encounter artwork. A quest sharing the spot keeps its badge.
+local function bossPortrait(rec, size, alpha)
+  local A = NS.CompendiumEncounterArt
+  if rec.face then rec.face:Hide() rec.badge:Hide() end
+  if not (rec.number and A and not rec.shared) then return false end
+  if not rec.face then
+    rec.face = rec.frame:CreateTexture(nil, "ARTWORK", nil, 3)
+    rec.face:SetPoint("CENTER")
+    A.round(rec.frame, rec.face)
+    rec.badge = rec.frame:CreateTexture(nil, "ARTWORK", nil, 4)
+    rec.badge:SetTexture(Dungeon.BOSS_MARK.disc)
+    rec.badge:SetVertexColor(.08,.06,.04,1)
+    rec.badge:SetPoint("CENTER", rec.frame, "BOTTOMRIGHT", -4, 4)
+    rec.badge:SetSize(16,16)
+  end
+  local m = rec.item
+  if rec.portraitID ~= m.id then
+    if not A.paint(rec.face, A.icon(m.boss, m.id, m.name)) then return false end
+    rec.portraitID = m.id
+  end
+  rec.face:SetSize(size-4, size-4)
+  rec.face:SetAlpha(alpha)
+  rec.badge:SetAlpha(alpha)
+  rec.face:Show()
+  rec.badge:Show()
+  return true
+end
+
 local function bossDress(rec, lit)
   local M = Dungeon.BOSS_MARK
   local s, c = lit and M.lit or M.size, lit and M.litColour or M.colour
+  if rec.number and NS.CompendiumEncounterArt and not rec.shared then
+    s = lit and 40 or 34
+    c = lit and M.litColour or {.89,.71,.39}
+  end
   skinCall(rec.frame, "SetSize", s, s)
   skinCall(rec.back, "SetSize", s, s)
   skinCall(rec.ring, "SetSize", s, s)
@@ -1416,6 +1452,10 @@ local function bossDress(rec, lit)
   skinCall(rec.dot, "SetSize", M.dot, M.dot)
   skinCall(rec.dot, "SetVertexColor", c[1], c[2], c[3], a)
   if rec.number ~= nil or rec.num then bossNumber(rec, rec.number, c, a) end
+  if bossPortrait(rec, s, a) and rec.num then
+    rec.num:ClearAllPoints()
+    rec.num:SetPoint("CENTER",rec.badge,"CENTER",0,0)
+  end
   rec.lit, rec.size, rec.alpha, rec.dressed, rec.dressedShared = lit and true or false, s, a, rec.item, rec.shared
   rec.dressedNum = rec.number
 end
@@ -1458,7 +1498,8 @@ function Dungeon.bossMarkAt(px, py)
   local reach, out = Dungeon.BOSS_MARK.reach, nil
   for i = 1, bossNow.n do
     local rec = bossNow.pool.frames[i]
-    if rec and rec.on and rec.item and math.abs(px - rec.px) <= reach and math.abs(py - rec.py) <= reach then
+    local radius = rec and math.max(reach,(rec.size or 0)/2) or reach
+    if rec and rec.on and rec.item and math.abs(px - rec.px) <= radius and math.abs(py - rec.py) <= radius then
       out = out or {}
       out[#out + 1] = rec.item
       out.frame = out.frame or rec.frame
@@ -1714,6 +1755,57 @@ local function bossTicking(on)
   end
 end
 
+-- Keep names clear of other portraits and quest pins.
+local function bossLabels(pool,n,ctx,quests)
+  local busy = {}
+  local function reserve(x,y,w,h)
+    busy[#busy+1] = {x-w/2,y-h/2,x+w/2,y+h/2}
+  end
+  for _,p in ipairs(quests) do reserve(p[1],p[2],30,30) end
+  for i=1,n do
+    local r = pool.frames[i]
+    if r and r.on then reserve(r.px,r.py,46,46) end
+  end
+  local function fits(x,y,w)
+    if x-w/2<3 or x+w/2>ctx.w-3 or y<14 or y>ctx.h-14 then return false end
+    for _,b in ipairs(busy) do
+      if x+w/2>b[1] and x-w/2<b[3] and y+11>b[2] and y-11<b[4] then return false end
+    end
+    return true
+  end
+  for i=1,n do
+    local r = pool.frames[i]
+    if r and r.title then r.title:Hide() r.plate:Hide() end
+    if r and r.on and r.number and r.face and not r.shared and ctx.w and ctx.h then
+      if not r.title then
+        r.title = NS.Skin.text(r.frame,"small")
+        r.title:SetJustifyH("CENTER")
+        r.plate = r.frame:CreateTexture(nil,"BACKGROUND")
+        r.plate:SetColorTexture(.065,.054,.046,.91)
+      end
+      r.title:SetText(r.item.name)
+      local ok, measured = skinCall(r.title,"GetStringWidth")
+      local width = math.ceil(ok and tonumber(measured) or #r.item.name*7)+12
+      local gap = width/2+25
+      for _,offset in ipairs({{gap,0},{-gap,0},{0,-36},{0,36}}) do
+        local dx,dy = offset[1],offset[2]
+        if fits(r.px+dx,r.py+dy,width) then
+          reserve(r.px+dx,r.py+dy,width+4,22)
+          r.plate:ClearAllPoints()
+          r.plate:SetSize(width,20)
+          r.plate:SetPoint("CENTER",r.frame,"CENTER",dx,-dy)
+          r.title:ClearAllPoints()
+          r.title:SetPoint("CENTER",r.plate,"CENTER")
+          r.title:SetTextColor(1,.91,.7,r.alpha)
+          r.title:Show()
+          r.plate:Show()
+          break
+        end
+      end
+    end
+  end
+end
+
 Dungeon.bossLayer = {
   key = Dungeon.BOSS_LAYER,
   level = 30,
@@ -1765,6 +1857,7 @@ Dungeon.bossLayer = {
           -- (S26) two numbered rings closer than a ring's width hide each other's number: the later one (data order)
           -- moves right by a ring's width until it is clear (deterministic; its place true to within the nudge)
           local step, moved = Dungeon.BOSS_MARK.size, true
+          if NS.CompendiumEncounterArt then step = step * 2 end
           while moved do
             moved = false
             for _, o in ipairs(rings) do
@@ -1794,6 +1887,7 @@ Dungeon.bossLayer = {
       if rec.on then skinCall(rec.frame, "Hide") rec.on = false end
       rec.item = nil
     end
+    bossLabels(pool,n,ctx,quests)
     bossNow = { holder = holder, pool = pool, n = n }
     Dungeon.bossView = { map = model.map, n = n, drawn = drawn, lit = bossLit, floor = model.floor,
       numbered = numbers and true or nil }

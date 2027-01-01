@@ -11,6 +11,11 @@ local function range(a,b) return a==b and fmt(a) or fmt(a).."–"..fmt(b) end
 local function modify(n,flat,pct) return max(0,(n+(flat or 0))*(1+(pct or 0)/100)) end
 local resources={[-2]="Health",[0]="Mana",[1]="Rage",[2]="Focus",[3]="Energy",[4]="Combo"}
 local weapon={[17]=true,[58]=true,[121]=true,[31]=true}
+local function weaponFields(r)
+  -- Shank uses the same off-hand swing as Mutilate, including across ranks.
+  if r.base_id==1329283 then return "offMin","offMax" end
+  return "weaponMin","weaponMax"
+end
 local direct={[2]="Damage",[9]="Damage",[10]="Healing"}
 local periodic={[3]="Damage",[8]="Healing",[53]="Damage"}
 local absorb={[69]=true,[97]=true}
@@ -53,7 +58,11 @@ function E.inputs(r)
     local trigger,child=periodicTrigger(e)
     local v=trigger or e
     local kind=kindOf(v)
-    if weapon[e.effect] then need("weaponMin") need("weaponMax") end
+    if weapon[e.effect] then
+      local low,high=weaponFields(r)
+      need(low)
+      need(high)
+    end
     if (e.points_per_combo or 0)~=0 then need("combo") end
     if kind and scaling(v,child or r)~=0 then need(heals(kind,r) and "heal" or "sp") end
     if kind and (v.ap_coefficient or 0)~=0 then need("ap") end
@@ -227,15 +236,20 @@ function E.estimate(r,x,m)
     end
   end
   if swing then
-    local low,high=x.weaponMin or 0,x.weaponMax or 0
-    note(fmt(100*multiplier).."% weapon damage "..signed(flat))
+    local a,b=weaponFields(r)
+    local low,high=x[a],x[b]
+    -- Standalone callers may supply a single range without separate hands.
+    if low==nil and high==nil then low,high=x.weaponMin,x.weaponMax end
+    low,high=low or 0,high or 0
+    if a=="offMin" then note(fmt(100*multiplier).."% off-hand damage")
+    else note(fmt(100*multiplier).."% weapon damage"..(flat~=0 and " "..signed(flat) or "")) end
     if low>0 or high>0 then
       if low<=0 then low=high elseif high<=0 then high=low end
       note("Use final weapon damage. Normalization and armor are excluded.")
       add("Damage",min(low,high)*multiplier+flat-weaponSpread,max(low,high)*multiplier+flat+weaponSpread,0,swing)
     else note("Enter weapon damage to estimate a strike.") end
   end
-  if (r.proc_charges or 0)>0 then note(r.proc_charges.." charges") end
+  if (r.proc_charges or 0)>0 then note(r.proc_charges..(r.proc_charges==1 and " charge" or " charges")) end
   if proc and (r.proc_chance or 0)>0 and r.proc_chance<=100 then note(fmt(r.proc_chance).."% proc chance") end
   buff=buff or threat
   if out.numeric then

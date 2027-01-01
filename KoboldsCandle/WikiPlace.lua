@@ -60,6 +60,16 @@ function WPl.icon(name)
   return i and ("Interface\\Icons\\achievement_zone_" .. i) or nil
 end
 
+-- Instance type belongs to the instance record, even when two entrances
+-- share a zone or the page title is a boss or a loot group.
+local portals = {
+  dungeon = { key="kind:dungeon", instanceKind="dungeon" },
+  raid = { key="kind:raid", instanceKind="raid" },
+}
+function WPl.instanceIcon(raid)
+  return raid and portals.raid or portals.dungeon
+end
+
 ---------------------------------------------------------------------------------------------------------------
 -- Small words
 ---------------------------------------------------------------------------------------------------------------
@@ -652,7 +662,7 @@ local function chainSections(sections, key, z, qrows, picks)
     { key = "zones", title = "Quest zones", min = 96, flex = .55, drop = 1 },
   }, function(g) return { pick = "zoneChain", key = g.key } end, {
     empty = "No chains with three or more local quests.",
-    headLink = { text = "All quest trees", kind = "questTrees", id = key },
+    headLink = { text = "All quest chains", kind = "questTrees", id = key },
     tip = function(g) return { g.name, g.giver, g.path, g.zones, g.start } end })
   if not active then return end
   local numbers, steps = {}, {}
@@ -815,7 +825,7 @@ function WPl.zoneModel(key, ctx)
       if names then return { { kind = "loading" } } end
       return { { title = "Quests", kind = "list", columns = WPl.QUEST_COLUMNS, groups = questGroups(qrows),
         link = questLink, tip = questTip, empty = "No quests here.",
-        headLink = { text = "Quest trees", kind = "questTrees", id = key } } }
+        headLink = { text = "Quest chains", kind = "questTrees", id = key } } }
     end },
     { key = "drops", label = "Drops", sections = function()
       return { drops }

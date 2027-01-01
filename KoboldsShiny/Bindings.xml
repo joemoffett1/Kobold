@@ -2,4 +2,7 @@
   <Binding name="KEBOLDSSHINY_TOGGLE" header="KOBOLDSSHINY" category="ADDONS">
     KoboldsShiny_Toggle()
   </Binding>
+  <Binding name="KOBOLDSSHINY_BUYNEXT" category="ADDONS">
+    KoboldsShiny_BuyNext()
+  </Binding>
 </Bindings>

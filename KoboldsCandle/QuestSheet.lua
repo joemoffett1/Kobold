@@ -168,6 +168,16 @@ local function vendorTip(v, item)
   return rows
 end
 
+-- No vendor sells it: players do. The price only when a scan has one.
+local function auctionTip(item)
+  local rows = { { text = "Buy from other players", colour = Skin().C.hubGold }, { text = "Sold on the auction house" } }
+  if isTable(NS.Game) and isFn(NS.Game.auctionPrice) then
+    local ok, p = pcall(NS.Game.auctionPrice, item)
+    if ok and p then rows[#rows + 1] = { text = "Auction  " .. NS.Model.money(p) .. " each" } end
+  end
+  return rows
+end
+
 function Sheet.buyButton(parent, b, item, env, x, y)
   if not b then
     if not isFn(CreateFrame) then return nil end
@@ -182,10 +192,14 @@ function Sheet.buyButton(parent, b, item, env, x, y)
     call(icon, "SetTexture", "Interface\\MoneyFrame\\UI-GoldIcon")
     call(b, "SetScript", "OnEnter", function(me)
       s.vendor = NS.Where.vendor(s.item, s.env)
-      if s.vendor then tip(me, vendorTip(s.vendor, s.item)) end
+      if s.vendor then tip(me, vendorTip(s.vendor, s.item)) s.tip = true
+      elseif isFn(NS.Where.auctionItem) and NS.Where.auctionItem(s.item) then
+        tip(me, auctionTip(s.item)) s.tip = true
+      end
     end)
     local function leave()
-      if s.vendor then untip() s.vendor = nil end
+      if s.tip then untip() end
+      s.vendor, s.tip = nil, nil
     end
     call(b, "SetScript", "OnLeave", leave)
     call(b, "SetScript", "OnHide", leave)
@@ -200,7 +214,7 @@ function Sheet.buyButton(parent, b, item, env, x, y)
     end)
   end
   local s = Skin().state[b]
-  if s.vendor and s.item ~= item then untip() s.vendor = nil end
+  if s.tip and s.item ~= item then untip() s.vendor, s.tip = nil, nil end
   s.item, s.env = item, env
   call(b, "ClearAllPoints")
   call(b, "SetPoint", "TOPLEFT", parent, "TOPLEFT", x, -y)
@@ -1361,7 +1375,7 @@ function P:objectiveLines(y, W, env)
   for i, o in ipairs(objs) do
     local ink = o.done and C.inkDim or C.ink
     local nameX = left
-    if o.item and NS.Where and isFn(NS.Where.vendorItem) and NS.Where.vendorItem(o.item, env) then
+    if o.item and NS.Where and isFn(NS.Where.buyItem) and NS.Where.buyItem(o.item, env) then
       local j = self.n.buy + 1
       self.n.buy = j
       self.buy[j] = Sheet.buyButton(content, self.buy[j], o.item, env, left, h0 + 1)

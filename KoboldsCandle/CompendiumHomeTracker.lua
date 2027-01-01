@@ -122,10 +122,18 @@ local function links(right,m,relevance,ctx)
       if env.taxi and env.taxi[f.id] then r.value="Known" r.colour=green end
     end
   end
-  local found
-  for _,d in ipairs(P.doors(z.map)) do
+  local doors=P.doors(z.map)
+  local dungeon,raid
+  for _,d in ipairs(doors) do
+    if d.kind=="raid" then raid=true elseif d.kind=="dungeon" then dungeon=true end
+  end
+  if dungeon or raid then
+    local section=action("dungeons")
+    section.tab=dungeon and raid and "all" or raid and "raids" or "dungeons"
+    header(right,dungeon and raid and "Dungeons and raids" or raid and "Raids" or "Dungeons",section)
+  end
+  for _,d in ipairs(doors) do
     if d.kind=="dungeon" or d.kind=="raid" then
-      if not found then header(right,"Dungeons",action("dungeons")) found=true end
       local zone=NS.DB.zone(d.key,side)
       local value
       if zone and zone.quests then
@@ -138,7 +146,7 @@ local function links(right,m,relevance,ctx)
         end
         if total>0 then value=(env.done and done or "—").." / "..total.." quests" end
       end
-      local r=row(right,d.name,action("dungeon",d.key),value,icon.."Achievement_Dungeon_ClassicDungeonMaster")
+      local r=row(right,d.name,action("dungeon",d.key),value,NS.WikiPlace.instanceIcon(d.kind=="raid"))
       r.link=true
       local levels=P.levels(d.key)
       if levels and levels.lo then
@@ -440,11 +448,20 @@ function Tracker.draw(parent,w,h,m,ctx)
       local l=r.heading and 1 or 6
       local right=half-11
       if r.icon then
-        local resolved=NS.WikiPage.icon(r.icon)
-        if resolved and resolved.file then
-          if not b.pic then b.pic=b.b:CreateTexture(nil,"ARTWORK") end
-          call(b.pic,"SetTexture",resolved.file)
-          call(b.pic,"SetTexCoord",.07,.93,.07,.93)
+        if not b.pic then b.pic=b.b:CreateTexture(nil,"ARTWORK") end
+        local visible
+        if type(r.icon)=="table" and r.icon.instanceKind then
+          visible=NS.WikiPlace.paintInstanceIcon(b.pic,r.icon)
+        else
+          local resolved=NS.WikiPage.icon(r.icon)
+          if resolved and resolved.file then
+            call(b.pic,"SetVertexColor",1,1,1)
+            call(b.pic,"SetTexture",resolved.file)
+            call(b.pic,"SetTexCoord",.07,.93,.07,.93)
+            visible=true
+          end
+        end
+        if visible then
           place(b.pic,b.b,l,floor((rh-16)/2),16,16)
           l=l+22
         end

@@ -1,6 +1,7 @@
 -- Class, ability and talent adapters. Only scalar selections live on a visit.
 local NS=KoboldsCandleNS
 local D,W=NS.WikiClassData,NS.WikiClass
+local itemActions=NS.CompendiumItemActions
 local T=NS.CompendiumShaman
 local S={}
 NS.CompendiumSpells=S
@@ -85,20 +86,76 @@ local function rank(m)
   return m.subtext or (m.rank and "Rank "..m.rank) or "Unranked"
 end
 local function fee(n) return n and NS.Wiki.money(n) or "—" end
-local function preview(name,m)
+-- A rank can be outside the player's spellbook. Prefer its live cost and
+-- otherwise use the same unmodified rank data as the class calculator.
+local function rankCost(facts,raw)
+  local live=W.cost(facts)
+  if live or not raw then return live end
+  local result=NS.CompendiumEngine.estimate(raw,{level=raw.spell_level or raw.base_level})
+  if result.cost then return result.cost.." "..result.resource:lower() end
+  for _,cost in ipairs(raw.costs or {}) do
+    if (cost.cost_pct or 0)>0 and not cost.required_aura then
+      return cost.cost_pct.."% of base "..result.resource:lower()
+    end
+  end
+end
+local function preview(name,m,raw,small)
   local facts=NS.Wiki.spellFacts(m.id) or {}
   local lines={}
   local text=facts.text
-  if text and text~="" and not text:find("$",1,true) then entry(lines,text) end
+  if raw and (not text or text=="" or text:find("$",1,true)) then text=NS.CompendiumDescription.text(raw) end
+  if text and text~="" and not text:find("$",1,true) then
+    local sentence=""
+    local function add()
+      entry(lines,sentence)
+      lines[#lines].tip={name,text}
+    end
+    for word in text:gmatch("%S+") do
+      if sentence~="" and #sentence+#word>(small and 29 or 54) then add() sentence="" end
+      sentence=sentence=="" and word or sentence.." "..word
+    end
+    if sentence~="" then add() end
+  end
   entry(lines,"Cast",W.cast(facts) or W.cast({castMs=m.cast_ms}) or "—")
-  entry(lines,"Cost",W.cost(facts) or "—")
-  entry(lines,"Range",W.range(facts) or "—")
-  local cd=W.secs(facts.cooldownMs or m.cooldown_ms)
+  entry(lines,"Cost",rankCost(facts,raw) or "—")
+  local range=raw and math.max(raw.range_max or 0,raw.range_max_friend or 0)
+  entry(lines,"Range",W.range(facts) or range and W.range({maxRange=range}) or "—")
+  local cd=W.secs(facts.cooldownMs or raw and math.max(raw.cooldown_ms or 0,raw.category_cooldown_ms or 0) or m.cooldown_ms)
   if cd and cd~="" then entry(lines,"Cooldown",cd) end
   return {title=name,icon=m.icon or {spell=m.id},lines=lines,cast=true}
 end
 local function talentLink(t,id)
   return {kind="spell",id=id,variant="talent:"..t.id}
+end
+local talentArt
+-- Current Shaman trait points can share one spell. The old rank IDs remain
+-- valid links, but their game tooltips can describe a different legacy talent.
+local function talentSpell(t,id)
+  if not t.studio or t.max_rank==1 then return id end
+end
+local function talentRank(t,i)
+  if (t.studio or t.current) and #t.spells==1 and t.max_rank>1 then return "1–"..t.max_rank end
+  return i
+end
+-- A spell ID alone cannot tell us whether a link came from a class, a
+-- racial trait or a creature. Build its trail only after resolving the link.
+local function pageTrail(section,kind,owner,title,tab,race)
+  if not (owner and owner.name and owner.id) then return end
+  local variant=race and "race:"..race
+  local trail={
+    {text=NS.Wiki.section(section).title,kind=section},
+    {text=owner.name,kind=kind,id=owner.id,variant=variant},
+  }
+  if tab then
+    local label=tab=="spells" and "Spells" or "Talents"
+    if title then
+      trail[3]={text=label,kind=kind,id=owner.id,variant=variant,tab=tab}
+    else
+      title=label
+    end
+  end
+  trail[#trail+1]={text=title}
+  return trail
 end
 local rankRoad
 local function spell(ctx,v)
@@ -113,6 +170,7 @@ local function spell(ctx,v)
         local selected=id==tonumber(ctx.id)
         if selected then
           v.title,v.icon,v.subtitle=trait.name,{spell=id},race.name.." · Racial trait"
+          v.pageTrail=pageTrail("classes","race",race,v.title)
           v.detail=preview(trait.name,{id=id})
           entry(v.detail.lines,"Race",race.name,{kind="race",id=raceId})
         end
@@ -130,13 +188,14 @@ local function spell(ctx,v)
     for _,c in ipairs(D.classes()) do
       local t=T.resolve(c.id,source,ctx.id)
       if t and t.spells and permits(t.spells,tonumber(ctx.id)) and not NS.Wiki.hidden("spell",tonumber(ctx.id)) then
-        v.title,v.icon,v.subtitle=t.name or ("Talent "..t.id),t.art or t.icon or {spell=t.spell},c.name.." · "..t.treeName
+        v.title,v.icon,v.subtitle=t.name or ("Talent "..t.id),t.art or t.icon or talentArt[t.spell] or {spell=t.spell},c.name.." · "..t.treeName
+        v.pageTrail=pageTrail("classes","class",c,v.title,"talents")
         v.columns=columns("Talent","Rank","Spell ID")
         v.detail=preview(v.title,{id=tonumber(ctx.id),icon=v.icon})
         if t.text then
           local lines={}
           for _,line in ipairs(v.detail.lines) do
-            if line.value~="—" and line.label~=t.text then lines[#lines+1]=line end
+            if line.value and line.value~="—" then lines[#lines+1]=line end
           end
           local sentence=""
           for word in t.text:gmatch("%S+") do
@@ -149,8 +208,9 @@ local function spell(ctx,v)
         entry(v.detail.lines,t.treeName,"Tier "..(t.y+1),{kind="talent",id=t.id})
         for i,id in ipairs(t.spells) do
           if not NS.Wiki.hidden("spell",id) then
-            v.rows[#v.rows+1]={label=v.title,icon=v.icon,spell=id,selected=id==tonumber(ctx.id),
-              cells={i,id},tip={v.title,"Rank "..i},action=talentLink(t,id)}
+            local point=talentRank(t,i)
+            v.rows[#v.rows+1]={label=v.title,icon=v.icon,spell=talentSpell(t,id),selected=id==tonumber(ctx.id),
+              cells={point,id},tip={v.title,"Rank "..point,t.text},action=talentLink(t,id)}
           end
         end
         return v
@@ -166,8 +226,9 @@ local function spell(ctx,v)
     local casts=NS.WikiDungeon.castsOf(actor)
     for _,r in ipairs(casts) do
       if r.spell==tonumber(ctx.id) then
-        v.title,v.icon,v.subtitle=r.name,{spell=r.spell},who.." · Spell "..r.spell
-        v.detail=preview(r.name,{id=r.spell,cast_ms=r.cast_ms})
+        v.title,v.icon,v.subtitle=r.name,r.castIcon or {spell=r.spell},who.." · Spell "..r.spell
+        v.pageTrail=pageTrail("creatures","creature",npc,v.title)
+        v.detail=preview(r.name,{id=r.spell,cast_ms=r.cast_ms,icon=v.icon})
         local lines=v.detail.lines
         if r.effect then table.insert(lines,1,{label=r.effect,tip=r.effect}) end
         entry(lines,who,nil,{kind="creature",id=actor})
@@ -177,7 +238,7 @@ local function spell(ctx,v)
     if not v.detail then return v end
     v.columns=columns("Ability","School","Spell ID")
     for _,r in ipairs(casts) do
-      v.rows[#v.rows+1]={label=r.name,icon={spell=r.spell},spell=r.spell,
+      v.rows[#v.rows+1]={label=r.name,icon=r.castIcon or {spell=r.spell},spell=r.spell,
         cells={NS.WikiCreature.CAST_COLUMNS[2].text(r),r.spell},
         selected=r.spell==tonumber(ctx.id),tip={r.name,r.effect},
         action={kind="spell",id=r.spell,variant=ctx.variant}}
@@ -194,18 +255,32 @@ local function spell(ctx,v)
   if not a then return v end
   local name=W.spellName(m.id) or a.name
   v.title,v.icon,v.subtitle=name,m.icon,NS.SearchKeys.CLASS[a.class].." · "..rank(m).." · Spell "..m.id
+  v.pageTrail=pageTrail("classes","class",D.class(a.class),v.title,"spells")
   v.columns=columns("Rank","Level","Training")
   local fees={}
-  for _,l in ipairs(D.lessons(a.class)) do fees[l.spell]=l.fee end
+  if not a.activeTalent then
+    for _,l in ipairs(D.lessons(a.class)) do fees[l.spell]=l.fee end
+  end
   for _,r in ipairs(a.members) do
     if not NS.Wiki.hidden("spell",r.id) then
       v.rows[#v.rows+1]={label=rank(r),icon=r.icon,spell=r.id,member=r,selected=r.id==m.id,tip={name,rank(r)},
-        cells={r.level or "—",fee(fees[r.id])},action=abilityLink(a.id,r.id)}
+        cells={r.level or (r.talentGate and "Talent" or "—"),fee(fees[r.id])},action=abilityLink(a.id,r.id)}
     end
   end
-  v.detail=preview(name,m)
+  v.detail=preview(name,m,NS.CompendiumSpellData.get(m.id),ctx.small)
   local lines=v.detail.lines
   entry(lines,"Class",NS.SearchKeys.CLASS[a.class],{kind="class",id=a.class})
+  if a.activeTalent then
+    for _,node in ipairs(T.talents(a.class)) do
+      if node.spell==a.id then
+        v.activeTalent={kind="talent",id=node.id}
+        entry(lines,"Open talent",node.treeName,v.activeTalent)
+        break
+      end
+    end
+    rankRoad(ctx,v,a)
+    return v
+  end
   local teachers,busy=D.abilityTeachers(m.id)
   entry(lines,busy and "Looking up trainers…" or #teachers==0 and "No trainer for this rank" or "Selected rank trainers")
   for _,r in ipairs(teachers) do entry(lines,r.name or ("Trainer "..r.id),fee(r.fee),{kind="creature",id=r.id}) end
@@ -257,9 +332,11 @@ for tree,bases in pairs({
   [382]={633,635,879,1152,2812,2878,4987,5502,7328,19742,19750,20154,20165,20166,20473,24275,25894,26573,1311590},
   [383]={465,498,642,853,1022,1044,6940,19746,19752,19876,19888,19891,20164,20217,20927,25780,25898,1311649},
 }) do for _,base in ipairs(bases) do spellTree[base]=tree end end
--- First-rank texture IDs from Kobold DB's spell.jsonl joined to class talent.jsonl.
--- The spell API takes priority. No textures or client files are embedded here.
-local talentArt={
+for _,t in ipairs(NS.CompendiumSpellData and NS.CompendiumSpellData.active or {}) do
+  spellTree[t.id]=t.tree
+end
+-- First-rank texture IDs from Kobold DB's spell.jsonl joined to talent.jsonl.
+talentArt={
   [724]=135980,[5570]=136045,[5923]=135938,[6057]=135463,[9452]=135985,[9453]=135984,[9799]=135904,[10060]=135939,
   [11069]=135812,[11070]=135846,[11071]=135842,[11078]=135819,[11083]=135805,[11094]=135806,[11095]=135827,[11100]=135815,
   [11103]=135821,[11108]=135826,[11113]=135903,[11115]=136115,[11119]=135818,[11124]=135817,[11129]=135824,[11151]=135845,
@@ -312,6 +389,24 @@ local talentArt={
   [24968]=135900,[25956]=135959,[26022]=135937,[26573]=135926,[27789]=135949,[27811]=135877,[27839]=136165,[27900]=135976,
   [28574]=135733,[28996]=136094,[28999]=136099,[29062]=136032,[29074]=135820,[29082]=132215,[29187]=136041,[29192]=135792,
   [29206]=136044,[29438]=135989,[29441]=136011,[30160]=135791,[30892]=132294,[30894]=132089,[30902]=135540,[30919]=135882,
+  -- Extra icons for active trait nodes absent from the original tabs.
+  [12792]=132347,[12962]=135995,[15326]=136160,[18073]=135830,[20150]=134952,[29787]=132345,[399956]=236270,
+  [400574]=135735,[400588]=236221,[400624]=135809,[400647]=236227,[401859]=135944,[402000]=135948,[402174]=237545,
+  [403511]=136163,[407995]=132278,[408120]=236153,[408248]=236151,[408258]=132123,[412732]=136165,[412751]=135821,
+  [412758]=135789,[415370]=132266,[415405]=132205,[417051]=132091,[425280]=135923,[425464]=5927650,[426065]=236254,
+  [426316]=135823,[427712]=136227,[429144]=135950,[431622]=237539,[437032]=132851,[440529]=132207,[440870]=135808,
+  [1223081]=135730,[1223082]=135138,[1223083]=136061,[1223242]=132138,[1223246]=236164,[1223755]=135539,[1223984]=132217,
+  [1223987]=236201,[1224697]=135896,[1224716]=132090,[1224782]=132310,[1225132]=135969,[1225139]=136213,[1225214]=237564,
+  [1225217]=136217,[1225220]=132221,[1225228]=460695,[1235316]=136185,[1237268]=237539,[1238122]=132183,[1289682]=135271,
+  [1290261]=1085608,[1293241]=132158,[1293695]=4226151,[1293817]=135807,[1299346]=132329,[1309631]=136037,[1309950]=252996,
+  [1309957]=135895,[1309969]=135972,[1310076]=136149,[1310222]=135124,[1310315]=132369,[1310316]=132359,[1310317]=4667427,
+  [1310496]=132178,[1310532]=132215,[1310533]=132155,[1310627]=132147,[1310661]=132204,[1310687]=1412205,[1310711]=135345,
+  [1310728]=458797,[1310735]=135878,[1310899]=135895,[1310904]=135933,[1310905]=135926,[1310911]=236256,[1310949]=136158,
+  [1310994]=236258,[1311015]=236264,[1311034]=135925,[1311074]=236255,[1311084]=236251,[1311087]=135278,[1311606]=135972,
+  [1312002]=135844,[1316697]=460687,[1316709]=132094,[1317006]=134943,[1317257]=132198,[1322605]=538514,[1323963]=236309,
+  [1323964]=132356,[1323967]=135727,[1326079]=236222,[1326159]=463284,[1328370]=135983,[1328544]=135911,[1328546]=135978,
+  [1328548]=135909,[1328550]=236261,[1328569]=135883,[1328613]=1033484,[1328617]=132131,[1328621]=134206,[1329256]=132302,
+  [1329265]=132296,[1329284]=458731,[1329286]=135342,[1329328]=135341,[1329555]=132334,
 }
 local floor,min,max=math.floor,math.min,math.max
 local gold,ink,blue,dim={1,.84,.53},{.96,.90,.78},{.64,.82,.98},{.70,.63,.54}
@@ -323,10 +418,14 @@ local function put(f,p,x,y,w,h)
   f:Show()
 end
 local function leave(b)
-  if type(b.liveTip)=="table" then b.liveTip:Hide() b.liveTip=nil else NS.Skin.tipHide() end
+  if b.info and b.info.item then itemActions.leave(b)
+  elseif type(b.liveTip)=="table" then b.liveTip:Hide() b.liveTip=nil
+  elseif b.showingTip then b.showingTip=nil NS.Skin.tipHide() end
 end
 local function enter(b)
   local row=b.info
+  if not row then return end
+  if row.item and itemActions.enter(b) then return end
   local tip=rawget(_G,"GameTooltip")
   if row.spell and tip and type(tip.SetSpellByID)=="function" then
     tip:SetOwner(b,"ANCHOR_RIGHT")
@@ -334,9 +433,33 @@ local function enter(b)
     if ok and res~=false then tip:Show() b.liveTip=tip return end
     tip:Hide()
   end
-  if row.tip then NS.Skin.tipShow(b,type(row.tip)=="table" and row.tip or {row.tip}) end
+  if row.tip then
+    b.showingTip=true
+    NS.Skin.tipShow(b,type(row.tip)=="table" and row.tip or {row.tip})
+  end
 end
 
+-- A lesson row's fixed columns: the level ends at 25, the cost starts at 287. The name is between them,
+-- at 37 or, in a list with spell icons, after the icon.
+local lessonGold={.85,.70,.35}
+local function lessonColumns(b,info,w,h)
+  local skin=NS.Skin
+  if not b.cost then
+    b.level=skin.text(b,"pgBody",lessonGold)
+    b.level:SetJustifyH("RIGHT")
+    b.cost=skin.text(b,"pgBody",ink)
+  end
+  b.level:SetText(tostring(info.level or "—"))
+  b.cost:SetText(info.cost)
+  put(b.level,b,3,0,22,h)
+  if b.pic:IsShown() then put(b.pic,b,32,1,h-2,h-2) end
+  local x=info.icons and 32+h+3 or 37
+  put(b.word,b,x,0,281-x,h)
+  put(b.cost,b,287,0,w-290,h)
+  -- Alpha and not a darker ink, so the coins in the cost dim too.
+  local alpha=info.later and .45 or 1
+  for _,text in ipairs({b.level,b.word,b.cost}) do text:SetAlpha(alpha) end
+end
 -- Draw through a bounded pool. Hidden buttons release their selected row and closures.
 local function canvas(host,ctx)
   local skin=NS.Skin
@@ -360,22 +483,34 @@ local function canvas(host,ctx)
       b.shine:SetAllPoints(b)
       b:SetScript("OnEnter",enter)
       b:SetScript("OnLeave",leave)
-      b:SetScript("OnHide",function(self) if self.liveTip then leave(self) end end)
-      b:SetScript("OnClick",function(self)
+      b:SetScript("OnHide",leave)
+      itemActions.wire(b,function(self)
+        if not self.info then return end
         leave(self)
-        if self.info.action then self.activate(self.info.action) end
+        -- Committing a focused value can repaint and recycle this button.
+        -- Keep the click target from before the repaint.
+        local activate,action=self.activate,self.info.action
+        if action then
+          if pool.focused then pool.focused:ClearFocus() end
+          activate(action)
+        end
       end)
-      b:SetScript("OnMouseWheel",function(self,d) if self.info.wheel then self.info.wheel(d) end end)
+      b:SetScript("OnMouseWheel",function(self,d)
+        if self.info.item then itemActions.leave(self) end
+        if self.info.wheel then self.info.wheel(d) end
+      end)
     end
     -- A search or a different number of ranks can recycle a tree as a plain tile.
     if type(b.paint)=="table" then
       for _,p in ipairs(b.paint) do p:Hide() end
       for _,line in ipairs(b.links) do line:Hide() end
     end
+    if b.info and (b.liveTip and b.info.spell~=info.spell or b.showingTip and b.info.tip~=info.tip) then leave(b) end
+    if info.item or b.info and b.info.item then itemActions.bind(b,info.item,info.tip,info.itemVariant) end
     b.info,b.activate=info,ctx.activate
     put(b,host,x,y,w,h)
     b:EnableMouseWheel(info.wheel~=nil)
-    b:EnableMouse(info.action~=nil or info.tip~=nil or info.spell~=nil or info.wheel~=nil)
+    b:EnableMouse(info.action~=nil or info.tip~=nil or info.spell~=nil or info.item~=nil or info.wheel~=nil)
     b.shine:SetShown(info.action~=nil)
     skin.fill(b.back,info.bg or (info.active and chosen or base))
     local spec=info.icon and NS.WikiPage.icon(info.icon)
@@ -391,13 +526,24 @@ local function canvas(host,ctx)
       start=size+6
     else b.pic:Hide() end
     if info.label and start<w-2 then
-      skin.font(b.word,info.role or "pgBody")
+      skin.font(b.word,info.role or "pgBody",info.fontSize)
       skin.ink(b.word,info.color or (info.active and gold or ink))
       b.word:SetJustifyH(info.align or "LEFT")
       b.word:SetWordWrap(info.wrap or false)
-      b.word:SetText(tostring(info.label))
+      local text=tostring(info.label)
+      if info.accent then
+        local first,last=text:find(info.accent,1,true)
+        if first then text=text:sub(1,first-1).."|cffadf578"..info.accent.."|r"..text:sub(last+1) end
+      end
+      b.word:SetText(text)
       put(b.word,b,start,0,w-start-3,h)
     else b.word:Hide() end
+    if info.cost then lessonColumns(b,info,w,h)
+    elseif b.cost then
+      b.level:Hide()
+      b.cost:Hide()
+      b.word:SetAlpha(1)
+    end
     if info.badge then
       local n=#tostring(info.badge)>1 and 18 or 12
       put(b.shade,b,w-n,h-14,n,14)
@@ -411,6 +557,7 @@ local function canvas(host,ctx)
   local function finish()
     for i=used+1,pool.count do
       pool[i]:Hide()
+      if pool[i].info.item then itemActions.bind(pool[i],nil) end
       pool[i].info,pool[i].activate=nil,nil
     end
     pool.count=used
@@ -465,7 +612,9 @@ rankRoad=function(ctx,v,a)
   local tree=find(D.trees(a.class),spellTree[a.id])
   if tree then v.subtitle=v.subtitle.." · "..tree.name end
   local teachers={}
-  for i,r in ipairs(teacherRows(v,a)) do teachers[i]=r end
+  if not a.activeTalent then
+    for i,r in ipairs(teacherRows(v,a)) do teachers[i]=r end
+  end
   local key=state.teacherSort or "zone"
   table.sort(teachers,function(l,r)
     if l[key]==r[key] then
@@ -508,13 +657,21 @@ rankRoad=function(ctx,v,a)
     for i=start,start+cols-1 do
       local r=v.rows[i]
       local f=NS.Wiki.spellFacts(r.spell) or {}
-      local values={W.cast(f) or W.cast({castMs=r.member.cast_ms}) or "—",W.cost(f) or "—",r.label,r.cells[1],r.cells[2]}
+      local cost=rankCost(f,NS.CompendiumSpellData.get(r.spell)) or "—"
+      local short=cost:gsub("%% of base ","%% ")
+      local values={W.cast(f) or W.cast({castMs=r.member.cast_ms}) or "—",short,r.label,r.cells[1],r.cells[2]}
       for j,value in ipairs(values) do
         cell(76+(i-start)*stride,j*step,stride-1,step-1,value,r.action,r.selected and chosen or j==3 and panel or base,
-          (r.selected or j==3) and gold or ink,{r.label,labels[j].."  "..tostring(value)},move,r.spell)
+          (r.selected or j==3) and gold or ink,{r.label,labels[j].."  "..(j==2 and cost or tostring(value))},move,r.spell)
       end
     end
     local y=step*6+8
+    if a.activeTalent then
+      local unlock=tree and tree.name.." talent" or "Active talent"
+      cell(0,y,w,step,unlock..(v.activeTalent and "  ·  Open talent" or ""),v.activeTalent,panel,gold)
+      finish()
+      return
+    end
     local count=max(1,floor((h-y)/step)-2)
     local function clip(n) return max(1,min(n,#teachers-count+1)) end
     local top=clip(state.teacherTop or 1)
@@ -578,6 +735,29 @@ local treeArt={
   [282]=136884,[283]=136876,[301]=136969,[302]=136965,[303]=136973,[361]=136888,[362]=136896,[363]=136892,
   [381]=136912,[382]=136916,[383]=136920
 }
+-- TraitEdge connects these current entries by node in the client. Keep one
+-- edge per pair, from the earlier tier. It supplies no verified rank cost.
+local traitLinks={
+  [129570]=129571,[129573]=129574,[129581]=129582,[129588]=129587,[129592]=129591,[129607]=129606,[129609]=129608,
+  [129613]=129612,[129616]=129615,[129622]=129625,[129623]=129628,[129625]=129631,[129648]=129649,[129653]=129650,
+  [129661]=129668,[129663]=129669,[129666]=129672,[130014]=130017,[130023]=137869,[130421]=130423,[130422]=130425,
+  [130438]=130441,[130445]=130451,[130453]=130457,[130455]=130466,[130464]=130467,[130477]=130481,[130491]=130495,
+  [130493]=130496,[130510]=130513,[130515]=130519,[130527]=130530,[130532]=130539,[130546]=130549,[130554]=130555,
+  [130557]=130561,[130564]=130568,[130565]=130563,[130568]=130575,[130580]=130583,[130586]=130592,[130604]=130606,
+  [130607]=130610,[130608]=130612,[130620]=130622,[130622]=130630,[130625]=130628,[130639]=130642,[130643]=130646,
+  [130660]=130657,[130671]=130675,[130677]=130680,[130680]=130686,[130681]=130684,[130689]=130695,[130701]=130706,
+  [137864]=130475,[137865]=130486,[137872]=130350,[137873]=130352,[137876]=130349,[141188]=129611,[141191]=130664,
+  [141289]=130535,[141293]=130017,
+}
+local function linkedTalent(t,list)
+  if t.current then
+    local id=traitLinks[t.id]
+    if id then return find(list,id) end
+  elseif not t.studio then
+    local req=requires[t.id]
+    if req then return find(list,req[1]),req[2] end
+  end
+end
 local function paintTree(b,tree,list,pick,w,h,step,size)
   b.paint=type(b.paint)=="table" and b.paint or {}
   local art=treeArt[tree.id]
@@ -599,14 +779,13 @@ local function paintTree(b,tree,list,pick,w,h,step,size)
     put(r,b,x,y,width,height)
   end
   for _,t in ipairs(list) do
-    local req=not t.studio and requires[t.id]
-    local parent=req and find(list,req[1])
+    local parent=linkedTalent(t,list)
     if parent then
       local color=(pick==parent.id or pick==t.id) and gold or {.49,.39,.23}
       local x,y=(parent.x+.5)*w/4,29+parent.y*step+size/2
       local tx,ty=(t.x+.5)*w/4,29+t.y*step+size/2
-      if x~=tx then line(x,y-1,tx-x,3,color) end
-      if y~=ty then line(tx-1,y,3,ty-y,color) end
+      if x~=tx then line(min(x,tx),y-1,math.abs(tx-x),3,color) end
+      if y~=ty then line(tx-1,min(y,ty),3,math.abs(ty-y),color) end
     end
   end
 end
@@ -622,8 +801,8 @@ local function talentGrid(tile,ctx,c,v,w,h,y)
     current=t.tree
     local text=t.text or W.text(t.spell)
     local label=t.treeName.." · Tier "..(t.y+1).." · "..(t.max_rank or "—")..(t.max_rank==1 and " rank" or " ranks")
-    local canSwitch=c.id==7 and ctx.kind=="class"
-    tile(0,y,310,canSwitch and banner-20 or banner,{label=hit.label,icon=hit.icon,role="name",bg=chosen,spell=t.spell,tip=hit.tip,
+    local canSwitch=ctx.kind=="class" and (c.id==7 or D.hasCurrentTalents(c.id))
+    tile(0,y,310,canSwitch and banner-20 or banner,{label=hit.label,icon=hit.icon,role="name",bg=chosen,spell=talentSpell(t,t.spell),tip=hit.tip,
       action=t.spell and talentLink(t,t.spell)})
     if canSwitch then
       tile(0,y+banner-20,310,20,{label=v.legacy and "Show current tree" or "Show legacy tree",role="line",color=blue,
@@ -634,16 +813,17 @@ local function talentGrid(tile,ctx,c,v,w,h,y)
         end})
     end
     tile(312,y,w-312,banner/2,{label=label..(text and ("    "..text) or ""),wrap=true,tip=text or label,bg=panel})
-    local req=not t.studio and requires[t.id]
-    local parent=req and find(T.talents(c.id,t.tree,v.legacy),req[1])
+    local parent,points=linkedTalent(t,T.talents(c.id,t.tree,v.legacy))
     local available=w-312-(parent and 264 or 0)
     local rw=min(112,floor(available/max(1,#(t.spells or {}))))
     for i,id in ipairs(t.spells or {}) do
-      if not NS.Wiki.hidden("spell",id) then tile(312+(i-1)*rw,y+banner/2,rw-2,banner/2,{label="Rank "..i,spell=id,tip=W.text(id) or hit.label,
+      if not NS.Wiki.hidden("spell",id) then tile(312+(i-1)*rw,y+banner/2,rw-2,banner/2,{label="Rank "..talentRank(t,i),
+        spell=talentSpell(t,id),tip=t.text or W.text(id) or hit.label,
         icon=rw>88 and hit.icon or nil,bg=panel,color=blue,action=talentLink(t,id)}) end
     end
     if parent then
-      local note="Requires "..(parent.name or ("Talent "..parent.id)).." "..req[2]
+      local name=parent.name or ("Talent "..parent.id)
+      local note=points and ("Requires "..name.." "..points) or ("Linked to "..name)
       tile(w-264,y+banner/2,264,banner/2,{label=note,tip=note,bg=night,color=gold,
         action=function()
           ctx.state.pick,ctx.state.tree,ctx.state.query=parent.id,parent.tree,""
@@ -668,7 +848,7 @@ local function talentGrid(tile,ctx,c,v,w,h,y)
       local name=t.name or ("Talent "..t.id)
       local selected=hit and hit.id==t.id
       local key=ctx.state.query or ""
-      local faded=key~="" and not name:lower():find(key:lower(),1,true) and tonumber(key)~=t.id
+      local faded=key~="" and not name:lower():find(key:lower(),1,true) and tonumber(key)~=t.id and tonumber(key)~=t.spell
       local cx,top=x+(t.x+.5)*(tw-6)/4,y+29+t.y*step
       if names and t.name then
         local width=floor((tw-6)/4)-2
@@ -677,7 +857,7 @@ local function talentGrid(tile,ctx,c,v,w,h,y)
           action=t.spell and talentLink(t,t.spell)})
       end
       tile(floor(cx-size/2),top,size,size,{
-        icon=t.art or t.icon or talentArt[t.spell] or {spell=t.spell},spell=t.spell,tip=W.talentTip(t),
+        icon=t.art or t.icon or talentArt[t.spell] or {spell=t.spell},spell=talentSpell(t,t.spell),tip={W.talentTip(t),t.text},
         badge=t.max_rank,active=selected,later=faded,bg=selected and gold or panel,
         action=function()
           local s=ctx.state
@@ -703,13 +883,15 @@ local function abilityGrid(tile,ctx,c,v,w,h,y)
     local group=not byLevel and by[spellTree[r.id]] or rest
     group.rows[#group.rows+1]=r
   end
-  local head=h<330 and 17 or 23
+  local roomy=w>=540 and h>=500
+  local head=roomy and 32 or h<330 and 17 or 23
+  local gap=roomy and 11 or 0
   local first=true
-  local side=w<500 and 34 or 44
+  local side=roomy and 48 or w<500 and 34 or 44
   local function needed(step)
     local height=0
     for _,g in ipairs(groups) do
-      if #g.rows>0 then height=height+head+step*math.ceil(#g.rows/floor(w/step)) end
+      if #g.rows>0 then height=height+gap+head+step*math.ceil(#g.rows/floor(w/step)) end
     end
     return height
   end
@@ -718,7 +900,8 @@ local function abilityGrid(tile,ctx,c,v,w,h,y)
   local step=w/n
   for _,g in ipairs(groups) do
     if #g.rows>0 then
-      tile(0,y,w-(first and 139 or 0),head,{label=g.label.."   "..#g.rows,icon=g.tree and g.tree.icon,color=ink,role="line",bg=base,
+      y=y+gap
+      tile(0,y,w-(first and 139 or 0),head,{label=g.label.."   "..#g.rows,icon=not roomy and g.tree and g.tree.icon,color=ink,role=roomy and "pgBody" or "line",bg=base,
         tip=g.tree and "Open "..g.label.." talents",action=g.tree and switchTree(ctx,g.tree)})
       if first then
         for k,name in ipairs({"By tree","By level"}) do
@@ -733,8 +916,10 @@ local function abilityGrid(tile,ctx,c,v,w,h,y)
       end
       y=y+head
       for i,r in ipairs(g.rows) do
-        tile(floor(((i-1)%n)*step),y+floor((i-1)/n)*side,side-3,side-3,{
-          icon=r.icon,spell=r.spell,tip=r.tip,badge=r.first,active=r.selected,bg=r.selected and gold or {.22,.18,.125},
+        local size=side-(roomy and 5 or 3)
+        tile(floor(((i-1)%n)*step),y+floor((i-1)/n)*side,size,size,{
+          icon=r.icon,spell=r.spell,tip=r.tip,badge=r.first or (r.ability.activeTalent and "T" or nil),
+          active=r.selected,bg=r.selected and gold or {.22,.18,.125},
           later=r.first and r.first>s.level,action=r.action})
       end
       y=y+side*math.ceil(#g.rows/n)
@@ -744,35 +929,6 @@ end
 
 local positive,negative={.68,.96,.47},{1,.49,.39}
 
--- One input per canvas. Keep the previous value until the edit is committed.
-local function powerBox(pool,host,ctx,sim,x,y,w,h)
-  if not pool.power then
-    local e=CreateFrame("EditBox",nil,host)
-    pool.power=e
-    e:SetAutoFocus(false)
-    e:SetNumeric(true)
-    e:SetMaxLetters(4)
-    NS.Skin.font(e,"input")
-    NS.Skin.ink(e,gold)
-    e:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
-    e:SetScript("OnEscapePressed",function(self)
-      self:SetText(tostring(self.sim.power))
-      self:ClearFocus()
-    end)
-    e:SetScript("OnEditFocusLost",function(self)
-      local n=tonumber(self:GetText())
-      if n and self.sim.power~=n then
-        self.sim.setPower(n)
-        self.refresh()
-      else self:SetText(tostring(self.sim.power)) end
-    end)
-  end
-  local e=pool.power
-  e.sim,e.refresh=sim,ctx.refresh
-  if e:HasFocus()~=true then e:SetText(tostring(sim.power)) end
-  put(e,host,x,y,w,h)
-end
-
 local schools={[1]="Physical",[2]="Holy",[4]="Fire",[8]="Nature",[16]="Frost",[32]="Shadow",[64]="Arcane"}
 local function number(n)
   return tostring(floor(n*100+.5)/100)
@@ -781,21 +937,113 @@ local function castTime(e)
   if e.channel then return number(e.duration).." s" end
   return e.cast and (e.cast==0 and "Instant" or number(e.cast).." s") or "—"
 end
+-- The card and hover both retain the full units for compact rank headings.
+local smallHeading={
+  ["Fire damage per target"]="Fire / target",["Fire damage per bolt"]="Fire / bolt",
+  ["Fire damage per pulse"]="Fire / pulse",["Fire damage per hit"]="Fire / hit",
+  ["Frost damage per proc"]="Frost / proc",["Nature damage per orb"]="Nature / orb",
+  ["Attack power per proc"]="AP / proc",["Health and mana (%)"]="HP / mana %",
+  ["Magic effects purged"]="Magic purged",["Physical damage blocked"]="Phys. blocked",
+  ["Ranged damage blocked"]="Range blocked",["Slow radius (yd)"]="Radius (yd)",
+  ["Diseases cured"]="Diseases",["Mana per pulse"]="Mana / pulse",
+  ["Healing per pulse"]="Heal / pulse",["Mana refunded (%)"]="Mana back %",
+  ["Health restored"]="HP restored",["Other cooldowns"]="Cooldowns",
+  ["Movement speed (%)"]="Speed (%)",["Melee attack power"]="Melee AP",
+  ["Fire resistance"]="Fire resist",["Frost resistance"]="Frost resist",["Nature resistance"]="Nature resist",
+}
 local function shorten(s,width)
   s=tostring(s or "—")
   local n=max(4,floor((width-7)/6))
   if #s<=n then return s end
-  return s:sub(1,n-3):gsub("[\194-\244][\128-\191]*$","").."..."
+  -- An en dash in a range occupies one character, even in a compact column.
+  local count,cut=0
+  for i in s:gmatch("()[^\128-\191]") do
+    count=count+1
+    if count==n-2 then cut=i end
+    if count>n then return s:sub(1,cut-1).."..." end
+  end
+  return s
+end
+-- A paired rate reads direct / periodic. Hovering the cell shows the full
+-- coefficient with units, including the per-tick or per-wave qualifier.
+local function rateLabel(value,width)
+  if shorten(value,width)==value then return value end
+  local first,second=value:match("^([%d%.]+)%% %+ ([%d%.]+)%%")
+  if not first then second,first=value:match("^([%d%.]+)%%/tick %+ ([%d%.]+)%%") end
+  if first then return first.."/"..second.."%" end
+  return (value:gsub("%% / ","/"):gsub(" per bonus tick","/tick"):gsub(" per ","/")
+    :gsub(" Block Value"," BV"):gsub(" max health"," HP"):gsub(" weapon"," wep.")
+    :gsub(" spell power"," SP"):gsub(" healing",""):gsub(" full hit"," hit")
+    :gsub(" on impact",""):gsub("/block","/blk"):gsub("/tick","/t"):gsub("/wave","/w"))
 end
 
--- Replace the illustration with a scrollable explanation on request. This
--- also keeps caveats reachable without a hover tooltip or opening a new page.
-local function breakdown(ctx,tile,sim,e,x,y,w,h)
+-- The three original Shaman calculators expose the same inputs and units
+-- as the other classes but retain their own rounding rules and proc logic.
+local function estimate(sim,id)
+  if not sim then return end
+  local e=sim.estimate(id)
+  if not e then return end
+  if not sim.universal then
+    e.kind=sim.family==331 and "Healing" or "Damage"
+    e.numeric,e.cost,e.baseCost,e.resource=true,e.mana,e.baseMana,"Mana"
+  end
+  return e
+end
+
+-- Compare the actual displayed bounds. Some spells supply only a combined
+-- change for a hit and a burn. Never treat the burn as the high end of a hit.
+local function contribution(e)
+  if not e or not e.numeric or e.base==e.total then return end
+  local function bounds(value)
+    local n=tonumber(value)
+    if n then return n,n end
+    local lo,hi=tostring(value):match("^([%d%.]+)–([%d%.]+)$")
+    return tonumber(lo),tonumber(hi)
+  end
+  local a,b=bounds(e.base)
+  local c,d=bounds(e.total)
+  if not (a and b and c and d) then return e.delta and e.delta~="0" and e.delta or nil end
+  local low,high=min(c-a,d-b),max(c-a,d-b)
+  local function signed(n) return (n>0 and "+" or "")..number(n) end
+  if low==high then return signed(low) end
+  return signed(low).."–"..number(high)
+end
+
+local function effectivePower(sim,e,power)
+  if power=="sp" and sim.inputs.heal and e.kind=="Healing" then return "heal" end
+  return power
+end
+
+local function summaryOf(sim,e)
+  local gain=contribution(e)
+  local suffix=gain and " ("..gain..")" or ""
+  local amount=e.total..suffix
+  if sim.family==331 then return "Heals for "..amount.." health." end
+  if sim.family==8050 then return "Deals "..amount.." Fire damage (hit + "..e.duration.." s burn)." end
+  if sim.family==403 then return "Hurls a bolt of lightning at the target for "..amount.." Nature damage." end
+  if sim.family==408341 and e.numeric then
+    return "Deals "..amount.." Fire damage per enemy within 10 yd of your active Fire totem."
+  end
+  local text=e.summary
+  if not text or text==sim.raw.name then text=e.description or text or sim.raw.name end
+  if gain and not text:find(e.total,1,true) then return text.." · "..e.total..suffix end
+  return text..suffix
+end
+
+-- The wide guide overlays the right side of the cast. The smaller view
+-- temporarily uses the whole preview area so the rank and inputs stay put.
+local function breakdown(ctx,tile,sim,e,row,power,x,y,w,h,overlay)
+  local s=ctx.state
+  local wide=w>=615 and h>=216
+  if overlay then
+    local width=min(415,floor(w*.55))
+    x,y,w,h=x+w-width-16,y+17,width,h-53
+  end
   local lines={}
   local function paragraph(s,color)
     if not s or s=="" then return end
     local current=""
-    local limit=floor((w-42)/6.6)
+    local limit=floor((w-42)/(wide and 7 or 6.6))
     for word in tostring(s):gmatch("%S+") do
       if #current+#word>limit and current~="" then
         lines[#lines+1]={current,color}
@@ -805,25 +1053,65 @@ local function breakdown(ctx,tile,sim,e,x,y,w,h)
     end
     if current~="" then lines[#lines+1]={current,color} end
   end
-  paragraph("Learned rank · "..(e.description or sim.raw.name),ink)
-  paragraph("Preview at level "..sim.inputs.level..". Level scaling can change the base amount.",dim)
-  paragraph(e.summary,positive)
-  for _,note in ipairs(e.notes or {}) do paragraph(note,blue) end
+  local heading="Base description and preview assumptions"
+  if s.coeffGuide then
+    local key=effectivePower(sim,e,power)
+    local label=NS.CompendiumInputs.label(key)
+    heading=label.." coefficient"
+    if not overlay then heading=heading.." · "..row.label.." · "..rank(row.member) end
+    local value=sim.inputs[key].." "..label:lower()
+    local percent=tonumber(e.coeff:match("^([%d%.]+)%%$"))
+    if percent then
+      local raw=sim.inputs[key]*percent/100
+      if wide then
+        local unit=e.kind=="Healing" and "healing" or e.kind=="Damage" and "damage" or "to the effect"
+        paragraph("Each point adds "..tostring(percent/100).." "..unit.." before bonuses.",ink)
+      end
+      paragraph(value.." × "..e.coeff.." · +"..number(raw)..(wide and "" or " before bonuses and rounding"),ink)
+      if e.gain and math.abs(raw-e.gain)>.01 then
+        paragraph("After power modifiers · +"..number(e.gain),ink)
+      end
+    else
+      paragraph(value.." · "..e.coeff,ink)
+    end
+    paragraph("Base at level "..s.level.." · "..e.base,dim)
+  else
+    local raw=sim.raw or NS.CompendiumSpellData.get(row.member.id)
+    paragraph("Learned rank · "..(e.description or NS.CompendiumDescription.text(raw) or row.label),ink)
+    paragraph("Preview at level "..s.level..". Level scaling can change the base amount.",dim)
+    if e.coeff and e.coeff~="" then paragraph("Coefficient · "..e.coeff,blue) end
+    for _,note in ipairs(e.notes or {}) do paragraph(note,blue) end
+  end
   for _,group in ipairs({sim.talents,sim.modifiers}) do
     for _,row in ipairs(group) do
-      if sim.enabled and row.points>0 then paragraph(row.label.." "..row.points.."/"..row.max.." · "..row.effect,gold) end
+      if sim.enabled and (row.points or 0)>0 then
+        local effect=row.describe and row.describe(sim) or row.effect or ""
+        paragraph(row.label.." "..row.points.."/"..row.max.." · "..effect,gold)
+      end
     end
   end
-  local s=ctx.state
-  local n=max(1,floor((h-24)/18))
+  paragraph(summaryOf(sim,e),positive)
+  local head=overlay and 57 or wide and 38 or 22
+  local line=wide and 22 or 18
+  local n=max(1,floor((h-head-4)/line))
   local last=max(1,#lines-n+1)
   local top=min(last,max(1,s.effectTop or 1))
   local function scroll(d)
     s.effectTop=min(last,max(1,top-d))
     ctx.refresh()
   end
-  tile(x,y,w,h,{bg=base,wheel=scroll})
-  tile(x,y,w-85,22,{label="Base description and preview assumptions",color=gold,role="line",bg=panel,wheel=scroll})
+  local bg=overlay and {.055,.049,.075} or base
+  if overlay then tile(x-1,y-1,w+2,h+2,{bg={.50,.39,.22},wheel=scroll}) end
+  tile(x,y,w,h,{bg=bg,wheel=scroll})
+  local pad=overlay and 57 or wide and 10 or 0
+  local span=w-pad-(last>1 and 86 or 4)
+  if overlay then
+    tile(x+9,y+8,42,42,{icon=row.member.icon,spell=row.member.id,bg=bg,wheel=scroll})
+    local name=row.label.." · "..rank(row.member)
+    tile(x+pad,y+29,span,21,{label=shorten(name,span),tip=name,color=blue,role="pgBody",bg=bg,wheel=scroll})
+  end
+  tile(x+pad,y+(overlay and 6 or 0),span,overlay and 23 or head,{label=shorten(heading,span),tip=heading,
+    color=gold,role=wide and "pgHead" or "line",bg=overlay and bg or panel,wheel=scroll})
   if last>1 then
     for i,d in ipairs({1,-1}) do
       tile(x+w-84+(i-1)*42,y,41,22,{label=d==1 and "<" or ">",align="CENTER",bg=panel,wheel=scroll,
@@ -831,31 +1119,51 @@ local function breakdown(ctx,tile,sim,e,x,y,w,h)
     end
   end
   for i=top,min(#lines,top+n-1) do
-    tile(x+5,y+23+(i-top)*18,w-12,18,{label=lines[i][1],role="line",color=lines[i][2],wheel=scroll,tip=lines[i][1]})
+    tile(x+6,y+head+(i-top)*line,w-12,line,{label=lines[i][1],role=wide and "pgBody" or "line",
+      bg=bg,color=lines[i][2],wheel=scroll,tip=lines[i][1]})
   end
 end
 
-local function universalCard(pool,tile,host,ctx,sim,row,e,status,x,y,w,h,sm)
-  local s=ctx.state
-  local m=row.member
-  local school=schools[sim.raw.school_mask]
-  local meta=(school and school.." · " or "")..row.group..(m.level and " · Level "..m.level or "").." · "..status
-  local top=sm and 38 or 49
-  local inset=sm and 4 or 9
-  local icon=top-4
-  local right=x+w-114
-  local start=x+inset+icon+3
+local function spellCard(pool,tile,host,ctx,sim,row,e,status,x,y,w,h,sm,power,other,overlay)
+  local s,m=ctx.state,row.member
+  local school=sim.raw and schools[sim.raw.school_mask]
+  if not sim.raw then school=sim.family==8050 and "Fire" or "Nature" end
+  local category=(school and school~=row.group and school.." · " or "")..row.group
+  local meta=category..(m.level and " · Level "..m.level or "")
+  if status~="Level met" then
+    meta=status:find("^Requires level") and category.." · "..status or meta.." · "..status
+  end
+  local top=sm and 44 or 63
+  local inset=sm and 4 or 14
+  local icon=top-(sm and 4 or 12)
+  local right=x+w-(power and 198 or 0)
+  local start=x+inset+icon+5
   local width=right-start
   tile(x,y,w,h,{bg=panel})
-  tile(x+inset,y+2,icon,icon,{icon=m.icon,spell=m.id,action=row.actionLink})
-  tile(start,y,width,top-16,{label=shorten(row.label.."   "..rank(m),width),bg=panel,role=sm and "pgBody" or "name",
-    color=gold,tip=row.tip,action=row.actionLink})
-  tile(start,y+top-17,width,17,{label=shorten(meta,width),bg=panel,role="line",tip=meta,color=blue})
-  tile(right,y,112,top/2,{label="Open spell",role="line",align="CENTER",color=blue,bg=panel,action=row.actionLink})
-  tile(right,y+top/2,112,top/2,{label=s.effectDetails and "Cast preview" or "Effect details",align="CENTER",
-    role="line",bg=panel,color=gold,action=function() s.effectDetails=not s.effectDetails s.effectTop=1 ctx.refresh() end})
-  local inputH=#sim.inputKeys>0 and 26 or 0
-  NS.CompendiumInputs.draw(pool,host,ctx,sim,x+inset,y+top,w-2*inset,26,tile)
+  tile(x+inset,y+(top-icon)/2,icon,icon,{icon=m.icon,spell=m.id,action=row.actionLink})
+  local name=row.label..(rank(m)=="Unranked" and "" or "   "..rank(m))
+  local role=sm and "pgBody" or #name*11<=width-12 and "pgTitle" or "name"
+  tile(start,y,width,top-18,{label=shorten(name,width),bg=panel,role=role,color=gold,tip=row.tip,action=row.actionLink})
+  tile(start,y+top-20,width,19,{label=shorten(meta,width),bg=panel,role="line",tip=meta,color=blue})
+  local dual=power=="sp" and #other==1 and other[1]=="heal"
+  local inputH=#other>0 and 26 or 0
+  local inputX,inputY,inputW=x+inset,y+top,w-2*inset
+  if dual then inputX,inputY,inputW=right,y+24,150 end
+  if sim.universal then NS.CompendiumInputs.draw(pool,host,ctx,sim,inputX,inputY,inputW,26,tile,other) end
+  if power then
+    NS.CompendiumInputs.power(pool,host,ctx,sim,power,x+w,y,tile)
+    if e.coeff and e.coeff~="" then
+      local cy=dual and effectivePower(sim,e,power)=="heal" and y+24 or y
+      if #e.coeff<=8 then
+        tile(x+w-48,cy,48,24,{label=e.coeff,role="small",align="CENTER",color=gold,bg=panel,tip="Scaling coefficient"})
+      end
+      tile(right,y+24+(dual and 24 or 0),198,20,{label="How coefficients work >",role="line",align="RIGHT",
+        bg=panel,color=blue,tip={"Scaling coefficient",e.coeff},action=function()
+          s.coeffGuide,s.effectDetails,s.effectTop=not s.coeffGuide,nil,1
+          ctx.refresh()
+        end})
+    end
+  end
   local facts={}
   if e.cost then
     local change=e.baseCost and e.cost-e.baseCost or 0
@@ -869,38 +1177,52 @@ local function universalCard(pool,tile,host,ctx,sim,row,e,status,x,y,w,h,sm)
   if e.yards then facts[#facts+1]=number(e.yards).." yd" end
   if (e.cooldown or 0)>0 then facts[#facts+1]=number(e.cooldown).." s cooldown" end
   if not e.channel and (e.duration or 0)>0 then facts[#facts+1]=number(e.duration).." s duration" end
-  local stat=table.concat(facts,"    |    ")
+  local stat=table.concat(facts,sm and " | " or "    |    ")
   local at=y+top+inputH
-  local line=floor((h-top-inputH)/3)
-  local summary=e.summary
-  if not summary or summary==sim.raw.name then summary=e.description or summary end
+  local bottom=y+h-(sm and 21 or 30)
+  local line=sm and 18 or 29
+  local summary=summaryOf(sim,e)
+  local change=contribution(e)
+  local accent
+  if change then
+    local extra="("..change..")"
+    local total=e.total.." "..extra
+    accent=summary:find(total,1,true) and total or extra
+  end
   local tip={row.label.." · "..rank(m),summary}
   if e.description and e.description~=summary then tip[#tip+1]="Learned rank · "..e.description end
-  tile(x+inset,at,w-2*inset,line,{label=shorten(stat,w-2*inset),bg=panel,role="line",tip=stat})
-  tile(x+inset,at+line,w-2*inset,line,{label=shorten(summary,w-2*inset),bg=panel,role="line",
-    color=e.numeric and positive or ink,tip=tip})
-  local note=sim.example and "Example" or e.numeric and "Estimate" or "Spell effect"
-  if e.coeff and e.coeff~="" then note=note.." · "..e.coeff end
+  local span=w-2*inset
+  tile(x+inset,at,span,line,{label=shorten(stat,span),bg=panel,role=sm and "line" or "pgBody",tip=stat})
+  tile(x+inset,at+line,span,bottom-at-line,{label=shorten(summary,span*(sm and 1.8 or 1.55)),wrap=true,
+    bg=panel,role=sm and "line" or #summary<102 and "pgHead" or "pgBody",color=accent and gold or ink,
+    accent=accent,tip=tip})
+  local note=sim.example and "Example inputs" or ""
   if e.notes and e.notes[1] and not (e.coeff and e.notes[1]:find(e.coeff,1,true)) then
-    note=note.." · "..e.notes[1]
+    note=note..(note~="" and " · " or "")..e.notes[1]
   end
-  local canToggle=#sim.talents+#sim.modifiers>0
-  local nw=w-2*inset-(canToggle and 125 or 0)
-  tile(x+inset,at+2*line,nw,line,{label=shorten(note,nw),bg=panel,color=dim,role="line",tip=note,
-    action=function() s.effectDetails=not s.effectDetails s.effectTop=1 ctx.refresh() end})
-  if canToggle then
-    tile(x+w-125,at+2*line,125,line,{label=(sim.enabled and "[x]" or "[ ]").." Apply bonuses",
-      role="line",color=gold,bg=panel,action=function() sim.setEnabled(not sim.enabled) ctx.refresh() end,
-      tip="Toggle optional talents and modifiers. Numeric inputs stay active."})
+  local showing=s.effectDetails or s.coeffGuide
+  local function toggle()
+    s.effectDetails,s.coeffGuide,s.effectTop=not showing,nil,1
+    ctx.refresh()
   end
+  if note~="" then
+    local caption=note
+    if sm and sim.example and shorten(note,span-201)~=note then
+      caption=note:gsub("^Example inputs · ","Example · ")
+    end
+    tile(x+inset,bottom,span-201,y+h-bottom,{label=shorten(caption,span-201),bg=panel,color=dim,role="line",tip=note,action=toggle})
+  end
+  tile(x+w-inset-200,bottom,110,y+h-bottom,{label=overlay and "Close guide" or showing and "Cast preview" or "Effect details",align="CENTER",
+    role="line",bg=panel,color=blue,action=toggle})
+  tile(x+w-inset-90,bottom,90,y+h-bottom,{label="Open spell",role="line",align="CENTER",color=blue,bg=panel,action=row.actionLink})
 end
 
 local function compare(pool,tile,host,ctx,v,x,y,w,h)
   local selected=v.activeSpell
   local sim=v.simulation
-  local universal=sim and sim.universal
-  if pool.power and (not sim or universal) then pool.power:Hide() end
-  if not universal then NS.CompendiumInputs.hide(pool) end
+  local power,other=NS.CompendiumInputs.split(sim)
+  if not power or not selected then NS.CompendiumInputs.power(pool,host,ctx,sim,nil) end
+  if not (sim and sim.universal) then NS.CompendiumInputs.hide(pool) end
   if not selected then
     if pool.cast then pool.cast:Hide() end
     tile(x,y,w,36,{label=v.empty,bg=panel})
@@ -909,16 +1231,27 @@ local function compare(pool,tile,host,ctx,v,x,y,w,h)
   local a,m=selected.ability,selected.member
   local state=ctx.state
   local sm=w<615 or h<545
-  local step=sm and 19 or 24
-  local header=sim and (sm and 99 or 142) or (sm and 76 or 106)
-  if universal then header=(sm and 95 or 124)+(#sim.inputKeys>0 and 26 or 0) end
-  local movie=min(floor(w*.41),max(66,h-y-header-step*min(6,#a.members+1)))
+  local step=sm and 19 or 28
+  local title=sm and 23 or 37
+  local header=sim and ((sm and 117 or 173)+(#other>0 and 26 or 0)) or (sm and 76 or 106)
+  -- Leave room for both rows of inputs, even on a spell with only one. The
+  -- next spell will reuse the same power field at precisely the same point.
+  local movie=min(floor(w*.39),max(66,h-y-(sm and 143 or 199)-title-step*(sm and 6 or 7)))
   pool.cast=pool.cast or NS.CompendiumArt.preview(host)
-  local e=sim and sim.estimate(m.id)
-  if universal and state.effectDetails then
-    if pool.cast then pool.cast:Hide() end
-    breakdown(ctx,tile,sim,e,x,y,w,movie)
-  elseif pool.cast then put(pool.cast,host,x,y,w,movie) end
+  local e=estimate(sim,m.id)
+  if not (power and e and e.coeff and e.coeff~="") then state.coeffGuide=nil end
+  local detail=e and (state.effectDetails or state.coeffGuide)
+  local overlay=state.coeffGuide and pool.cast and not sm and movie>=216
+  if pool.cast then
+    if detail and not overlay then pool.cast:Hide()
+    else
+      -- Earlier tiles can be recycled for this guide. Keep the shared cast
+      -- below them independently of button allocation order.
+      if pool.cast.SetFrameLevel and host.GetFrameLevel then pool.cast:SetFrameLevel(host:GetFrameLevel()) end
+      put(pool.cast,host,x,y,w,movie)
+    end
+  end
+  if detail then breakdown(ctx,tile,sim,e,selected,power,x,y,w,movie,overlay) end
   y=y+movie
   local env=NS.env and NS.env() or {}
   local function status(r)
@@ -927,66 +1260,28 @@ local function compare(pool,tile,host,ctx,v,x,y,w,h)
     if r.talentGate then return "Requires talent",gold,"" end
     return r.level and "Level met" or "Unknown",ink,r.level and "+ " or ""
   end
-  if universal then
-    universalCard(pool,tile,host,ctx,sim,selected,e,status(m),x,y,w,header,sm)
-  else
-  local link=selected.actionLink
-  local info=NS.Wiki.spellFacts(m.id) or {}
-  local text=info.text
-  if selected.skill then text="Train Mail armor proficiency at level "..m.level.."." end
-  if not text or text=="" or text:find("$",1,true) then text="Spell "..m.id end
-  local top=sm and 42 or 56
-  local icon=sm and 34 or 43
-  local inset=sm and 4 or 12
-  local right=sim and (sm and 175 or 210) or 112
-  local school=sim and ({[403]="Nature",[331]="Nature",[8050]="Fire"})[sim.family]
-  local meta=(school and school.." · " or "")..selected.group..(m.level and " · Level "..m.level or "")
-  tile(x,y,w,header,{bg=panel})
-  tile(x+inset,y+floor((top-icon)/2),icon,icon,{icon=m.icon,bg=base,spell=m.id,action=link})
-  local tx=x+inset+icon+2
-  local tw=w-right-inset-icon-2
-  tile(tx,y,tw,top-18,{label=selected.label.."   "..rank(m),role=sm and "pgBody" or "name",
-    tip=selected.tip,bg=panel,color=gold,action=link})
-  tile(tx,y+top-19,tw,18,{label=meta,role="line",bg=panel,color=blue,tip=meta})
-  local function stats(cost,cast,range)
-    return cost.."     |     "..cast.."     |     "..range
-  end
-  local facts=stats(W.cost(info) or "—",W.cast(info) or "—",W.range(info) or "—")
   if e then
-    local px=x+w-right
-    tile(px,y,right-102,23,{label=sim.family==331 and "Healing" or "Spell power",role="line",align="RIGHT",bg=panel})
-    tile(x+w-101,y+1,52,22,{bg=base})
-    powerBox(pool,host,ctx,sim,x+w-97,y+2,45,20)
-    tile(x+w-49,y,49,23,{label="+"..e.gain,role="line",bg=panel,color=positive})
-    tile(px,y+24,right,18,{label="How coefficients work >",role="line",align="RIGHT",bg=panel,color=gold,
-      tip={"Spell power × coefficient","Each rank converts a share of spell power into damage or healing.",
-        "Power contribution with active effects: +"..e.gain.." before damage or healing multipliers."},
-      action=change(ctx,"coeffGuide",not state.coeffGuide)})
-    local delta=e.mana-e.baseMana
-    facts=stats(e.mana..(delta~=0 and (" ("..delta..")") or "").." Mana",e.cast==0 and "Instant" or e.cast.." s cast",e.yards.." yd range")
-    if e.cooldown>0 then facts=facts.."    "..e.cooldown.." s cooldown" end
-    local amount=e.total..(e.delta~="0" and " ("..e.delta..")" or "")
-    text=sim.family==331 and ("Heals for "..amount.." health.")
-      or sim.family==8050 and ("Deals "..amount.." Fire damage (hit + "..e.duration.." s burn).")
-      or ("Strikes for "..amount.." Nature damage.")
-    local bottom=y+header-(sm and 22 or 34)
-    local statusText=status(m)
-    tile(x+inset,bottom,w-242,sm and 22 or 34,{label="Coefficient "..e.coeff.." · "..statusText,role="line",bg=panel,
-      tip={statusText,"Level eligibility and learned status are independent."}})
-    tile(x+w-230,bottom,105,sm and 22 or 34,{label="Open spell",role="line",color=blue,bg=panel,action=link,align="CENTER"})
-    tile(x+w-125,bottom,125,sm and 22 or 34,{label=(sim.enabled and "[x]" or "[ ]").." Apply bonuses",
-      role="line",color=gold,bg=panel,action=function() sim.setEnabled(not sim.enabled) ctx.refresh() end,
-      tip="Toggle talent and modifier effects. Spell power stays active."})
-    if state.coeffGuide then
-      facts="Spell power × coefficient = bonus before modifiers"
-      text=sim.power.." spell power · "..e.coeff.." coefficient · +"..e.gain.." before talents"
-    end
+    spellCard(pool,tile,host,ctx,sim,selected,e,status(m),x,y,w,header,sm,power,other,overlay)
   else
-    tile(x+w-right,y,right,top,{label=selected.skill and "Open Skills" or "Open spell",align="CENTER",bg=panel,color=blue,action=link})
-  end
-  local lineH=floor((header-top-(sim and (sm and 22 or 34) or 0))/2)
-  tile(x+inset,y+top,w-inset*2,lineH,{label=facts,bg=panel,role=sm and "line" or "pgBody",tip=facts})
-  tile(x+inset,y+top+lineH,w-inset*2,lineH,{label=text,bg=panel,role=sm and "line" or "pgBody",tip=text,color=e and e.delta~="0" and positive or ink})
+    local info=NS.Wiki.spellFacts(m.id) or {}
+    local text=selected.skill and "Train Mail armor proficiency at level "..m.level.."." or info.text
+    if not text or text=="" or text:find("$",1,true) then text="Spell "..m.id end
+    local top=sm and 42 or 56
+    local icon=sm and 34 or 43
+    local inset=sm and 4 or 12
+    local tx=x+inset+icon+2
+    local tw=w-112-inset-icon-2
+    local meta=selected.group..(m.level and " · Level "..m.level or "")
+    local facts=(W.cost(info) or "—").."     |     "..(W.cast(info) or "—").."     |     "..(W.range(info) or "—")
+    tile(x,y,w,header,{bg=panel})
+    tile(x+inset,y+floor((top-icon)/2),icon,icon,{icon=m.icon,bg=base,spell=m.id,action=selected.actionLink})
+    tile(tx,y,tw,top-18,{label=selected.label.."   "..rank(m),role=sm and "pgBody" or "name",
+      tip=selected.tip,bg=panel,color=gold,action=selected.actionLink})
+    tile(tx,y+top-19,tw,18,{label=meta,role="line",bg=panel,color=blue,tip=meta})
+    tile(x+w-112,y,112,top,{label=selected.skill and "Open Skills" or "Open spell",align="CENTER",bg=panel,color=blue,action=selected.actionLink})
+    local lineH=floor((header-top)/2)
+    tile(x+inset,y+top,w-inset*2,lineH,{label=facts,bg=panel,role=sm and "line" or "pgBody",tip=facts})
+    tile(x+inset,y+top+lineH,w-inset*2,lineH,{label=text,bg=panel,role=sm and "line" or "pgBody",tip=text})
   end
   y=y+header+1
   local ranks,index={},1
@@ -996,15 +1291,32 @@ local function compare(pool,tile,host,ctx,v,x,y,w,h)
       if r.id==m.id then index=#ranks end
     end
   end
-  local count=max(1,floor((h-y-step)/step))
+  local count=max(1,floor((h-y-title-step)/step))
   local function limit(i) return max(1,min(i,#ranks-count+1)) end
   local first=limit(state.rankBase==m.id and state.rankTop or index-floor(count/2))
   local function wheel(d)
     state.rankBase,state.rankTop=m.id,limit(first-d)
     ctx.refresh()
   end
-  local widths=sim and {.14,.09,.14,.18,.11,.11,.23} or {.21,.14,.26,.18,.21}
-  local function line(at,labels,r,estimate)
+  local heading=#ranks==1 and "Rank details" or "Rank comparison"
+  if #ranks>count then heading=heading.."    "..first.."–"..(first+count-1).." of "..#ranks end
+  tile(x,y,w,title,{label=heading,bg=panel,color=gold,role=sm and "line" or "pgBody",wheel=wheel})
+  if sim and #sim.talents+#sim.modifiers>0 then
+    tile(x+w-140,y,140,title,{label=(sim.enabled and "[x]" or "[ ]").." Apply bonuses",
+      role=sm and "line" or "pgBody",color=gold,bg=panel,align="CENTER",
+      action=function() sim.setEnabled(not sim.enabled) state.modifierMenu=nil ctx.refresh() end,
+      tip="Toggle optional talents and modifiers. Numeric inputs stay active."})
+  end
+  y=y+title
+  local scale=e and e.coeff and e.coeff~=""
+  -- A fixed utility effect such as a teleport destination has no numeric
+  -- bonus. Give it the full result column instead of listing it twice.
+  local fixed=#ranks==1 and e and not e.numeric and e.base==e.total
+  local result=fixed and 6 or 8
+  local widths=fixed and {.17,.10,.14,.14,.15,.30}
+    or e and {.126,.088,.105,.100,.121,.145,.145,.17} or {.21,.14,.26,.18,.21}
+  local function line(at,labels,r,z)
+    if fixed then labels={labels[1],labels[2],labels[3],labels[4],labels[5],labels[8]} end
     local active=r and r.id==m.id
     local bg=not r and panel or active and chosen or at%2==0 and base or {.09,.079,.071}
     local left=x
@@ -1022,30 +1334,44 @@ local function compare(pool,tile,host,ctx,v,x,y,w,h)
     end
     for i,value in ipairs(labels) do
       local width=floor((w-5)*widths[i])
-      local improved=estimate and (i==7 and estimate.total~=estimate.base or i==3 and
-        ((estimate.mana and estimate.mana<estimate.baseMana) or (estimate.cost and estimate.baseCost and estimate.cost<estimate.baseCost))
-        or i==5 and estimate.baseCast and estimate.cast<estimate.baseCast or i==6 and estimate.baseYards and estimate.yards>estimate.baseYards)
-      tile(left,y,width,step-1,{label=universal and shorten(value,width) or value,bg=bg,role="line",align=i==1 and "LEFT" or "CENTER",
+      local improved=z and (i==result and z.total~=z.base or i==7 and contribution(z) or
+        i==3 and z.cost and z.baseCost and z.cost<z.baseCost or
+        i==4 and z.baseCast and z.cast<z.baseCast or i==5 and not scale and z.baseYards and z.yards>z.baseYards)
+      local shown=value
+      if not r and i==result and shorten(value,width)~=value then shown=smallHeading[value] or value end
+      if r and i==5 and scale then shown=rateLabel(value,width) end
+      if r and i==1 then
+        if rank(r)=="Unranked" then shown="Unranked"
+        elseif rank(r)=="Active talent" then shown=prefix.."Active"
+        elseif sm and rank(r)=="Shapeshift" then shown=prefix.."Form" end
+      end
+      local tip
+      if r then
+        tip={selected.label,rank(r).." · "..mark,tostring(value)}
+        if z and scale and z.yards then tip[#tip+1]="Range "..number(z.yards).." yd" end
+        tip[#tip+1]="Click to preview this rank"
+      elseif i==7 then tip="Change from base, including numeric inputs and active bonuses."
+      elseif shown~=value or shorten(shown,width)~=tostring(shown) then tip=value end
+      tile(left,y,width,step-1,{label=shorten(shown,width),bg=bg,role=sm and "line" or "pgBody",align=i==1 and "LEFT" or "CENTER",
         color=not r and gold or i==1 and color or improved and positive or active and gold or ink,
-        tip=r and {selected.label,rank(r).." · "..mark,tostring(value),"Click to preview this rank"},wheel=wheel,
-        action=r and choose})
+        tip=tip,wheel=wheel,action=r and choose})
       left=left+width
     end
     y=y+step
   end
-  line(0,universal and {"Rank",sm and "Lv" or "Level",e.resource or "Cost","Base","Cast","Range",e.kind or "Effect"} or sim and {"Rank",sm and "Lv" or "Level","Mana",sm and "Base" or "Base amount","Cast","Range",sim.family==331 and "Total healing" or "Total damage"} or {"Rank","Level","Cost","Cast","Range"})
+  line(0,e and {"Rank",sm and "Lv" or "Level",e.resource or "Cost","Cast",scale and "Coeff." or "Range","Base",
+      sm and "Bonus" or power and "Power + talents" or "Change",e.kind or "Effect"}
+    or {"Rank","Level","Cost","Cast","Range"})
   local start=y
   for i=first,min(#ranks,first+count-1) do
     local r=ranks[i]
-    local z=sim and sim.estimate(r.id)
-    if z and universal then
+    local z=r.id==m.id and e or estimate(sim,r.id)
+    if z then
       local cost=z.cost and number(z.cost) or "—"
       if not sm and z.cost and z.baseCost and z.cost~=z.baseCost then cost=cost.." ("..number(z.cost-z.baseCost)..")" end
-      line(i,{rank(r),r.level or (r.talentGate and "Talent" or "—"),cost,z.base or "—",castTime(z),z.yards and number(z.yards).." yd" or "—",z.total or "—"},r,z)
-    elseif z then
-      local mana=z.mana..(not sm and z.mana~=z.baseMana and " ("..(z.mana-z.baseMana)..")" or "")
-      local total=z.total..(not sm and z.delta~="0" and " ("..z.delta..")" or "")
-      line(i,{rank(r),r.level or "—",mana,z.base,z.cast==0 and "Instant" or z.cast.." s",z.yards.." yd",total},r,z)
+      local extra=scale and (z.coeff or "—") or z.yards and number(z.yards).." yd" or "—"
+      line(i,{rank(r),r.level or (r.talentGate and "Talent" or "—"),cost,castTime(z),extra,z.base or "—",
+        contribution(z) or (z.numeric and z.total==z.base and "0" or "—"),z.total or "—"},r,z)
     else
       local f=NS.Wiki.spellFacts(r.id) or {}
       line(i,{rank(r),r.level or "—",W.cost(f) or "—",W.cast(f) or W.cast({castMs=r.cast_ms}) or "—",W.range(f) or "—"},r)
@@ -1098,9 +1424,12 @@ local function trainerMap(pool,tile,host,ctx,v,w,h,y)
     if pool.map then pool.map:Hide() end
     local n=floor((h-y)/22)
     local start,move=scroll("lessonTop",#lines-1,n)
+    -- Asked once for the list, so every name starts at the same place.
+    local art=lines[2].icon and NS.WikiPage.icon(lines[2].icon)
+    local icons=art~=nil and (art.file or art.atlas)~=nil
     for i=start,min(#lines-1,start+n-1) do
       local line=lines[i+1]
-      tile(0,y+(i-start)*22,left,21,{label=line.label..(line.value and ("     "..line.value) or ""),
+      tile(0,y+(i-start)*22,left,21,{label=line.label,level=line.level,cost=line.value,later=line.later,icons=icons,
         icon=line.icon,spell=line.spell,action=line.action,tip=line.label,bg=i%2==0 and panel or base,wheel=move})
     end
     return
@@ -1252,6 +1581,7 @@ local function abilities(ctx,v,c)
   if not row.skill then v.simulation=NS.CompendiumSimulation.build(c.id,a.id,m.id,s,s.race) end
   if s.effectFamily~=row.id then
     s.effectFamily,s.effectTop,s.modifierTop,s.modifierMenu=row.id,1,1,nil
+    s.coeffGuide,s.effectDetails=nil,nil
     local sim=v.simulation
     if sim then s.modifierTab=#sim.talents>0 and 1 or #sim.modifiers>0 and 2 or #sim.other>0 and 3 or 1 end
   end
@@ -1262,11 +1592,11 @@ local function abilities(ctx,v,c)
   end
   local lines=v.detail.lines
   table.insert(lines,1,{label="Open spell",value=rank(m),action=abilityLink(a.id,m.id),spell=m.id})
-  table.insert(lines,2,{label=m.level and ("Requires level "..m.level) or "Unknown level",value="Preview only",
-    tip="Level requirement only. Learned status unknown."})
+  table.insert(lines,2,{label=m.talentGate and "Requires talent" or m.level and ("Requires level "..m.level) or "Unknown level",
+    value="Preview only",tip=m.talentGate and "Select this talent to learn the spell." or "Level requirement only. Learned status unknown."})
   for _,r in ipairs(a.members) do
     if not NS.Wiki.hidden("spell",r.id) then
-      entry(lines,rank(r),r.level and "Level "..r.level or "Unknown",abilityLink(a.id,r.id),r.icon)
+      entry(lines,rank(r),r.level and "Level "..r.level or r.talentGate and "Talent" or "Unknown",abilityLink(a.id,r.id),r.icon)
       lines[#lines].spell=r.id
     end
   end
@@ -1282,8 +1612,11 @@ local function skills(ctx,v,c)
     local level=math.min(60,math.max(1,s.level+n))
     entry(lines,n>0 and "+"..n or tostring(n),"Level "..level,change(ctx,"level",level))
   end
-  for _,r in ipairs(D.racesOfClass(c.id)) do
-    entry(lines,r.name..(s.race==r.id and " · Selected" or ""),nil,change(ctx,"race",r.id),W.raceIcon(r))
+  local races=D.racesOfClass(c.id)
+  table.sort(races,NS.CompendiumClasses.raceOrder)
+  for _,r in ipairs(races) do
+    entry(lines,r.name..(s.race==r.id and " · Selected" or ""),nil,change(ctx,"race",r.id),
+      NS.CompendiumClasses.portrait(r) or W.raceIcon(r))
   end
 end
 local function trainers(ctx,v,c)
@@ -1309,17 +1642,34 @@ local function trainers(ctx,v,c)
   end
   local row=pick(ctx,v)
   if not row then return end
-  local lines,members={},D.lessonMembers(c.id)
+  local lines,members={},D.trainerMembers(c.id)
   v.detail={title=row.label,lines=lines}
   entry(lines,"Open trainer",nil,{kind="creature",id=row.id})
+  local lessons={}
   for _,l in ipairs(D.teaches(row.id)) do
     local member=members[l.spell]
     local name=W.spellName(l.spell) or (member and member.name) or ("Spell "..l.spell)
+    local lesson={spell=l.spell,name=name,rank=member and tonumber(tostring(member.rank):match("%d+")) or 0}
     if member and member.rank and member.rank~="" then name=name.." · "..member.rank end
-    entry(lines,name,(l.level and "Lv "..l.level or "—").." · "..fee(l.fee),
-      member and abilityLink(member.base,l.spell),{spell=l.spell})
-    lines[#lines].spell=l.spell
+    local level=l.level or (member and member.level)
+    local target
+    if member then
+      if member.skillsClass then target={kind="class",id=member.skillsClass,tab="skills",variant=ctx.variant}
+      elseif member.base then target=abilityLink(member.base,l.spell) end
+    end
+    lesson.line={label=name,level=level,value=fee(l.fee),later=level~=nil and level>s.level,
+      action=target,icon={spell=l.spell},spell=l.spell}
+    lessons[#lessons+1]=lesson
   end
+  -- An unknown level comes after every known one.
+  table.sort(lessons,function(a,b)
+    local x,y=a.line.level or 999,b.line.level or 999
+    if x~=y then return x<y end
+    if a.name~=b.name then return a.name<b.name end
+    if a.rank~=b.rank then return a.rank<b.rank end
+    return a.spell<b.spell
+  end)
+  for _,lesson in ipairs(lessons) do lines[#lines+1]=lesson.line end
   if #lines==1 then entry(lines,"No lessons recorded") end
 end
 local function talents(ctx,v,c,direct)
@@ -1338,7 +1688,7 @@ local function talents(ctx,v,c,direct)
   if s.query and s.query~="" then branch=nil end
   for _,t in ipairs(T.talents(c.id,branch,v.legacy)) do
     local name=t.name or ("Talent "..t.id)
-    if matches(name,t.id) then
+    if matches(name,t.id) or (t.spell and tonumber(s.query)==t.spell) then
       selected(ctx,v,{id=t.id,label=name,spell=t.spell,icon=t.art or t.icon or talentArt[t.spell] or {spell=t.spell},
         tip={name,t.text or W.text(t.spell) or W.talentTip(t)},cells={t.y+1,t.max_rank or "—"},talent=t})
     end
@@ -1350,10 +1700,11 @@ local function talents(ctx,v,c,direct)
   v.detail={title=row.label,lines=lines,icon=row.icon}
   entry(lines,t.treeName or tree.name,"Tier "..(t.y+1))
   entry(lines,"Open talent",nil,{kind="talent",id=t.id})
+  if t.text then entry(lines,t.text) end
   for i,id in ipairs(t.spells or {}) do
-    local text=W.text(id)
-    entry(lines,"Rank "..i,"Spell "..id,nil,{spell=id})
-    lines[#lines].spell=id
+    local text=not t.studio and W.text(id)
+    entry(lines,"Rank "..talentRank(t,i),"Spell "..id,nil,t.icon or {spell=id})
+    lines[#lines].spell=talentSpell(t,id)
     if text and not text:find("$",1,true) then entry(lines,text) end
   end
   if not t.spells or #t.spells==0 then entry(lines,"Rank data unavailable") end
@@ -1384,17 +1735,24 @@ function S.build(ctx)
   if not section or section=="over" then section="spells" end
   if section=="quests" or section=="items" then
     v=NS.CompendiumModel.make(ctx)
-    if v.gallery then NS.CompendiumClassViews.gallery(ctx,v,canvas) end
+    if v.mode then NS.CompendiumClassViews.gallery(ctx,v,canvas) end
     v.tabs={}
   else
     v.empty="No matching records."
     v.title,v.icon=c.name,{key="class:"..c.id}
     v.subtitle=(race and race.name or "Unknown race").." · Level "..s.level
   end
+  -- A talent reached by a direct link has the same class and race choices
+  -- as the Talents tab. Its tree tabs remain local to this history entry.
+  local banner=ctx
+  if ctx.kind~="class" then
+    banner={kind=ctx.kind,id=c.id,state=s,tab="talents",refresh=ctx.refresh,activate=ctx.activate}
+  end
+  v.headerHeight=(ctx.w or 0)>=1100 and (ctx.h or 0)>=650 and 80 or 55
+  v.customHeaderKey="class"
+  v.customHeader=function(host,x,y,w,h) NS.CompendiumBanner.draw(host,banner,x,y,w,h,c.id) end
   if ctx.kind=="class" then
     v.legacy=s.legacyTalents
-    v.customHeaderKey="class"
-    v.customHeader=function(host,x,y,w,h) NS.CompendiumBanner.draw(host,ctx,x,y,w,h,c.id) end
     local scan=D.byClass()
     local counts={trainers=#D.trainers(c.id),talents=#T.talents(c.id,nil,v.legacy)}
     if scan.ready then
@@ -1415,12 +1773,16 @@ function S.build(ctx)
       v.tabs[#v.tabs+1]={label=key:gsub("^%l",string.upper),count=counts[key],active=section==key,action=action}
     end
   else
-    v.tabs[1]={label=c.name,action={kind="class",id=c.id}}
+    v.tabs[1]={label="Open class",action={kind="class",id=c.id,variant=s.race and "race:"..s.race}}
   end
   if section=="talents" then talents(ctx,v,c,direct)
   elseif section=="trainers" then trainers(ctx,v,c)
   elseif section=="skills" then skills(ctx,v,c)
   elseif section=="spells" then abilities(ctx,v,c) end
+  if ctx.kind=="talent" or ctx.kind=="talents" then
+    local name=direct and v.detail and v.detail.title
+    v.pageTrail=pageTrail("classes","class",c,name,"talents",s.race)
+  end
   if section=="spells" or section=="trainers" or (section=="talents" and #D.trees(c.id)>0) then
     custom(ctx,v,c,section)
   end

@@ -28,13 +28,11 @@ function Art.preview(parent)
   if not tex then return end
   local playable = load(tex)
   local ratio = playable and 400 / 164 or 1
-  local caption
   local function fit()
     local w, h = call(f, "GetWidth"), call(f, "GetHeight")
     if w and h and w > 0 and h > 0 then
       local height = math.min(w / ratio, h)
       call(tex, "SetSize", height * ratio, height)
-      if caption then call(caption, w >= 300 and "Show" or "Hide") end
     end
   end
   call(tex, "SetPoint", "CENTER", f, "CENTER", 0, 0)
@@ -56,9 +54,6 @@ function Art.preview(parent)
     bar:SetHeight(21)
     control = skin.text(f, "small", {1, .9, .7}, "OVERLAY")
     control:SetPoint("LEFT", bar, "LEFT", 9, 0)
-    caption = skin.text(f, "small", {.83, .74, .61}, "OVERLAY")
-    caption:SetPoint("RIGHT", bar, "RIGHT", -9, 0)
-    caption:SetText("ILLUSTRATED PREVIEW")
     fit()
   end
   local elapsed, last, paused = 0, -1, false

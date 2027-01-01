@@ -1515,9 +1515,11 @@ Skin.MARK_ATLAS = {
 Skin.GLYPH = { take = "!", turnin = "?", progress = "?", progressDots = "...", done = "v", never = "x" }
 Skin.KIND_ATLAS = { dungeon = "questlog-questtypeicon-dungeon", raid = "questlog-questtypeicon-raid",
   pvp = "questlog-questtypeicon-pvp", group = "questlog-questtypeicon-group", elite = "nameplates-icon-elite-gold" }
-Skin.KIND_LETTER = { dungeon = "D", raid = "R", pvp = "P", group = "G", elite = "E" }
+Skin.KIND_LETTER = { dungeon = "D", raid = "R", pvp = "P", group = "G", elite = "E", buy = "B" }
 Skin.KIND_WORD = { dungeon = "Dungeon", raid = "Raid", pvp = "PvP", group = "Group", elite = "Elite",
-  class = "Class", profession = "Profession" }
+  class = "Class", profession = "Profession", buy = "Buyable" }
+-- a kind drawn from a file: the gold coin of the objective rows' coin (QuestSheet.buyButton)
+Skin.KIND_FILE = { buy = "Interface\\MoneyFrame\\UI-GoldIcon" }
 -- ChrClasses.IconFileDataID by Candle's class index (Rules.CLASSES; PLAN.md 7)
 Skin.CLASS_FILE = { [1] = 626008, [2] = 626003, [3] = 626000, [4] = 626005, [5] = 626004, [7] = 626006,
   [8] = 626001, [9] = 626007, [11] = 625999 }
@@ -1626,6 +1628,7 @@ function Skin.resolve(key)
     -- falls back to the badge, which then says P / E / D / R / G, not "?"
     r.letter = Skin.KIND_LETTER[k] or k:sub(1, 1):upper()
     if a and Skin.atlasOk(a) then r.how, r.atlas, r.found = "atlas", a, true
+    elseif Skin.KIND_FILE[k] then r.how, r.file, r.noTrim, r.fallback = "file", Skin.KIND_FILE[k], true, "a letter badge"
     else r.how, r.fallback = "badge", "a letter badge" end
   elseif kind == "class" then
     local idx = tonumber(k)
@@ -2397,6 +2400,15 @@ local function itemArrived(id)
   for _, fn in ipairs(itemFns) do pcall(fn, id) end
 end
 
+-- On an uncached item the client may answer with the question mark instead
+-- of nil. Prefer real item art, then the item's default client appearance.
+function Skin.itemIconMissing(icon)
+  if type(icon) == "number" then return icon <= 0 or icon == 134400 end
+  if type(icon) ~= "string" or icon == "" then return true end
+  if tonumber(icon) then return Skin.itemIconMissing(tonumber(icon)) end
+  return icon:lower():find("inv_misc_questionmark", 1, true) ~= nil
+end
+
 -- What the game says about an item: { name, quality, icon } (any may be nil), loaded = the name is there.
 -- An item the client has not loaded is asked for once; Skin.onItem's functions run when it arrives.
 function Skin.item(id)
@@ -2415,18 +2427,21 @@ function Skin.item(id)
       break
     end
   end
-  if out.icon == nil then
+  if Skin.itemIconMissing(out.icon) then
     for _, c in ipairs({ { "C_Item", "GetItemIconByID" }, { nil, "GetItemIcon" } }) do
       local f = gfn(c[1], c[2])
       if f then
         local ok, icon = pcall(f, id)
-        if ok and icon ~= nil then
+        if ok and not Skin.itemIconMissing(icon) then
           out.icon = icon
           Skin.parts.item.icon = (c[1] and (c[1] .. ".") or "") .. c[2]
+          break
         end
-        break
       end
     end
+  end
+  if Skin.itemIconMissing(out.icon) and NS.CompendiumItemIcons then
+    out.icon = NS.CompendiumItemIcons[id] or out.icon
   end
   if out.loaded then
     itemSeen[id] = out

@@ -41,7 +41,7 @@ local money, itemName, settings, try = NS.money, NS.itemName, NS.settings, NS.tr
 
 local HEADS = { "Recipe", "Learn", "Source", "Chance", "Cost", "Sells for", "Profit", "Per hour", "Worth making", "Total profit" }
 -- What the Show box holds: short, so no value is cut at the smallest window (the menu's tips say the rest).
-local SHOW = { all = "All", known = "Ones I know", learn = "Can learn now", skill = "Gives skill", fav = "Favourites" }
+local SHOW = { all = "All", known = "Ones I know", learn = "Can learn now", skill = "Gives skill", fav = "Favourites", catalog = "Full catalog" }
 local MODE_NOTE = { buy = "parts bought", craft = "parts made" }
 local MODE_NAME = { auto = "Cheapest mix", buy = "Buy every part", craft = "Make every part" }
 
@@ -55,6 +55,7 @@ local function signed(v)
 end
 
 local function sourceWord(r)
+  if r.reference then return "unverified" end
   if r.requiresKnown then return "learn first" end
   if r.src == "?" then return "unknown" end
   if r.start then return "start" end
@@ -73,6 +74,10 @@ end
 --   x0    the cheapest mix (ctx.info), which leveling is planned on: pts and perPt come from it
 local function figures(c, r)
   local ctx = c.ctx
+  if r.reference and (#r.regs == 0 or not (r.prof == c.prof and c.st.known and c.st.known[r.id] == true)) then
+    -- A catalog entry is evidence of a bill, not of an available way to make it.
+    return { r = r, x = {}, x0 = {}, known = false, at = c.from, mode = "auto", mk = r.mk0, pts = 0 }
+  end
   local at = max(c.from, r.learn and ctx.learnOf(r) or c.from)   -- a recipe you cannot learn yet is judged at the skill where you can
   local x0 = ctx.info(r)
   local x, mode, why = x0, "auto", nil
@@ -214,8 +219,12 @@ local LEGEND = "~ an estimate    * your own choice    \194\187 a favourite    ? 
 local lastLead, lastAbout = nil, nil
 
 function NS.recipeMatches(r, needle)
+  if r.name:lower():find(needle, 1, true) or tostring(r.id) == needle or (r.made > 0 and tostring(r.made) == needle) then return true end
+  if r.prof and r.prof:lower():find(needle, 1, true) then return true end
+  if r.made <= 0 then return false end
   local item = NS.data().items[r.made]
-  return r.name:lower():find(needle, 1, true) or (item and item.name:lower():find(needle, 1, true))
+  local name = item and item.name or itemName(r.made)
+  return name and name:lower():find(needle, 1, true)
 end
 
 function NS.buildRecipes()
@@ -226,21 +235,32 @@ function NS.buildRecipes()
   S.prof = c.prof
   local ctx = c.ctx
   local show = SHOW[S.show] and S.show or "all"
-  local all = NS.data().byProf[c.prof] or {}
+  local cat = NS.catalog and NS.catalog()
+  local global = show == "catalog" and cat ~= nil
+  local all = global and cat.all or (cat and cat.byProf[c.prof]) or NS.data().byProf[c.prof] or {}
   local list, needle, anyPriced = {}, search:lower(), false
+  -- A range typed in the From and to boxes keeps only the recipes needing a skill inside it, ends included, in every
+  -- view. Not typed, the boxes show the character's own skill and hide nothing. A recipe whose needed skill nobody
+  -- knows stays (the Learn column says ?), and so does one only the game lists.
+  local lo, hi, ranged = NS.rangeOf(c.prof, c.st)
+  local span, hidden = "skill " .. lo .. " to " .. hi, 0
+  local states = { [c.prof] = c }
   for _, r in ipairs(all) do
-    local f = figures(c, r)
+    if not states[r.prof] then states[r.prof] = NS.state(r.prof) end
+    local f = figures(states[r.prof], r)
+    f.ctx = states[r.prof].ctx
     if f.x.cost ~= nil then anyPriced = true end
     local keep = true
     if show == "known" then keep = f.known
     elseif show == "learn" then keep = not f.known and r.src ~= "R" and not r.requiresKnown and not r.guess and r.learn and r.learn <= (c.st.skill or c.from)
-    elseif show == "skill" then keep = (r.col and ctx.chanceAt(r, c.from) > 0) or false
+    elseif show == "skill" then keep = (r.col and ctx.chanceAt(r, ranged and f.at or c.from) > 0) or false   -- a typed range: at the skill its Chance is shown for
     elseif show == "fav" then keep = S.fav[r.id] == true end
     if keep and S.priced and f.x.cost == nil then keep = false end
     if keep and needle ~= "" and not NS.recipeMatches(r, needle) then keep = false end
+    if keep and ranged and r.learn and (r.learn < lo or r.learn > hi) then keep, hidden = false, hidden + 1 end   -- last: `hidden` is what the range alone hides
     if keep then
       if f.x.cost ~= nil and f.x.p ~= nil then
-        f.w = worthOf(ctx, r)
+        f.w = not r.reference and worthOf(f.ctx, r) or nil
         f.worthText, f.worthN = worthText(f.w)
         f.total = totalOf(f.w)
       end
@@ -248,6 +268,13 @@ function NS.buildRecipes()
     end
   end
   local extra, extraAll = {}, gameOnly(c.prof)
+  if global then
+    for _, other in ipairs(NS.data().profs) do
+      if other ~= c.prof then
+        for _, g in ipairs(gameOnly(other)) do extraAll[#extraAll + 1] = g end
+      end
+    end
+  end
   for _, g in ipairs(extraAll) do
     g.cost = gameCost(ctx, g)
     local keep = true
@@ -255,16 +282,16 @@ function NS.buildRecipes()
     elseif show == "learn" or show == "fav" then keep = false   -- nothing says where or when it is learned; not in the data
     elseif show == "skill" then keep = g.grey ~= nil and g.grey > c.from end
     if keep and S.priced and g.cost == nil then keep = false end
-    if keep and needle ~= "" and not g.name:lower():find(needle, 1, true) then keep = false end
+    if keep and needle ~= "" and not NS.recipeMatches(g, needle) then keep = false end
     if keep then extra[#extra + 1] = g end
   end
 
   -- Nothing to list: say why, with the way out as a button (the table shows a list of only `empty` rows that way).
-  local filtered = show ~= "all" or needle ~= "" or S.priced
+  local filtered = show ~= "all" or needle ~= "" or S.priced or ranged
   local none = #list == 0 and #extra == 0
-  if #all > 0 and not anyPriced and (not filtered or (none and show == "all" and needle == "")) then
-    -- no recipe of the profession has a price: a list of "no price" lines says nothing. Typing in Find or picking a
-    -- Show filter still lists them (to look up a learn level or a source).
+  if #all > 0 and not anyPriced and (not filtered or (none and show == "all" and needle == "" and hidden == 0)) then
+    -- no recipe of the profession has a price: a list of "no price" lines says nothing. Typing in Find or a range, or
+    -- picking a Show filter, still lists them (to look up a learn level or a source).
     return { { left = "No prices yet for " .. c.prof .. ". " .. WHOLE .. " at the auction house (several minutes), or type in Find to look a recipe up.",
       empty = { icon = NS.profIcon and NS.profIcon(c.prof) or nil, title = "No prices yet for " .. c.prof,
         text = "Costs and profits come from a scan of the auction house. " .. WHOLE .. " reads every material and product of the profession (several minutes; keep the auction house open). To look a recipe up without prices, type in Find.",
@@ -275,11 +302,13 @@ function NS.buildRecipes()
     if needle ~= "" then why[#why + 1] = "Find: " .. search end
     if show ~= "all" then why[#why + 1] = "Show: " .. SHOW[show] end
     if S.priced then why[#why + 1] = "Only priced" end
+    if hidden > 0 then why[#why + 1] = span end
     return { { left = "No recipe matches (" .. table.concat(why, ", ") .. ").",
       empty = { icon = "Interface\\Icons\\INV_Misc_Spyglass_02", title = "No recipe matches",
         text = "Nothing in " .. c.prof .. " fits " .. table.concat(why, ", ") .. ".", button = "Show all recipes", onClick = function()
           local S2 = settings()
           S2.show, S2.priced = "all", nil
+          NS.clearRange(c.prof)
           search = ""
           local page = NS.pageOf("recipes")
           if page and type(page.eFind) == "table" then pcall(page.eFind.SetText, page.eFind, "") end
@@ -309,9 +338,15 @@ function NS.buildRecipes()
     "Profit, Per hour, Worth making and Total profit use the way of getting the parts that earns the most per hour, unless you chose Buy or Make for a part.",
     "A recipe not on the cheapest mix says so after its name: parts bought, parts made.",
   }
-  lastLead = (#list == #all and tostring(#all) or (#list .. " of " .. #all)) .. " " .. c.prof .. " recipes"
+  lastLead = (#list == #all and tostring(#all) or (#list .. " of " .. #all)) .. (global and " recipes · all professions" or (" " .. c.prof .. " recipes"))
+    .. (hidden > 0 and (" \194\183 " .. span .. " only, " .. hidden .. " hidden") or "")
   lastAbout = { lastLead, ABOUT[1], ABOUT[2], ABOUT[3] }
-  out[#out + 1] = { left = DIM .. string.format("%d of %d %s recipes. %s|r", #list, #all, c.prof, ABOUT[1]), aside = true, tip = { ABOUT[2], ABOUT[3] } }
+  out[#out + 1] = { left = DIM .. string.format("%d of %d %s recipes. %s|r", #list, #all, global and "catalog" or c.prof, ABOUT[1]), aside = true, tip = { ABOUT[2], ABOUT[3] } }
+  if hidden > 0 then
+    local short = "Showing " .. span .. ", as typed in the From and to boxes: " .. hidden .. (hidden == 1 and " recipe" or " recipes") .. " hidden. My skill lists them all again."
+    lastAbout[#lastAbout + 1] = short
+    out[#out + 1] = { left = DIM .. short .. "|r", aside = true }
+  end
   if #extraAll > 0 then
     local more = #extraAll .. " more recipes are listed by the game and missing from Kobold's data: they are at the end, under Recipes without data."
     lastAbout[#lastAbout + 1] = more
@@ -324,8 +359,8 @@ function NS.buildRecipes()
   end
   local unpriced = 0
   for _, f in ipairs(list) do
-    local r, x = f.r, f.x
-    if x.cost == nil then unpriced = unpriced + 1 end
+    local r, x, ctx = f.r, f.x, f.ctx
+    if x.cost == nil and not r.reference then unpriced = unpriced + 1 end
     local sells = DIM .. "-|r"
     local pick = r.made > 0 and S.sellPick[r.made] or nil
     if f.sale then sells = money(f.sale) .. (pick and GOLD or DIM) .. NS.wayShort(x.way) .. (pick and "*" or "") .. "|r" end
@@ -352,6 +387,8 @@ function NS.buildRecipes()
         .. ((not pick and r.gear and S.sales == "best") and (x.way == "DE" and " (gear on Auto is counted as disenchanted here: Settings, Count gear at disenchant value)" or " (gear on Auto goes to a vendor)") or "") .. ". A gold * marks your own choice."
       tip[#tip + 1] = GOLD .. "Right-click for choices|r: where it sells, favourite, scan its items, skip it in routes, search, link."
     end
+    if r.reference then tip = { GOLD .. "Availability unverified|r", "Inspect the stored bill. This spell is outside the leveling planner." } end
+    tip[#tip + 1] = r.prof .. " · Spell " .. r.id .. (r.made > 0 and (" · Item " .. r.made) or "")
     tip[#tip + 1] = "Shift-click to link it."
     out[#out + 1] = { cols = {
         (S.fav[r.id] and (GOLD .. "\194\187 |r") or "") .. NS.COLOUR[ctx.colour(r, f.at)] .. r.name .. "|r"
@@ -364,6 +401,8 @@ function NS.buildRecipes()
         f.worthText or (DIM .. "-|r"),
         f.total and signed(f.total) or (DIM .. "-|r"),
       }, item = r.made > 0 and r.made or nil, recipe = r.id, tip = tip, mode = f.mode, why = f.why, worth = f.worthN, total = f.total,
+      reference = r.reference, prof = r.prof, duplicate = cat and cat.duplicates[r.name] > 1,
+      saleWay = S.sales ~= "off" and x.way and NS.wayShort(x.way) or nil,
       sellStep = (S.sales ~= "off" and r.made > 0) and r.made or nil }
   end
   if #list > 0 then
@@ -410,10 +449,11 @@ end
 
 -- ---- the Craft page --------------------------------------------------------------------------------------------------
 
-local SHOW_ORDER = { "all", "known", "learn", "skill", "fav" }
+local SHOW_ORDER = { "all", "known", "learn", "skill", "fav", "catalog" }
 local SHOW_TIP = { all = "Every recipe of the profession.", known = "Only recipes you know.",
+  catalog = "Search every profession by name, spell ID or product ID, including unverified recipes.",
   fav = "Only the recipes you marked as favourites (right-click a recipe). Scan favourites reads their prices.",
-  learn = "Trainer recipes you do not know yet and have the skill for.", skill = "Recipes that still give skill at the From level." }
+  learn = "Trainer recipes you do not know yet and have the skill for.", skill = "Recipes that still give skill at the From level. With a range typed: those of the range that give skill when learned." }
 
 -- The ten columns, in the order of a line's `cols`. Recipe, Profit and Per hour always stay; when the details pane is
 -- open the list is narrow and the others give way, the highest drop number first.
@@ -436,6 +476,74 @@ local COLUMNS = {
   { key = "total", title = HEADS[10], width = 80, align = "RIGHT", sortable = true, drop = 2, tip = { "Total profit", "The profit over the crafts worth making." } },
 }
 
+-- Keep one line per recipe at every window size. Source, chance and sale
+-- can use their own columns again. A catalog search can include duplicate
+-- names, so retain a spell identifier where it matters.
+local function recipeLine(t,b,row)
+  if not row.recipe or not row.cols then return end
+  if settings().show=="catalog" then
+    local prefix=row.duplicate and ("#"..row.recipe.."  ") or ""
+    b.cells[1]:SetText(DIM..prefix..row.prof.."  |r"..row.cols[1])
+  elseif row.duplicate then
+    b.cells[1]:SetText(DIM.."#"..row.recipe.."  |r"..row.cols[1])
+  end
+end
+
+local function planLayout(page, w, ph)
+  local b, h, t = page.planBar, page.header, page.table
+  if not page.immersive then
+    page.catalog:Hide()
+    if h:IsShown() then
+      h:Hide()
+      page.dSort:Hide()
+      b.eFrom:SetSize(38, 20)
+      b.eTo:SetSize(38, 20)
+      b.lTo:SetText("to")
+      page.eFind:SetSize(110, 20)
+      for _, entry in ipairs({ b.dProf, b.dRecipes, b.dSell, b.dWho, page.dShow }) do entry.caption:Show() entry:Fit() end
+      b.bMine:Fit()
+      page.bDetails:Fit()
+      ph = b:Layout(w)
+    end
+    t.opts.omit, t.opts.decorate = nil, nil
+    return ph
+  end
+  local narrow = w < 1090
+  h:Show()
+  page.dSort:Show()
+  UI.box(h, page.frame, 0, 0, w, 38)
+  b:SetSize(w, 69)
+  local function choice(widget, x, y, width)
+    widget.caption:Hide()
+    UI.box(widget, b, x, y, width, 24)
+    UI.box(widget.drop, widget, 0, 0, width, 24)
+  end
+  choice(b.dProf, 42, 7, narrow and 141 or 173)
+  b.dProf.label:SetFontObject(narrow and "GameFontNormal" or "GameFontNormalLarge")
+  local x = narrow and 205 or 243
+  UI.box(b.lFrom, b, x, 11, 33, 17)
+  UI.box(b.eFrom, b, x + 35, 8, 50, 22)
+  UI.box(b.lTo, b, x + 91, 11, 14, 17)
+  b.lTo:SetText(">")
+  UI.box(b.eTo, b, x + 106, 8, 50, 22)
+  UI.box(b.bMine, b, x + 165, 7, 72, 24)
+  x = x + 245
+  choice(b.dRecipes, x, 7, narrow and 136 or 154)
+  choice(b.dSell, x + (narrow and 142 or 162), 7, narrow and 104 or 119)
+  choice(b.dWho, w - (narrow and 143 or 185), 7, narrow and 131 or 173)
+  local findW = min(292, w - 658)
+  UI.box(page.eFind, b, 0, 45, findW, 22)
+  choice(page.dShow, findW + 10, 44, 150)
+  UI.box(page.dSort, b, findW + 168, 44, 158, 24)
+  UI.box(page.cPriced, b, findW + 335, 45)
+  UI.box(page.catalog, b, findW + 455, 44, 99, 24)
+  page.catalog:Show()
+  UI.box(page.bDetails, b, w - 88, 44, 88, 24)
+  t.opts.decorate = recipeLine
+  t:SetRowSize(nil,23)
+  return 69
+end
+
 NS.page({ key = "recipes", title = "Craft", order = 2, icon = "Interface\\Icons\\Trade_BlackSmithing",
   tip = { "Craft", "Every recipe of a profession with its cost, what it sells for, its profit and how many are worth making." },
   -- no bar of its own: Show, Only priced and Find follow Recipes and Sells at on the plan bar's second row.
@@ -448,9 +556,44 @@ NS.page({ key = "recipes", title = "Craft", order = 2, icon = "Interface\\Icons\
   rows = function() return NS.buildRecipes() end,
   onSort = function(_, _, k) NS.sortBy(k) end,
   selected = function(row) return row.recipe ~= nil and NS.detailRecipe() == row.recipe end,
+  planLayout = planLayout,
   build = function(page)
     local at, bar = page.at, page.bar
-    page.dShow = at.put(UI.choice(bar, "Show", { SHOW.all, SHOW.known, SHOW.learn, SHOW.skill, SHOW.fav }, function()
+    page.header = UI.panel(page.frame, "header")
+    bar:SetFrameLevel((page.header:GetFrameLevel() or 0) + 1)
+    page.header.icon = page.header:CreateTexture(nil, "ARTWORK")
+    UI.box(page.header.icon, page.header, 9, 7, 24, 24)
+    page.header:Hide()
+    page.dSort = UI.dropdown(bar, 158, function()
+      local s = settings()
+      return (HEADS[s.sortKey or 2] or "Learn") .. (s.sortDesc and "  v" or "  ^")
+    end, function()
+      local items = {}
+      for i, head in ipairs(HEADS) do
+        items[i] = { text = head, checked = (settings().sortKey or 2) == i, radio = true, func = function() NS.sortBy(i) end }
+      end
+      return items
+    end, "Sort by any recipe figure. Choose it again to reverse the order.")
+    page.dSort:Hide()
+    page.beforeCatalog, page.beforePriced = false, false
+    local function setShow(key)
+      local S = settings()
+      if key == "catalog" and S.show ~= key then
+        page.beforeCatalog, page.beforePriced = S.show or "all", S.priced or false
+        S.priced = nil
+      elseif key ~= "catalog" and S.show == "catalog" then
+        S.priced = page.beforePriced or nil
+      end
+      S.show = key
+      NS.resetScroll()
+      NS.refresh()
+    end
+    page.catalog = UI.segment(bar, "Catalog", 99, function()
+      local S = settings()
+      setShow(S.show == "catalog" and (page.beforeCatalog or "all") or "catalog")
+    end, { "Full catalog", SHOW_TIP.catalog })
+    page.catalog:Hide()
+    page.dShow = at.put(UI.choice(bar, "Show", { SHOW.all, SHOW.known, SHOW.learn, SHOW.skill, SHOW.fav, SHOW.catalog }, function()
       local S = settings()
       return SHOW[SHOW[S.show] and S.show or "all"]
     end, function()
@@ -459,9 +602,7 @@ NS.page({ key = "recipes", title = "Craft", order = 2, icon = "Interface\\Icons\
       local items = { { title = true, text = "Show" } }
       for _, key in ipairs(SHOW_ORDER) do
         items[#items + 1] = { radio = true, checked = now == key, text = SHOW[key], tip = SHOW_TIP[key], func = function()
-          settings().show = key
-          NS.resetScroll()
-          NS.refresh()
+          setShow(key)
         end }
       end
       return items
@@ -488,7 +629,12 @@ NS.page({ key = "recipes", title = "Craft", order = 2, icon = "Interface\\Icons\
   end,
   paint = function(page)
     local S = settings()
+    page.catalog:Select(S.show == "catalog")
     page.dShow:Refresh()
+    if page.immersive then
+      page.header.icon:SetTexture(NS.profIcon(NS.state().prof))
+      page.dSort:Refresh()
+    end
     page.cPriced:Refresh()
     page.table:SetSort(S.sortKey or 2, S.sortDesc and true or false)
   end })
@@ -597,8 +743,9 @@ local function buildPanel(r)
   local x = f.x
   local mc = ctx.modeCtx and ctx.modeCtx(f.mode) or ctx   -- the context that costs things the way in use
   local w = (x.cost ~= nil and x.p ~= nil) and worthOf(ctx, r) or nil
-  local out = {}
+  local out, tab = {}, 1
   local function add(row)
+    row.inspectorTab = tab
     out[#out + 1] = row
     return row
   end
@@ -612,6 +759,7 @@ local function buildPanel(r)
     tip = { "Shift-click to link it in chat." } })
 
   -- 1. the profit, first
+  tab = 2
   head("Profit", f.mk ~= 1 and (f.mk .. " made per craft") or nil)
   add({ key = "sells", left = "Sells for", right = f.sale and (money(f.sale) .. DIM .. (x.way == "AH" and "  AH, after the cut" or (" " .. NS.wayShort(x.way))) .. "|r")
     or (DIM .. (x.cost and "no sale price" or "-") .. "|r") })
@@ -635,6 +783,7 @@ local function buildPanel(r)
   end
 
   -- 2. how to get it
+  tab = 1
   if not f.known then
     head("How to get it")
     local text, cost = NS.learnText(ctx, r)
@@ -705,6 +854,7 @@ local function buildPanel(r)
   add({ left = "Time for one craft", right = secs(x.secs) .. ((x.casts and x.casts > 1) and string.format(" (%.1f casts)", x.casts) or "") })
 
   -- 5. the three ways to get the parts, when there is a part to make
+  tab = 2
   local ap = anyPart and ctx.approaches and ctx.approaches(r) or nil
   if ap and x.cost then
     head("Parts: three ways", "a craft      per hour")
@@ -820,6 +970,7 @@ local function buildPanel(r)
       end
     end
 
+    tab = 3
     head("Buy list", "pay up to, in all")
     if #w.segs == 0 then
       add({ left = DIM .. "Nothing to list: " .. ((stop and stop.why == "out") and (itemName(stop.n) .. " is not listed.") or "no price steps.") .. "|r" })
@@ -882,6 +1033,7 @@ local function buildPanel(r)
     end
   elseif x.cost ~= nil then
     -- no sale price, so no profit to walk: still a list of what the crafts buy
+    tab = 3
     head("Buy list", "in all")
     local qty = savedQty(r.id) or 1
     add({ left = "Crafts to make", c2 = tostring(qty), right = DIM .. "no sale price|r", qtyRow = true, qty = qty,
@@ -897,6 +1049,7 @@ local function buildPanel(r)
     add({ left = "Materials in all", right = money(floor(shop.cost + 0.5)) })
     add({ left = DIM .. "Nothing says what it sells for, so there is no profit to show.|r" })
   else
+    tab = 3
     head("Buy list")
     add({ left = DIM .. "A material has no price yet: scan this recipe's items first.|r" })
   end
@@ -1011,11 +1164,19 @@ end
 local function paintPanel()
   if not panel then return end
   local view = {}   -- the actions are buttons in the foot, not lines
+  local tabs = panel.large and panelMode == "recipe" and panelRecipe and NS.data().byId[panelRecipe]
+  if panel.lastRecipe ~= panelRecipe then panel.tab, panel.lastRecipe = 1, panelRecipe end
+  for i, b in ipairs(panel.tabs) do
+    if tabs then b:Show() b:Select(panel.tab == i) else b:Hide() end
+  end
   for _, row in ipairs(panelRows) do
-    if not row.button then view[#view + 1] = row end
+    if not row.button and (not tabs or not row.inspectorTab or row.inspectorTab == panel.tab) then
+      if row.heading then row.band = tabs and true or nil end
+      if not tabs or #view > 0 or row.left ~= "" then view[#view + 1] = row end
+    end
   end
   while #view > 0 and (view[#view].left or "") == "" and not view[#view].right do view[#view] = nil end
-  panel.list:SetTop((panelMode == "item" and panel.chartOn == true) and 64 or 0)   -- the price chart sits above the item's lines
+  panel.list:SetTop(tabs and 33 or ((panelMode == "item" and panel.chartOn == true) and 64 or 0))
   panel.list:SetRows(view)
 end
 
@@ -1081,7 +1242,7 @@ end
 local function fillPanel()
   if not (panel and panel:IsShown()) then return end
   local list, ok
-  local r = panelMode == "recipe" and panelRecipe and NS.data().byId[panelRecipe] or nil
+  local r = panelMode == "recipe" and NS.catalogRecipe(panelRecipe) or nil
   if panelMode == "item" and panelItem and NS.buildItemPanel then
     local lows
     ok, list, lows = pcall(NS.buildItemPanel, panelItem)
@@ -1098,6 +1259,14 @@ local function fillPanel()
       panel.chart:Hide()
       panel.chartNote:Hide()
     end
+  elseif r and r.reference then
+    ok, list = pcall(NS.referenceDetail, r)
+    panel.title:SetText("Catalog")
+    panelHeader(r.id, r.made > 0 and r.made or nil, r.name, r.prof .. " · Spell " .. r.id)
+    paintSkill(nil)
+    panel.chartOn = false
+    panel.chart:Hide()
+    panel.chartNote:Hide()
   elseif r then
     ok, list = pcall(buildPanel, r)
     local c = NS.state(r.prof)
@@ -1123,7 +1292,7 @@ local function fillPanel()
   end
   panelRows = ok and list or { { left = RED .. "The details hit an error:|r" }, { left = tostring(list) } }
   if not ok then NS.say("Details error: " .. tostring(list)) end
-  local recipe = panelMode ~= "item"
+  local recipe = panelMode ~= "item" and r and not r.reference
   for _, w in ipairs(panel.foot) do w:Show() end
   for _, w in ipairs(panel.recipeOnly) do
     if recipe then w:Show() else w:Hide() end
@@ -1150,7 +1319,7 @@ end
 -- What the foot's buttons act on: the recipe's product, or the item shown.
 local function panelItemID()
   if panelMode == "item" then return panelItem end
-  local r = panelRecipe and NS.data().byId[panelRecipe]
+  local r = NS.catalogRecipe(panelRecipe)
   return r and r.made > 0 and r.made or nil
 end
 
@@ -1201,6 +1370,15 @@ local function createPanel()
       empty = { icon = "Interface\\Icons\\INV_Misc_Note_01", title = "Nothing selected",
         text = "Click a recipe or an item in the list and its details show here: materials, where it sells, how many are worth making." } })
   p.list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -HEAD_H)
+  p.tabs, p.tab, p.large = {}, 1, false
+  for i, title in ipairs({ "Recipe", "Profit & parts", "Buy list" }) do
+    local b = UI.segment(p, title, 100, function()
+      p.tab, p.list.offset = i, 0
+      paintPanel()
+    end)
+    b:Hide()
+    p.tabs[i] = b
+  end
   -- every paint of the pane's own list (rows set, scrolled, resized) ends by putting the controls on their lines
   local paintList = p.list.Paint
   function p.list:Paint()
@@ -1253,6 +1431,12 @@ end
 function NS.detailLayout(page, w, h)
   if not panel then return end
   panel:SetSize(w, h)
+  panel.large = page.immersive and (page.key == "recipes" or page.key == "route") or false
+  panel.list:SetRowSize(nil)
+  for i, b in ipairs(panel.tabs) do
+    local x = floor((w - 6) * (i - 1) / 3)
+    UI.box(b, panel, x + 3, HEAD_H, floor((w - 6) * i / 3) - x - 1, 28)
+  end
   panel.barW = w - 8
   panel.skill:SetWidth(panel.barW)
   panel.name:SetWidth(w - 56)

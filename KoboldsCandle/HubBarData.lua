@@ -242,7 +242,7 @@ local function pageTrail(env)
   for _, c in ipairs(isTable(list) and list or {}) do
     if isTable(c) and c.text ~= nil then
       local cr = { text = tostring(c.text), current = c.current == true, page = true }
-      if not cr.current and str(c.kind) then cr.link = { kind = c.kind, id = c.id, variant = c.variant } end
+      if not cr.current and str(c.kind) then cr.link = { kind = c.kind, id = c.id, variant = c.variant, tab = c.tab } end
       cr.open = cr.link ~= nil
       if not cr.current then placeLevel(cr, c.kind, c.id, env) end
       out[#out + 1] = cr

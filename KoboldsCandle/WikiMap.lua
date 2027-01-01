@@ -373,15 +373,27 @@ end
 -- the creatures of a dungeon's boss rows (Dungeon.bossList's rows): the encounter numbers handed in, so the database's
 -- tie (KoboldDB.Compendium.bossNpc) is asked first, as on the dungeon page. -> { [boss name] = creature id }
 function WikiMap.bossCreatures(key, rows)
-  local names, encs = {}, {}
+  local names, encs, out = {}, {}, {}
+  local membersOf = NS.WikiDungeon and NS.WikiDungeon.membersOf
   for _, r in ipairs(isTable(rows) and rows or {}) do
     if type(r.name) == "string" then
-      names[#names + 1] = r.name
-      encs[r.name] = isTable(r.ids) and r.ids or r.id
+      -- Use the guide's encounter roster before falling back to exact names.
+      -- Several encounter titles differ from the primary creature's name.
+      local members = isFn(membersOf) and membersOf(r)
+      if members and members[1] then out[r.name] = members[1]
+      else
+        names[#names + 1] = r.name
+        encs[r.name] = isTable(r.ids) and r.ids or r.id
+      end
     end
   end
-  if #names == 0 then return {} end
-  return WikiMap.bossNpcs(names, WikiMap.dungeonMaps(key), encs)
+  if #names > 0 then
+    local found = WikiMap.bossNpcs(names, WikiMap.dungeonMaps(key), encs)
+    for name, id in pairs(found) do
+      if not (NS.Wiki and isFn(NS.Wiki.hidden) and NS.Wiki.hidden("creature", id)) then out[name] = id end
+    end
+  end
+  return out
 end
 
 -- -> the panel's model for the map shown. Plain data; a line is { head = text } or { text, link = { kind, id },
@@ -859,6 +871,8 @@ function WikiMap.embed(spec, rows, picks, title)
   local choice = picks.mapChoice or {}
   local group = choice.group
   local view = { zoom = tonumber(picks.mapZoom) or 1, rows = {}, title = title, door = choice.door,
+    -- The adjacent action list is built before the thumbnail draws.
+    canShow = liveMap() == true and (spec.map ~= nil or isTable(spec.art)),
     visit = NS.Wiki.visit(), floor = spec.floor, inside = choice.id }
   spec.embed = view
   local first, match
@@ -1037,7 +1051,6 @@ function WikiMap.thumb(frame, spec)
     m:Show(art or id, true)
     local view = spec.embed
     local marks = spec.marks or {}
-    if view then view.canShow = liveMap() == true and (spec.map or art) ~= nil end
     if (view or spec.preview or spec.profile) and (not m.model or m.model.kind ~= "map" or (art and not m:Art())) then
       call(m.frame, "Hide")
       call(t.btn, (spec.preview or spec.profile) and "Show" or "Hide")

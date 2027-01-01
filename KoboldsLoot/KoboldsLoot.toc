@@ -1,0 +1,25 @@
+## Interface: 16001
+## Title: Kobold's Loot
+## Notes: Runs, personal loot, monster kills and optional consumable costs. /kloot
+## Version: 0.3.1
+## X-License: GPL-3.0-or-later
+## IconTexture: Interface\Icons\INV_Misc_Candle_03
+## SavedVariablesPerCharacter: KoboldsLootDB
+## OptionalDeps: KoboldsShiny, Auctionator, KoboldDB_Quests, KoboldDB_Compendium
+
+Sessions.lua
+CreatureData.lua
+Runs.lua
+Supplies.lua
+Prices.lua
+Receipts.lua
+Client.lua
+Kit.lua
+Controls.lua
+Monsters.lua
+Dialogs.lua
+Popout.lua
+Lists.lua
+History.lua
+Dungeon.lua
+Window.lua

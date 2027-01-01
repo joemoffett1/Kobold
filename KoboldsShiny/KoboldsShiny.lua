@@ -15,6 +15,7 @@ local PROGRESS_EVERY = 25   -- items between progress lines
 local DAY_ZERO = 1577836800 -- 2020-01-01 00:00 UTC, the day origin the web page uses
 
 local AH = C_AuctionHouse
+local variants = KoboldsShinyVariants
 
 -- Cheapest first, so that if the server only sends a first page it is the page the ladder needs.
 -- Price is documented as 0; the fallback covers a client where the enum table is missing.
@@ -425,6 +426,7 @@ end
 
 local function readItems(itemKey, tiers)
   local n = AH.GetNumItemSearchResults(itemKey) or 0
+  local groups
   for i = 1, n do
     local r = AH.GetItemSearchResultInfo(itemKey, i)
     local qty = r and r.quantity or 0
@@ -434,9 +436,10 @@ local function readItems(itemKey, tiers)
       -- window shows the buyout undivided beside the quantity): the price is not divided by the quantity.
       -- not seen in game (an item one seller listed several times)
       addTier(tiers, r.buyoutAmount, qty)
+      if variants then groups = variants.search(groups, itemKey, r) end
     end
   end
-  return n, n == 0 or AH.HasFullItemSearchResults(itemKey)
+  return n, n == 0 or AH.HasFullItemSearchResults(itemKey), groups
 end
 
 -- "<day>;<total qty>;<price>:<qty>,..." - a flat string so the web page can read it with one regex.
@@ -496,7 +499,10 @@ local function advance(outcome, rows)
     -- No answer this time keeps the earlier reading (it carries its own day, and the price line says how old the
     -- oldest is): one lost search used to take every recipe using the item out of the routes. An item the client
     -- cannot load does not exist here, so it has no reading.
-    if outcome == "noload" then s.store.items[s.waiting] = nil end
+    if outcome == "noload" then
+      s.store.items[s.waiting] = nil
+      if s.store.deVariants then s.store.deVariants[s.waiting] = nil end
+    end
     if lastRun and lastRun.ids == s.ids then lastRun.state[s.waiting] = "timeout" end
   end
   if outcome == "timeout" then
@@ -516,10 +522,12 @@ local function advance(outcome, rows)
   end
 end
 
-local function record(itemID, tiers, full, outcome, rows)
+local function record(itemID, tiers, full, outcome, rows, groups)
   local s = scan
   local text, total, low = encode(s.day, tiers)
   s.store.items[itemID] = text
+  if variants then variants.save(s.store, itemID, groups, s.day, encode, tiers) end
+  if s.store.deMin then s.store.deMin[itemID] = nil end
   -- one reading per item and day for the price history (Sales.lua, which loads after this file)
   if type(KoboldsShinyHistory) == "table" and KoboldsShinyHistory.record then
     pcall(KoboldsShinyHistory.record, s.store, itemID, s.day, low, total)
@@ -587,9 +595,9 @@ local function step()
     -- Last look before giving up, in case results arrived without the event we were waiting for.
     local tiers = {}
     local nc, fullC = readCommodity(s.waiting, tiers)
-    local ni, fullI = readItems(s.key, tiers)
+    local ni, fullI, groups = readItems(s.key, tiers)
     if nc + ni > 0 then
-      record(s.waiting, tiers, fullC and fullI, "lastlook", nc + ni)
+      record(s.waiting, tiers, fullC and fullI, "lastlook", nc + ni, groups)
     else
       advance("timeout", 0)   -- nothing stored: a timeout is "unknown", not "no listings"
     end
@@ -721,7 +729,7 @@ end
 -- ... } in any order; an empty list is "none listed". Nothing is saved while a scan is going: the
 -- results the client holds then are the scan's. Returns saved, changed (the text differs from the one before).
 -- The caller decides which items are worth saving and tells Kobold that prices moved.
-function KoboldsShinyScan_SaveLadder(itemID, tiers)
+function KoboldsShinyScan_SaveLadder(itemID, tiers, groups, itemKey)
   if scan or quick then return false, false end
   if type(itemID) ~= "number" or itemID <= 0 or type(tiers) ~= "table" then return false, false end
   local map = {}
@@ -730,9 +738,23 @@ function KoboldsShinyScan_SaveLadder(itemID, tiers)
     if price and qty and price > 0 and qty > 0 then addTier(map, math.ceil(price), math.floor(qty)) end
   end
   local store, day = realmStore(), today()
-  local text, total, low = encode(day, map)
-  local changed = store.items[itemID] ~= text
+  local suffix = itemKey and tonumber(itemKey.itemSuffix) or 0
+  local text, total, low, partial
+  if suffix ~= 0 then
+    if not variants or (next(map) and not groups) then return false end
+    text, total, low, partial = variants.replaceRoll(store, itemID, suffix, groups, day, encode)
+  else
+    text, total, low = encode(day, map)
+  end
+  local changed = store.items[itemID] ~= text or (store.deMin and store.deMin[itemID]) == true
+    or groups ~= nil or (store.deVariants and store.deVariants[itemID] ~= nil) or false
   store.items[itemID] = text
+  if variants and suffix == 0 then variants.save(store, itemID, groups, day, encode, map) end
+  if itemKey and KoboldsShinyNS and KoboldsShinyNS.deCanPrice and KoboldsShinyNS.deCanPrice(itemID) then
+    store.deExtra = store.deExtra or {}
+    store.deExtra[itemID] = true -- a later complete market scan can see that the last copy sold
+  end
+  if store.deMin then store.deMin[itemID] = partial or nil end
   if type(KoboldsShinyHistory) == "table" and KoboldsShinyHistory.record then
     pcall(KoboldsShinyHistory.record, store, itemID, day, low, total)
   end
@@ -829,9 +851,26 @@ local function knownItems()
       end
     end
   end
-  local set = {}
-  for _, id in ipairs(ids) do set[id] = true end
-  return ids, set, gear
+  -- The profession index is shared. Keep discoveries local to this scan and auction house.
+  local all, set, equipment = {}, {}, {}
+  for i, id in ipairs(ids) do all[i], set[id] = id, true end
+  for id in pairs(gear) do equipment[id] = true end
+  return all, set, equipment
+end
+
+local function includeGear(q, id)
+  if q.known[id] then q.gear[id] = true return true end
+  q.known[id], q.gear[id], q.extra[id] = true, true, true
+  q.all[#q.all + 1] = id
+  return true
+end
+
+local function discover(q, id)
+  if q.known[id] then return true end
+  if q.unknownIds[id] or not (KoboldsShinyNS and KoboldsShinyNS.deCanPrice) then return false end
+  local valid, pending = KoboldsShinyNS.deCanPrice(id)
+  if valid then return includeGear(q, id) end
+  return false, pending
 end
 
 -- True only when the client says the item's data is loaded (isCached above answers true when it cannot tell).
@@ -929,6 +968,8 @@ local function qfinish(reason)
   if q.done > 0 then
     q.store.day = q.day
     q.store.time = time()
+    q.store.deRead = { at = q.store.time, browse = q.browse and true or nil,
+      partial = q.done < #q.ids or q.unread > 0 or (q.browse and (not q.full or q.foreign > 0)) or nil }
   end
   if type(KoboldsShinyDB) == "table" then
     KoboldsShinyDB.lastScan = stampHouse({ done = q.done, total = #q.ids, found = q.found, empty = q.empty, timeouts = q.left, time = time(),
@@ -992,8 +1033,12 @@ local function absorb(q, list)
     local id = type(key) == "table" and key.itemID or nil
     if type(id) == "number" and id > 0 then
       local k = id .. ":" .. tostring(key.itemLevel or 0) .. ":" .. tostring(key.itemSuffix or 0) .. ":" .. tostring(key.battlePetSpeciesID or 0)
-      if not q.keys[k] then q.nkeys = q.nkeys + 1 end
-      q.keys[k] = { id, tonumber(r.minPrice) or 0, tonumber(r.totalQuantity) or 0 }
+      if not q.keys[k] then
+        q.nkeys = q.nkeys + 1
+        if not q.known[id] then discover(q, id) end
+      end
+      q.keys[k] = { id, tonumber(r.minPrice) or 0, tonumber(r.totalQuantity) or 0, key, r.itemName,
+        r.itemLink or r.sampleItemLink or r.appearanceLink }
     end
   end
 end
@@ -1032,6 +1077,7 @@ local function beginSave(q)
         fitOf[id] = fits
         if fits == false then q.foreign = q.foreign + 1 end
       end
+      if not q.known[id] and fits ~= false then discover(q, id) end
       if q.known[id] and not (q.gear[id] or fits == true) then
         if not other[id] then
           other[id] = true
@@ -1045,6 +1091,11 @@ local function beginSave(q)
         end
         b.qty = b.qty + qty
         if low > 0 and (b.low == nil or low < b.low) then b.low = math.ceil(low) end
+        if variants and low > 0 and qty > 0 then
+          local key, name, link = variants.identify(id, e[6], e[5], e[4])
+          if key then b.groups = variants.add(b.groups, key, name, link, math.ceil(low), qty, true, tonumber(e[4].itemSuffix))
+          else b.unresolvedLow = math.min(b.unresolvedLow or math.ceil(low), math.ceil(low)) end
+        end
       elseif not other[id] then
         other[id] = true
         q.unknown = q.unknown + 1
@@ -1175,11 +1226,32 @@ end
 local function readRow(q, i)
   -- returns: name, texture, count, qualityID, usable, level, levelType, minBid, minIncrement, buyoutPrice, bidAmount,
   -- highBidder, bidderFullName, owner, ownerFullName, saleStatus, itemID, hasAllInfo
-  local ok, _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = pcall(AH.GetReplicateItemInfo, i)
-  if not ok then
-    return true
-  end
+  local ok, name, _, count, quality, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = pcall(AH.GetReplicateItemInfo, i)
+  if not ok then return false end
   if type(itemID) ~= "number" or itemID <= 0 or type(count) ~= "number" or count <= 0 then return false end
+  if type(buyout) == "number" and buyout > 0 and not q.known[itemID] and not q.unknownIds[itemID] then
+    local _, pending = discover(q, itemID)
+    -- The replicated quality can rule out a retry for an unknown common item. Actual
+    -- gear facts, when present, take priority over placeholders in a partially filled row.
+    local possible = type(quality) ~= "number" or (quality >= 2 and quality <= 4)
+    if pending and possible and (not q.pendAt or GetTime() - q.pendAt < PENDING_WAIT) then return false end
+  end
+  if variants and q.gear[itemID] and type(buyout) == "number" and buyout > 0 then
+    local link
+    if type(AH.GetReplicateItemLink) == "function" then
+      local got, value = pcall(AH.GetReplicateItemLink, i)
+      if got then link = value end
+    end
+    local key, label, exact = variants.identify(itemID, link, name)
+    if key == "?" and AH.GetReplicateItemLink and not q.pendAt then
+      if not q.loadRoll[itemID] then
+        q.loadRoll[itemID] = true
+        if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+      end
+      return false -- one delayed retry before recording this buyout as an unknown suffix
+    end
+    if key then q.variants[itemID] = variants.add(q.variants[itemID], key, label, exact, math.ceil(buyout / count), count) end
+  end
   q.rows = q.rows + 1
   if type(buyout) ~= "number" or buyout <= 0 then
     q.noBuyout = q.noBuyout + 1   -- bid only: no price anyone can simply pay
@@ -1204,28 +1276,45 @@ local function readRow(q, i)
 end
 
 local function saveOne(q, id)
+  if q.extra[id] then
+    q.store.deExtra = q.store.deExtra or {}
+    q.store.deExtra[id] = true
+  end
   if q.browse then
     local b = q.browse[id]
     local qty, low = b and b.qty or 0, b and b.low or nil
     local tiers = (low and qty > 0) and 1 or 0
     local old = parseReading(q.store.items[id])
-    -- A reading of today with more tiers knows more than a browse row does; so does today's full one-tier
-    -- ladder that says the same price and number.
-    if old and old.day == q.day and (old.n > tiers
-        or (old.n == 1 and tiers == 1 and old.sum == old.total and old.low == low and old.total == qty)) then
+    -- Do not offer yesterday's or even this morning's cheap copies when a complete
+    -- browse has just contradicted them. An unfinished page cannot retire siblings.
+    local incomplete = not q.full or q.foreign > 0
+    local same = old and old.n > 0 and old.low == low and old.total == qty and old.sum == old.total
+    local keep = old and old.day == q.day and (same or (incomplete and old.n > 0))
+    if keep then
       q.kept = q.kept + 1
       settle(q, id, (old.n > 0 or old.total > 0) and "found" or "empty")
     else
       -- ONE unit at the cheapest price; the number listed is the total. Not a ladder, and it does not look like one.
       q.store.items[id] = int(q.day) .. ";" .. int(qty) .. ";" .. (tiers == 1 and (int(low) .. ":1") or "")
+      q.store.deMin = q.store.deMin or {}
+      q.store.deMin[id] = tiers == 1 or nil
       saveHistory(q, id, tiers == 1 and low or 0, qty)
       settle(q, id, qty > 0 and "found" or "empty")
+    end
+    if variants and not (keep and incomplete) then
+      if b and b.groups then
+        variants.save(q.store, id, b.groups, q.day, encode, nil, qty, b.unresolvedLow)
+      elseif q.store.deVariants and q.store.deVariants[id] and not keep then
+        q.store.deVariants[id] = nil
+      end
     end
   else
     local tiers = q.tiers[id]
     if tiers or q.unread == 0 then
       local text, total, low = encode(q.day, tiers or {})
       q.store.items[id] = text
+      if variants then variants.save(q.store, id, q.variants[id], q.day, encode, tiers) end
+      if q.store.deMin then q.store.deMin[id] = nil end
       saveHistory(q, id, low, total)
       settle(q, id, total > 0 and "found" or "empty")
     else
@@ -1392,11 +1481,16 @@ function Q.start(mode)
   local label = mode == "quick" and QUICK_LABEL or GEAR_LABEL
   local q = {
     mode = mode, phase = mode == "quick" and "wait" or "bsend", started = GetTime(), lastMove = GetTime(), sentAt = GetTime(), day = today(), store = store, label = label,
-    all = ids, known = known, gear = gear,
+    all = ids, known = known, gear = gear, extra = {},
+    variants = {}, loadRoll = {},
     n = 0, pos = 0, tiers = {}, pending = {}, rows = 0, noBuyout = 0, unknown = 0, unknownRows = 0, unknownIds = {}, unread = 0,
     browse = nil, keys = {}, nkeys = 0, page = 0, stale = 0, full = false, unchecked = 0, loadPos = 1, foreign = 0, skipped = 0,
     ids = {}, spos = 1, done = 0, found = 0, empty = 0, kept = 0, left = 0, sells = 0,
   }
+  -- Include previous discoveries so a complete scan can retire sold-out listings.
+  for id in pairs(store.deExtra or {}) do
+    if type(id) == "number" and id > 0 then includeGear(q, id) end
+  end
   quick = q
   lastRun = { ids = {}, label = label, total = 0, done = 0, running = true, started = time(), state = {}, quick = true, note = "" }
   q.run = lastRun
@@ -1509,9 +1603,10 @@ function handlers.ITEM_SEARCH_RESULTS_UPDATED(itemKey)
   local itemID = type(itemKey) == "table" and itemKey.itemID or nil
   if scan and scan.waiting and itemID == scan.waiting then
     local tiers = {}
-    -- Read with the key the client reported: it may carry an item level or suffix ours does not.
-    local n, full = readItems(itemKey, tiers)
-    record(itemID, tiers, full, "item", n)
+    -- A simultaneous search for one suffix cannot answer a scan for the entire item.
+    if (tonumber(itemKey.itemSuffix) or 0) ~= (tonumber(scan.key and scan.key.itemSuffix) or 0) then return end
+    local n, full, groups = readItems(itemKey, tiers)
+    record(itemID, tiers, full, "item", n, groups)
   elseif scan and itemID and scan.lateFrom[itemID] then
     noteLate(itemID, "item", AH.GetNumItemSearchResults(itemKey) or 0)
   end
@@ -1523,6 +1618,15 @@ function handlers.REPLICATE_ITEM_LIST_UPDATE() Q.onReplicate() end
 function handlers.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED() Q.onBrowse(nil) end
 function handlers.AUCTION_HOUSE_BROWSE_RESULTS_ADDED(added) Q.onBrowse(added) end
 function handlers.AUCTION_HOUSE_BROWSE_FAILURE() Q.onBrowseFailure() end
+
+function handlers.ITEM_KEY_ITEM_INFO_RECEIVED(itemID)
+  local N = KoboldsShinyNS
+  if not (variants and N and N.deGearInfo and KoboldsShinyDB and type(itemID)=="number") then return end
+  if variants.resolve(KoboldsShinyHouse.peek(KoboldsShinyDB.realms),itemID) then
+    N.bump()
+    if KoboldsShinyFrame and KoboldsShinyFrame:IsShown() then N.refresh() end
+  end
+end
 
 local frame = CreateFrame("Frame")
 frame:SetScript("OnEvent", function(_, event, ...)

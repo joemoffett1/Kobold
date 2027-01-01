@@ -12,9 +12,13 @@ local function change(ctx, key, value)
   end
 end
 
-local function filter(ctx, key, hint)
+local function filter(ctx, key, hint, section)
   return {value=ctx.state[key] or "", placeholder=hint,
-    change=function(text) change(ctx,key,text)() end}
+    change=function(text)
+      -- While drops load, keep the provisional tab only if the player uses it.
+      if section then ctx.state.section=section end
+      change(ctx,key,text)()
+    end}
 end
 
 -- Keep classification metadata only while the original directory remains cached.
@@ -86,9 +90,12 @@ local function atlas(ctx,m,env)
     local suffix=range and range.lo and ("   "..W.levels(range.lo,range.hi)) or ""
     ui.title:SetText((s.zone or "All zones")..suffix)
     ui.open:SetText(s.map and "Open zone ›" or "Choose zone ›")
+    -- The pooled footer outlives the directory. Keep only navigation callbacks,
+    -- otherwise it also holds the entire creature index through ctx.model.
+    local activate,refresh=ctx.activate,ctx.refresh
     ui.activate=function()
-      if s.map then ctx.activate({kind="place",id=s.map})
-      else change(ctx,"choosing",true)() end
+      if s.map then activate({kind="place",id=s.map})
+      else s.choosing,s.scroll=true,0 refresh() end
     end
     NS.CompendiumHomeMap.draw(ui.world,w,h-31,data,ctx)
   end}
@@ -313,7 +320,8 @@ local function directory(ctx)
        and (not s.lo or hi and hi>=s.lo) and (not s.hi or lo and lo<=s.hi)
        and (not s.lo or not s.hi or s.lo<=s.hi)
        and (not level or not s.near or (lo and hi and hi>=level-2 and lo<=level+2))
-       and (contains(r.name,q) or contains(role,q) or contains(info.kind,q) or contains(info.family,q) or tostring(r.id)==q) then
+       and (contains(r.name,q) or contains(role,q) or contains(info.kind,q) or contains(info.family,q)
+         or contains(s.zone or r.zone,q) or tostring(r.id)==q) then
       counts["All types"]=counts["All types"]+1
       if group=="Both" then
         counts[info.H],counts[info.A]=counts[info.H]+1,counts[info.A]+1
@@ -354,10 +362,56 @@ local function waypoint(ctx,pt)
   end
 end
 
-local function detail(ctx,p)
+-- A fixed portrait stays outside both scrolling areas. Some creatures have no
+-- model in the client, so keep the location full-width until a file arrives.
+local function portrait(host,width,_,d)
+  local skin=NS.Skin
+  local call=skin.call
+  local card=rawget(host,"portrait")
+  if not card then
+    card={title=skin.text(host,"pgBody",{1,.84,.53})}
+    host.portrait=card
+    local ok,model=pcall(CreateFrame,"PlayerModel",nil,host)
+    if ok and model then
+      card.model=model
+      call(model,"EnableMouse",false)
+      call(model,"SetPoint","TOPLEFT",host,"TOPLEFT",4,-2)
+      call(model,"SetSize",44,41)
+      call(model,"SetScript","OnModelLoaded",function()
+        if card.actor then card.layout() end
+      end)
+      call(host,"SetScript","OnHide",function()
+        card.actor=nil
+        call(model,"ClearModel")
+        call(model,"Hide")
+      end)
+    end
+    card.layout=function()
+      local _,file=call(card.model,"GetModelFileID")
+      local visible=tonumber(file) and tonumber(file)>0
+      local left=visible and 53 or 12
+      call(card.model,"SetAlpha",visible and 1 or 0)
+      call(card.title,"ClearAllPoints")
+      call(card.title,"SetPoint","TOPLEFT",host,"TOPLEFT",left,-1)
+      call(card.title,"SetSize",card.width-left-9,42)
+    end
+  end
+  card.width=width
+  call(card.title,"SetText",d.title)
+  if card.model and card.actor~=d.actor then
+    call(card.model,"ClearModel")
+    card.actor=d.actor
+    call(card.model,"Show")
+    call(card.model,"SetCreature",card.actor)
+  end
+  card.layout()
+  return 45
+end
+
+local function detail(ctx,p,section)
   local chosen=ctx.state.point or p.point or 1
   local pt=p.points[chosen] or p.points[1]
-  local d={title=pt and pt.zone or "Location unknown", lines={}}
+  local d={title=pt and pt.zone or "Location unknown", lines={},header=portrait,actor=ctx.id}
   if pt then
     d.map={profile=true,visit=W.visit(),map=pt.map,zone=pt.zone,label=pt.zone,marks=pt.marks,
            point=pt.id,x=pt.x,y=pt.y}
@@ -365,7 +419,7 @@ local function detail(ctx,p)
     d.lines[2]={label="Spawns",value=tostring(pt.count or "—")}
     if #p.points>1 then
       d.lines[3]={label="Next spawn",value=chosen.." / "..#p.points,action=function()
-        ctx.state.point=chosen%#p.points+1
+        ctx.state.section,ctx.state.point=section,chosen%#p.points+1
         if ctx.state.section=="Kin" then
           ctx.state.kinMap=p.points[ctx.state.point].map
           ctx.state.scroll=0
@@ -396,23 +450,65 @@ local function detail(ctx,p)
   return d
 end
 
-local function drops(ctx,p,m,questOnly)
-  local q=string.lower(ctx.state.dropQuery or "")
-  m.filter=filter(ctx,"dropQuery",questOnly and "Item, source or quest" or "Item, type or source")
+local function clearDropFilter(s)
+  s.dropKind,s.dropQuery,s.dropExact,s.dropTarget,s.dropReturn=nil,nil,nil,nil,nil
+  s.dropReveal=nil
+  s.shellCursor,s.shellTarget,s.shellQuery,s.scroll=nil,nil,nil,0
+end
+
+local function dropSearch(ctx,m)
   local s=ctx.state
+  m.filter={value=s.dropQuery or "",placeholder="Item, type, source or quest",change=function(text)
+    if (s.dropQuery or "")==text then return end
+    if (s.dropQuery or "")=="" then
+      s.dropReturn={scroll=s.scroll,cursor=s.shellCursor,key=s.shellTarget}
+    end
+    s.dropExact,s.dropTarget,s.dropQuery,s.scroll=nil,nil,text,0
+    if text=="" and s.dropReturn then
+      local old=s.dropReturn
+      s.scroll,s.shellCursor,s.shellTarget,s.shellQuery=old.scroll,old.cursor,old.key,""
+      s.dropReturn=nil
+    end
+    ctx.refresh()
+  end}
+end
+
+local function drops(ctx,p,m,questOnly)
+  local s=ctx.state
+  local q=string.lower(s.dropQuery or "")
+  local group=p.roles.Drops
+  local data=group and group.acquisition
+  m.pins=data and data.pins or {}
+  local needs={}
+  for _,pin in ipairs(m.pins) do needs[pin.item]=needs[pin.item] or pin end
+  m.dropKind=s.dropKind or "all"
+  dropSearch(ctx,m)
   m.rowHeight=ctx.small and 21 or 23
   m.columns={column(ctx,"Item","label",4.4,"rate",true),column(ctx,"Kind","kind",1.9,"rate",true),
     column(ctx,"Source","how",1.7,"rate",true),column(ctx,"Chance","rate",1.65,"rate",true)}
   if not questOnly then
     m.tabs[#m.tabs+1]={label=s.flat and "Group drops" or "Flat list",active=s.flat,action=change(ctx,"flat",not s.flat)}
+    if data and data.filters and #data.filters>1 then
+      for i,f in ipairs(data.filters) do
+        if f.key==m.dropKind then
+          local nextKey=data.filters[i%#data.filters+1].key
+          m.tabs[#m.tabs+1]={label="Type · "..f.name,count=f.count,active=f.key~="all",action=function()
+            s.dropKind,s.dropReturn,s.dropTarget,s.scroll=nextKey,nil,nil,0
+            s.shellCursor=nil
+            ctx.refresh()
+          end}
+          break
+        end
+      end
+    end
   end
   m.tabs[#m.tabs+1]={label="Reset",action=function()
-    s.order,s.desc,s.flat,s.dropQuery=nil,nil,nil,nil
-    change(ctx,"scroll",0)()
+    s.order,s.desc=nil,nil
+    clearDropFilter(s)
+    ctx.refresh()
   end}
-  local group=p.roles.Drops
   local seen,groups={},{}
-  local env=questOnly and NS.WikiQuest.env()
+  local env=(questOnly or q~="") and NS.WikiQuest and NS.WikiQuest.env()
   if questOnly then m.detail={title="Quest uses",key="quests:"..q,lines={}} end
   for _,r in ipairs(group and group.rows or {}) do
     local quest=r.relatedID or r.quest or r.class==12 or (r.quests and r.quests.ids and r.quests.ids[1])
@@ -424,11 +520,15 @@ local function drops(ctx,p,m,questOnly)
     kind=kind and (kind:match(", (.+)") or kind) or (r.class==12 and "Quest" or r.type or "—")
     local rate=not r.pool and tonumber(r.chance) or nil
     if rate and (rate<0 or rate>100) then rate=nil end
-    local cat=r.how=="skin" and 4 or r.how=="pick" and 5 or r.how and r.how~="kill" and 6
+    local need=needs[r.item]
+    local cat=need and 0 or r.how=="skin" and 4 or r.how=="pick" and 5 or r.how and r.how~="kill" and 6
       or r.class==12 and 3 or r.world and rate and rate>=0 and rate<2 and 2 or 1
-    local source=({"Ordinary drops","World drops","Quest items","Skinning","Pickpocket","Gathering"})[cat]
+    local source=need and "Quest needs" or ({"Ordinary drops","World drops","Quest items","Skinning","Pickpocket","Gathering"})[cat]
     local match=contains(name,q) or contains(kind,q) or contains(how,q) or contains(source,q)
-    if questOnly and quest and not match then
+      or contains(r.search,q) or contains(r.related,q) or contains(r.item,q)
+    if s.dropExact and not questOnly then
+      match=r.compactMatch
+    elseif quest and not match then
       local function matchesQuest(id)
         return id and not W.hidden("quest",id,env) and
           (tostring(id)==q or contains(NS.Model.taggedName(id,env),q))
@@ -438,7 +538,7 @@ local function drops(ctx,p,m,questOnly)
         if match or matchesQuest(id) then match=true break end
       end
     end
-    if (not questOnly or quest) and match then
+    if (questOnly and quest or not questOnly and (m.dropKind=="all" or r.belongs and r.belongs[m.dropKind])) and match then
       if questOnly then
         local ids=seen[r.item] or {}
         seen[r.item]=ids
@@ -458,14 +558,21 @@ local function drops(ctx,p,m,questOnly)
         link(r.relatedID)
       end
       local pct=rate and (tostring(rate).."%") or "Unknown"
+      local progress=need and (tostring(need.have or "?").."/"..tostring(need.need or "?"))
+      local target=s.dropTarget
+      local selected=target and target.item==r.item and (not target.how or target.how==r.how)
+        and (not target.quest or target.quest==r.quest) and (not target.group or target.group==r.group)
+        and (not target.difficulty or target.difficulty==r.difficulty)
       local key=r.key or table.concat({r.item,r.how or how,r.spell or "",r.quest or ""},":")
       local item=wi and wi.record(r.item)
       local quality=r.quality or (head and head.quality)
       local colour=quality and NS.Skin and {NS.Skin.qualityColour(quality)} or nil
       m.rows[#m.rows+1]={key=key,label=name,item=r.item,icon={item=r.item,fallback=item and item.icon},colour=colour,
         kind=kind,how=how,category=cat,source=source,progress=rate and rate/100,action={kind="item",id=r.item,source={holder="creature",id=ctx.id,how=r.how}},
-        itemNote=source.." · "..how.." · "..pct,
-        tip={name,source,how.." · "..pct,r.related or ""},cells={kind,how,pct},rate=rate}
+        itemNote=source.." · "..how.." · "..pct..(need and (" · "..(need.title or "Quest").." "..progress) or ""),
+        method=r.how,pool=r.pool,relatedID=r.relatedID,need=need,selected=selected,
+        cellActions=need and {{kind="quest",id=need.quest}},
+        tip={name,source,how.." · "..pct,r.related or ""},cells={progress or kind,how,pct},rate=rate}
     end
   end
   if questOnly then
@@ -487,11 +594,20 @@ local function drops(ctx,p,m,questOnly)
       bucket[#bucket+1]=r
     end
     m.rows={}
-    for i=1,6 do
+    for i=0,6 do
       local list=buckets[i]
       if list then
         m.rows[#m.rows+1]={label=list[1].source.."   "..#list,colour={1,.78,.35},key="group:"..i,header=true}
         for _,r in ipairs(list) do m.rows[#m.rows+1]=r end
+      end
+    end
+  end
+  if s.dropReveal and not p.loading then
+    for i,row in ipairs(m.rows) do
+      if row.selected then
+        s.scroll=math.max(0,i-3)*m.rowHeight
+        s.dropReveal=nil
+        break
       end
     end
   end
@@ -590,6 +706,15 @@ end
 local function creature(ctx)
   local p,s=ctx.model.profile,ctx.state
   if not p then return NS.CompendiumModel.make(ctx) end
+  local data=p.roles.Drops and p.roles.Drops.acquisition
+  if data and data.compactKey and data.compact~=s.dropHandoff then
+    local pick=data.compact
+    clearDropFilter(s)
+    s.dropHandoff,s.section,s.flat=pick,"Drops",true
+    s.order,s.desc,s.dropKind,s.dropQuery=nil,nil,pick.kind,pick.query
+    s.dropExact=pick.query and pick.query~=""
+    if pick.item then s.dropTarget,s.dropReveal=pick,true end
+  end
   local section=s.section
   if not section then
     if (ctx.tab=="Drops" or ctx.tab=="Quests" or ctx.tab=="Abilities" or ctx.tab=="Locations")
@@ -601,8 +726,12 @@ local function creature(ctx)
     end
   end
   section=section or "Drops"
-  local m={title=ctx.model.title,subtitle=p.line,detail=detail(ctx,p),tabs={},rows={},
+  local m={title=ctx.model.title,subtitle=p.line,detail=detail(ctx,p,section),tabs={},rows={},
     icon=face(p.role,"Monsters"),detailLeft=true,detailWidth=.34}
+  if not p.roles.Drops and NS.WikiData then
+    local f=NS.WikiData.creature(ctx.id,{side=WC.side()})
+    if f and f.wait and f.wait.drops then m.subtitle=(m.subtitle or "").." · Reading drops…" end
+  end
   local map=m.detail.map and m.detail.map.map
   for _,name in ipairs({"Drops","Kin","Quest items","Locations","Quests","Abilities"}) do
     if name=="Kin" and map then
@@ -618,7 +747,7 @@ local function creature(ctx)
   if section=="Kin" and map then
     kin(ctx,m,map)
   elseif section=="Locations" then
-    m.filter=filter(ctx,"locationQuery","Search zones or coordinates")
+    m.filter=filter(ctx,"locationQuery","Search zones or coordinates",section)
     local query=string.lower(s.locationQuery or "")
     m.columns={{label="Zone",width=3},{label="Coordinates",width=2}}
     for i,pt in ipairs(p.points) do
@@ -626,7 +755,7 @@ local function creature(ctx)
         local show=waypoint(ctx,pt)
         m.rows[#m.rows+1]={key="point:"..i,label=pt.zone,cells={pt.at},selected=i==(s.point or p.point or 1),
           preview=show,tip=show and {pt.zone,pt.at,"Right-click to show on map"},
-          action=function() s.point=i ctx.refresh() end}
+          action=function() s.section,s.point=section,i ctx.refresh() end}
       end
     end
     m.empty=query~="" and "No matching spawns." or "No recorded spawns."
@@ -635,7 +764,7 @@ local function creature(ctx)
   else
     local role=p.roles[section]
     local casts={}
-    m.filter=filter(ctx,section.."Query","Search "..string.lower(section))
+    m.filter=filter(ctx,section.."Query","Search "..string.lower(section),section)
     local query=string.lower(s[section.."Query"] or "")
     if section=="Abilities" then
       m.columns={{label="Spell",width=3},{label="School",width=2},{label="Cast",width=1}}
@@ -673,3 +802,24 @@ NS.Redesign.register("Creatures", function(ctx)
   if ctx.kind=="creatures" then return directory(ctx) end
   return creature(ctx)
 end)
+
+-- The set of held quests can stay the same while objective counts change.
+-- Coalesce updates, and never repaint a different visit after navigation.
+if NS.on and NS.after then
+  local pending
+  local function refreshNeeds()
+    local entry=W.current()
+    if not entry or (entry.kind~="creature" and entry.kind~="item") or not NS.Compendium.shown() then return end
+    local visit=W.visit()
+    if pending==visit then return end
+    pending=visit
+    if not NS.after(.15,function()
+      if pending~=visit then return end
+      pending=nil
+      if visit==W.visit() and NS.Compendium.shown() then W.refresh() end
+    end) then pending=nil end
+  end
+  for _,event in ipairs({"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN"}) do
+    NS.on(event,refreshNeeds)
+  end
+end

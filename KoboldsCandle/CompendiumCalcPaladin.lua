@@ -1,5 +1,5 @@
--- Paladin, trait tree 1100. Values from talent.jsonl, spell_text.jsonl and
--- spell_effect.jsonl. The legacy talent tab has different names and caps.
+-- Paladin, trait tree 1100. Values from the hotfixed talent, spell_text and
+-- spell_effect tables. The legacy talent tab has different names and caps.
 local NS=KoboldsCandleNS
 local get=NS.CompendiumSpellData.get
 local floor=math.floor
@@ -61,11 +61,61 @@ local function command(r,i,m,rank)
     r.notes[#r.notes+1]="The 29% spell power bonus to the weapon proc is unverified."
   end
 end
+-- Spell 1328548 supplies the three caps, in tooltip order. The published
+-- Forever combat-log observations (EV-0267) support a flat add before
+-- healing modifiers and a level share for downranked Holy / Flash of
+-- Light. The same share for lower Holy Shock ranks remains an estimate.
+local oathSlot={[635]=1,[19750]=2,[20473]=3}
+local function oathCap(base,level)
+  local oath=get(1328548)
+  local e=oath.effects[oathSlot[base]]
+  return e.base_points+(level-oath.base_level)*e.points_per_level
+end
+local function oathBonus(base,i,rank)
+  local level=i.level or rank.spell_level
+  local cap=oathCap(base,level)
+  local share=math.max(0,math.min(1,(rank.spell_level+32-level)/20))
+  return cap*share,share
+end
+local function oathControl(list,base)
+  local oath=get(1328548)
+  local shock=base==20473
+  list[#list+1]={
+    id="oath",label=oath.name,icon=oath.icon,max=1,
+    effect="Your Oath adds healing to one sworn ally. Lower-rank scaling is estimated.",
+    describe=function(sim)
+      local bonus,share=oathBonus(base,sim.inputs,sim.raw)
+      if shock then
+        for _,option in ipairs(sim.modifiers) do
+          if option.id=="shockAlly" and option.points==0 then return "Requires Friendly target" end
+        end
+      end
+      return "+"..round(bonus).." healing"..(share<1 and " (rank estimate)" or " on the sworn ally")
+    end,
+    apply=function(m,n,i,rank)
+      if n==0 then return end
+      m.oath,m.oathShare=oathBonus(base,i,rank)
+      -- Holy Shock chooses a healing or damage child only after evaluation.
+      if not shock then m.amountFlat=(m.amountFlat or 0)+m.oath end
+    end,
+  }
+end
+local function oathNote(r,i,m)
+  if m.oath then
+    r.notes[#r.notes+1]="Oath of Light +"..round(m.oath).." healing before bonuses"..
+      (m.oathShare<1 and " (estimated lower-rank share)." or ".")
+  end
+end
 local function shock(r,i,m,rank)
   local damage,heal=rank.description:match("%$(%d+)s1.-%$(%d+)s1")
   local healing=m.shockAlly
   local amount=healing and (m.healingLight or 0) or (m.amountPct or 0)
-  child(r,i,{amountPct=amount,powerPct=m.powerPct},tonumber(healing and heal or damage))
+  child(r,i,{amountPct=amount,powerPct=m.powerPct,amountFlat=healing and m.oath or nil,
+    damagePct=not healing and m.damagePct or nil},
+    tonumber(healing and heal or damage))
+  r.yards=healing and rank.range_max_friend or rank.range_max
+  if healing then oathNote(r,i,m)
+  elseif m.oath then r.notes[#r.notes+1]="Oath of Light requires a friendly target." end
   if healing and m.vigil then r.cooldown=0 end
 end
 local function ground(r,i,m,rank)
@@ -126,12 +176,36 @@ end
 local function shield(r,i,m,rank)
   local block,hit=rank.effects[1],rank.effects[2]
   local total=round((hit.base_points+power(i,m)*hit.sp_coefficient)*scale(m))
-  set(r,"Per block",hit.base_points,total,"+"..block.base_points.."% block · "..total.." Holy per block","8% per block")
+  set(r,"Per block",hit.base_points,total,"+"..block.base_points.."% block · "..total.." Holy per block",
+    (hit.sp_coefficient*100).."% per block")
 end
 
 -- Utility spells need their own quantity rather than the first numeric aura
 -- or triggered cost. These describe the outcome for a single beneficiary.
 local utility={
+  [1328548]=function(r,i,m,rank)
+    local level=i.level or 1
+    local duration=rank.duration_ms/3600000 .." hr"
+    set(r,"Duration",duration,duration,"Holy Light +"..round(oathCap(635,level))..
+      " · Flash of Light +"..round(oathCap(19750,level)).." · Holy Shock +"..round(oathCap(20473,level)))
+    r.notes={"Maximum healing bonus on one sworn ally. Lower ranks may receive less."}
+  end,
+  [1311015]=function(r,i,m,rank)
+    local pct=rank.effects[1].base_points
+    local amount=(i.maxHealth or 0)>0 and round(i.maxHealth*pct/100) or pct.."%"
+    set(r,"Absorb",pct.."%",amount,"Absorb "..amount..((i.maxHealth or 0)>0 and " damage" or " of maximum health").." for "..r.duration.." s.")
+    r.notes={"Applies Forbearance for "..get(25771).duration_ms/1000 .." s. Unavailable during Forbearance."}
+  end,
+  [20216]=function(r,i,m,rank)
+    local pct=rank.effects[1].base_points.."%"
+    set(r,"Crit",pct,pct,pct.." critical chance on your next Holy Light, Flash of Light or Holy Shock.")
+  end,
+  [1310994]=function(r)
+    r.summary="Triggers the active Seal without consuming it. Independent of Judgement's cooldown."
+  end,
+  [20066]=function(r)
+    r.summary="Incapacitate a Humanoid for up to "..r.duration.." s. Damage breaks the effect."
+  end,
   [633]=function(r,i,m,rank)
     local mana=rank.effects[2].base_points
     set(r,"Max HP","100%","100%","Heals for caster max HP"..(mana>0 and " + "..mana.." mana" or "")..". Drains caster mana.")
@@ -161,7 +235,8 @@ local utility={
   [25780]=function(r,i,m,rank)
     local holy=rank.effects[1].base_points.."%"
     local threat=rank.effects[5].base_points.."%"
-    set(r,"Threat",threat,threat,"+"..threat.." threat. Holy attacks generate an additional "..holy..".")
+    local reduction=m.furyReduction and " "..m.furyReduction.."% less damage taken." or ""
+    set(r,"Threat",threat,threat,"+"..threat.." threat. Holy attacks generate an additional "..holy.."."..reduction)
   end,
   [19742]=function(r,i,m,rank)
     local e=rank.effects[1]
@@ -176,6 +251,7 @@ local damage={[679]=true,[879]=true,[2812]=true,[24275]=true,[20473]=true,[20927
 NS.CompendiumRules[2]=function(base,id,race,raw)
   local v={talents={},modifiers={},other={},inputs={},adjust=utility[base]}
   local t,a=v.talents,v.modifiers
+  if base==1311015 then v.inputs={"maxHealth"} end
   if raw.cast_ms==0 then
     for _,cost in ipairs(raw.costs or {}) do
       if cost.power_type==0 and ((cost.cost or 0)>0 or (cost.cost_pct or 0)>0) then
@@ -186,7 +262,14 @@ NS.CompendiumRules[2]=function(base,id,race,raw)
   end
   if base==635 or base==19750 or base==20473 then
     control(t,"healingLight","Healing Light",135920,3,"+4% healing per point",base==20473 and "healingLight" or "amountPct",4)
-    note(v,"Divine Favor","Critical healing and Illumination refunds are excluded.",135920)
+    note(v,"Divine Favor","Guarantees a critical effect on the next cast. Preview shows normal hits and heals.",135915)
+    if base~=20473 then
+      oathControl(a,base)
+      v.adjust=oathNote
+    end
+  end
+  if base==635 or base==19750 or base==20473 or base==1311590 then
+    note(v,"Illumination","Critical heal only. Each point adds a 20% chance to refund 70% of base mana cost. Refund excluded.",135913)
   end
   if base==26573 or base==2812 or base==879 or base==24275 then
     control(t,"holyConduit","Holy Conduit",237539,2,"-20% mana per point","costPct",-20)
@@ -227,12 +310,14 @@ NS.CompendiumRules[2]=function(base,id,race,raw)
     end
   elseif base==20271 then
     control(t,"judgement","Improved Judgement",135959,2,"-1s cooldown per point","cooldownSec",-1)
-    note(v,"Sanctified Judgement","Refund depends on the active seal's cost and proc chance.",135959)
+    note(v,"Sanctified Judgement","Refund depends on the active seal's cost and proc chance.",236255)
     v.adjust=function(r) r.summary="Choose a seal to preview its Judgement. The seal stays active." end
   elseif base==20473 then
     v.inputs,v.adjust={"sp","heal"},shock
     control(a,"shockAlly","Friendly target",135920,1,"Heal an ally instead of dealing damage","shockAlly",1)
-    control(a,"vigil","Light's Vigil",135920,1,"No cooldown on a marked ally. Party heal listed separately.","vigil",1)
+    oathControl(a,base)
+    control(a,"vigil","Light's Vigil",236256,1,"No cooldown on a marked ally. Party heal listed separately.","vigil",1)
+    note(v,"Boundless Light","Only allies without your Oath gain 15% / 30% critical chance. Critical heals are excluded.",236261)
   elseif base==1311590 then
     v.inputs={"heal"}
     v.adjust=function(r,i,m,rank)
@@ -265,6 +350,8 @@ NS.CompendiumRules[2]=function(base,id,race,raw)
     control(t,"sworn","Shieldsworn",135911,1,"-4s cooldown","cooldownSec",-4)
   elseif base==853 then
     control(t,"hammer","Improved Hammer of Justice",135963,3,"-5s cooldown per point","cooldownSec",-5)
+  elseif base==25780 then
+    control(t,"improvedFury","Improved Righteous Fury",135962,3,"-4% damage taken per point","furyReduction",4)
   elseif base==1022 then
     -- Only rank 3 uses a percentage. Keep the input available for the
     -- entire table so selecting a different rank never changes that cost.

@@ -166,7 +166,9 @@ local function model(ctx)
     tiles={},places=link("places"),shortcuts={},zones={},atlasZones={},passThroughLevels=true}
   for _,d in ipairs(NS.WikiHome.DOORS) do
     if d.kind~="places" then
-      m.tiles[#m.tiles+1]={label=labels[d.kind] or d.title,icon=d.icon,picture=d.picture,action=link(d.kind),tip=d.line}
+      local action=link(d.kind)
+      if d.kind=="dungeons" then action.tab="dungeons" end
+      m.tiles[#m.tiles+1]={label=labels[d.kind] or d.title,icon=d.icon,picture=d.picture,action=action,tip=d.line}
     end
   end
   local zones={}
@@ -253,11 +255,15 @@ end
 local relationInk={Friendly={.48,.87,.42},Hostile={1,.4,.31},Contested=gold}
 local levelInk={red={1,.46,.35},orange={1,.68,.35},yellow=gold,green={.55,.86,.39},grey=muted}
 local function description(z,m)
-  if not z then return "",ink,"",ink end
-  local side=m.sides.selected
+  if not z or z.clear then return "",ink,"",ink end
+  local side=m.sides and m.sides.selected
   local relation
   if (side=="H" or side=="A") and z.side then
     relation=z.side=="neither" and "Contested" or z.side==side and "Friendly" or "Hostile"
+  end
+  if m.entrances then
+    local count=z.count or 0
+    return relation or "",relationInk[relation] or ink,count..(count==1 and " entrance" or " entrances"),count>0 and gold or muted
   end
   local P=NS.WikiPlaceData
   local lv=z==m.zone and m.levels or P.levels(z.key)
@@ -286,12 +292,8 @@ local function picker(d)
   local p=panel(d.root,dark)
   d.menu=p
   p:Hide()
-  local dismiss=CreateFrame("Button",nil,d.root)
-  dismiss:SetAllPoints(d.root)
-  dismiss:SetFrameLevel(d.root:GetFrameLevel()+28)
-  dismiss:Hide()
-  dismiss:SetScript("OnClick",function() p:Hide() end)
-  p:SetFrameLevel(d.root:GetFrameLevel()+30)
+  local function close() NS.Window.popupClose(p) end
+  d.closePicker=close
   p:EnableMouse(true)
   local search=CreateFrame("EditBox",nil,p)
   d.zoneSearch=search
@@ -312,12 +314,13 @@ local function picker(d)
   local hovered
   local function preview(i)
     local z=i and hits[i]
+    if z and z.clear then z=nil end
     if d.map:IsShown() then NS.CompendiumHomeMap.hover(d.map,z) end
     d.model.preview(z)
   end
   local function selectZone(i)
     local z=hits[i]
-    if z then p:Hide() z.action() end
+    if z then close() z.action() end
   end
   local function paint()
     local first=max(1,min(at-floor(d.limit/2),#hits-d.limit+1))
@@ -350,6 +353,7 @@ local function picker(d)
       end
       local idx=first+i-1
       b.index=idx
+      b:SetFrameLevel((p:GetFrameLevel() or 0)+1)
       local z=hits[idx]
       if z or (i==1 and #hits==0) then
         place(b,p,5,32+(i-1)*24,369,24)
@@ -385,7 +389,6 @@ local function picker(d)
   p:SetScript("OnMouseWheel",function(_,delta) move(-delta*3) end)
   p:SetScript("OnHide",function()
     hovered=nil
-    dismiss:Hide()
     search:ClearFocus()
     preview(nil)
   end)
@@ -394,11 +397,12 @@ local function picker(d)
     if key=="UP" then move(-1) elseif key=="DOWN" then move(1) end
   end)
   search:SetScript("OnEnterPressed",function() selectZone(at) end)
-  search:SetScript("OnEscapePressed",function() p:Hide() end)
+  search:SetScript("OnEscapePressed",close)
   d.open.run=function()
-    if p:IsShown() then p:Hide() return end
-    dismiss:Show()
+    if p:IsShown() then close() return end
+    if not NS.Window.popup(p,nil,"compendium-zone") then return end
     place(p,d.bar,4,d.barHeight,379,100)
+    search:SetFrameLevel((p:GetFrameLevel() or 0)+1)
     search:SetText("")
     filter()
     search:SetFocus()
@@ -408,8 +412,10 @@ local function picker(d)
     place(p,d.bar,4,d.barHeight,379,100)
     filter(hits[at] and hits[at].key)
   end
-  d.root:SetScript("OnHide",function() p:Hide() end)
+  d.root:SetScript("OnHide",close)
 end
+-- Home and the entrance atlas share the keyboard, scrolling and zone preview.
+NS.CompendiumZonePicker=picker
 
 local function create(host)
   local d={root=host,crests={},banner=panel(host),bar=panel(host,dark),map=panel(host),
@@ -492,7 +498,7 @@ local function draw(parent,w,h,m,ctx)
   place(d.places,d.bar,left-55,y,51,25)
   NS.CompendiumShell.drawSides(d,d.bar,d.crests,m.sides,left-57,y,25)
   local function run(action)
-    return function() d.menu:Hide() ctx.activate(action) end
+    return function() d.closePicker() ctx.activate(action) end
   end
   d.places.run=run(m.places)
   d.quests.run=run(m.questMap)

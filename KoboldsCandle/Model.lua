@@ -1121,7 +1121,7 @@ local function targetRows(out, q, t, env, opts, mark, here)
       local indent = "  "
       if not self or s.how == "credit" then
         local chance = s.how == "drop" and chanceText(s.chance) or nil
-        local who = "  " .. HOW_TEXT[s.how] .. " " .. s.name .. levelText(s)
+        local who = "  " .. (s.through and (s.through .. ": ") or "") .. HOW_TEXT[s.how] .. " " .. s.name .. levelText(s)
         out[#out + 1] = { kind = "tsource", who = who, text = who .. (chance and (", " .. chance) or ""),
           how = s.how, chance = chance and s.chance or nil,
           source = s, target = t, objective = t.objective, role = t.role, mark = mark, npc = s.kind == "npc" and s.id or nil,

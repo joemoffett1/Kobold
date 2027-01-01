@@ -45,7 +45,11 @@ local function types(raw)
   return hit,heal,dot
 end
 
-local indirect={[5308]=true,[20616]=true,[1241582]=true,[1293525]=true,[23892]=true,[402927]=true}
+local indirect={[5308]=true,[20616]=true,[1241582]=true,[1293525]=true,[23892]=true,[402927]=true,
+  -- Holy Shock chooses between its offensive and healing children at preview time.
+  [20473]=true,
+  -- Hunter channel and trap placements refer to separate damage records.
+  [1510]=true,[13795]=true,[13813]=true}
 function NS.CompendiumRacials(cid,base,id,race,raw,extra)
   local D=NS.WikiClassData
   if not race or not raw or not D or not D.racials then return end
@@ -77,7 +81,10 @@ function NS.CompendiumRacials(cid,base,id,race,raw,extra)
     note(20597,"Ruthless",132292,"+1% critical chance. Normal hit shown.")
     note(1259799,"Elune's Light",136057,"+10% critical chance while active. Normal hit shown.")
   end
-  if (raw.cast_ms or 0)>0 and (hit or heal or (raw.family or 0)>0) then
+  -- Multi-Shot's windup and Volley's channel each shorten with haste
+  -- despite both having a zero cast-time field.
+  local hunterHaste=cid==3 and (base==2643 or base==1510)
+  if ((raw.cast_ms or 0)>0 or hunterHaste) and (hit or heal or (raw.family or 0)>0) then
     toggle(20554,"Berserking",135727,"+10% cast speed for 15 sec","hastePct",10)
     toggle(1259710,"Wind Blessed",463565,"+2% cast speed","hastePct",2)
   end

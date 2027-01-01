@@ -4,125 +4,17 @@ local N = KoboldsCandleNS
 local WI, D = N.WikiItem, N.CompendiumItemsData
 local Items = {}
 N.CompendiumItems = Items
-local stats = {
-  {3,"Agility","agi"},{4,"Strength","str"},{5,"Intellect","int"},{6,"Spirit","spi"},{7,"Stamina","sta"},
-  {38,"Attack power","ap"},{39,"Ranged attack power","rap"},{45,"Spell power","sp"},{41,"Healing","healing"},{42,"Spell damage","spell-dmg"},
-  {31,"Hit","hit"},{32,"Crit","crit"},{36,"Haste","haste"},{37,"Expertise","expertise"},{12,"Defense","defense"},{13,"Dodge","dodge"},{14,"Parry","parry"},
-  {15,"Block","block"},{48,"Block value","block-value"},{43,"Mana per 5 sec","mp5"},{46,"Health per 5 sec","hp5"},
-  {51,"Fire resistance","fire-res"},{52,"Frost resistance","frost-res"},{54,"Shadow resistance","shadow-res"},{55,"Nature resistance","nature-res"},
-  {56,"Arcane resistance","arcane-res"},{53,"Holy resistance","holy-res"},{124,"All resistances","all-res"},{47,"Spell penetration","spell-pen"},
-  {83,"Weapon damage","weapon-dmg"},{84,"Holy damage","holy-dmg"},{85,"Fire damage","fire-dmg"},{86,"Nature damage","nature-dmg"},
-  {87,"Frost damage","frost-dmg"},{88,"Shadow damage","shadow-dmg"},{89,"Arcane damage","arcane-dmg"},
-  {0,"Mana","mana"},{1,"Health","health"},{119,"Fire penetration","fire-pen"},{121,"Frost penetration","frost-pen"},{50,"Bonus armor","bonus-armor"},
-  {131,"AP vs beasts","ap-vs-beasts"},{125,"AP vs humanoids","ap-vs-humanoids"},{128,"AP vs undead","ap-vs-undead"},{127,"AP vs demons","ap-vs-demons"},
-  {126,"AP vs elementals","ap-vs-elementals"},{129,"AP vs dragonkin","ap-vs-dragonkin"},{132,"AP vs mechanicals","ap-vs-mechanicals"},
-  {136,"Spell damage vs undead","spell-vs-undead"},{134,"Spell damage vs elementals","spell-vs-elementals"},{133,"Spell damage vs humanoids","spell-vs-humanoids"},
-  {135,"Spell damage vs demons","spell-vs-demons"},{137,"Spell damage vs dragonkin","spell-vs-dragonkin"},
-  {96,"Daggers","daggers"},{103,"Swords","swords"},{93,"Axes","axes"},{100,"Maces","maces"},{98,"Fist Weapons","fist-weapons"},
-  {92,"2H swords","2h-swords"},{90,"2H axes","2h-axes"},{91,"2H maces","2h-maces"},{101,"Polearms","polearms"},{94,"Bows","bows"}
-}
--- Armor, DPS and swing time are item facts, never bonus stats on suffixes or enchants.
+local G=N.CompendiumGearStats
+local stats,rules,ruleName=G.stats,G.rules,G.name
 Items.stats=stats
-local rules={{"armor","Armor","armor"},{"dps","DPS","dps"}}
-if D and D.speed then rules[#rules+1]={"speed","Speed","speed"} end
-local function speed(id) return D and D.speed and D.speed[id] end
-local ruleName={}
-for _,pair in ipairs(stats) do rules[#rules+1]=pair end
-for _,pair in ipairs(rules) do ruleName[pair[1]]=pair[2] end
-local function suffix(i) return i==1 and "" or tostring(i) end
-local function nextRule(s,id)
-  local i=1
-  while s["stat"..suffix(i)] do
-    if s["stat"..suffix(i)]==id then return i,true end
-    i=i+1
-  end
-  return i,false
-end
-local function removeRule(s,i)
-  repeat
-    local a,b=suffix(i),suffix(i+1)
-    s["stat"..a],s["op"..a],s["minimum"..a]=s["stat"..b],s["op"..b],s["minimum"..b]
-    i=i+1
-  until not s["stat"..a]
-end
-local function compare(v,op,n)
-  n=n or 1
-  if op=="=" then return v==n end
-  if op=="<=" then return v<=n end
-  if op=="<" then return v<n end
-  if op==">" then return v>n end
-  return v>=n
-end
-local function better(a,b)
-  for i=1,#a do
-    if a[i]~=b[i] then return a[i]>b[i] end
-  end
-  return false
-end
--- Match every rule against one attainable suffix. Compare in query order.
-local function amount(id,s,only)
-  local wanted=only or s.suffix
-  if not s.stat and not wanted then return true end
-  if not D then return false end
-  local rolls=D.rolls[id]
-  if wanted and not (rolls and rolls[wanted]) then return false end
-  if not s.stat then return true end
-  local fixed=D.fixed[id]
-  local numbers,best
-  local function test(roll)
-    local values={}
-    for i=1,#rules do
-      local k=suffix(i)
-      local stat=s["stat"..k]
-      if not stat then break end
-      local v
-      if stat=="speed" then
-        v=speed(id)
-        if not v then return end
-      elseif stat=="armor" or stat=="dps" then
-        numbers=numbers or N.WikiData.cp("itemNumbers",id) or {}
-        v=numbers[stat]
-        if not v then return end
-      else
-        v=(fixed and fixed[stat] or 0)+(roll and roll[stat] or 0)
-      end
-      if not compare(v,s["op"..k],s["minimum"..k]) then return end
-      values[i]=v
-    end
-    if not best or better(values,best) then best=values end
-  end
-  if wanted then test(rolls[wanted])
-  elseif rolls then for _,roll in pairs(rolls) do test(roll) end
-  else test() end
-  return best~=nil,best and best[1],best
-end
+local suffix,nextRule,removeRule=G.suffix,G.find,G.remove
 local function shown(stat,n)
+  if G.percent[stat] then return string.format("%.2f%%",n) end
   if stat=="armor" then return tostring(n) end
   if stat=="dps" then return string.format("%.1f",n) end
   if stat=="speed" then return string.format("%.2f",n) end
-  return string.format("%+d",n)
-end
-local weaponSlot={["Main hand"]=true,["One-hand"]=true,["Two-hand"]=true,Ranged=true}
-local armorSlot={Head=true,Shoulders=true,Back=true,Chest=true,Wrists=true,Hands=true,
-  Waist=true,Legs=true,Feet=true,["Off hand"]=true}
-local weapons={[0]="Axe","Axe","Bow","Gun","Mace","Mace","Polearm","Sword","Sword",
-  [10]="Staff",[13]="Fist Weapon",[15]="Dagger",[16]="Thrown",[18]="Crossbow",[19]="Wand"}
-local weaponType={}
-for _,name in pairs(weapons) do weaponType[name]=true end
-local function allSelected(value,group)
-  if type(value)~="table" then return group[value] end
-  for k in pairs(value) do if not group[k] then return false end end
-  return next(value)~=nil
-end
-local function metric(s)
-  if not N.WikiData.compendium() then return end
-  if s.class==2 or allSelected(s.slot,weaponSlot) or allSelected(s.subtype,weaponType) then return "dps" end
-  if s.class==4 or allSelected(s.slot,armorSlot) then return "armor" end
-  for i=1,#rules do
-    local stat=s["stat"..suffix(i)]
-    if not stat then break end
-    if stat=="speed" or stat=="dps" then return "dps" end
-  end
+  -- Table cells are totals. Only the comparison's Change column is signed.
+  return tostring(n)
 end
 local methods={kill="Drop",open="Open",item="Open",object="Open",fish="Fish",skin="Skin",pick="Pocket"}
 local function method(way)
@@ -167,24 +59,8 @@ local function knownWays(r)
   return found
 end
 local dropFilters={Drop=true,Open=true,Fish=true,Skin=true,Pocket=true}
-local venues
 local function dropKind(w)
-  if w.kind~="Drop" then return w.kind end
-  if w.holder=="object" or w.holder=="item" then return "Chest" end
-  if not venues then
-    venues={}
-    for _,d in ipairs(N.WikiDungeon.instances().list) do
-      local zone={kind=d.kind=="raid" and "Raid" or "Dungeon"}
-      for _,boss in ipairs(N.WikiDungeon.bossRows(d.key)) do
-        -- Encounter IDs are not creature IDs. Match names inside this instance.
-        if boss.name then zone[boss.name]=true end
-      end
-      venues[d.key]=zone
-    end
-  end
-  local zone=venues[w.zone]
-  if not zone then return "World drop" end
-  return zone.kind..(zone[w.name] and " boss" or " trash")
+  return w.dropType or N.CompendiumSources.classify(w)
 end
 -- A group accepts alternatives. Different groups must all match.
 local function matches(choice,value)
@@ -199,10 +75,13 @@ local function choiceText(value,labels)
 end
 local function source(r,chosen,zone)
   if r.sources then
+    if #r.sources==0 and not zone and matches(chosen,"Unknown") then return "Unknown" end
     for _,way in ipairs(r.sources) do
       local kind=method(way)
       if (not zone or matches(zone,(way.zoneName or ""):lower()))
-          and (matches(chosen,kind) or matches(chosen,dropKind(way))) then return kind or way.how,way end
+          and (matches(chosen,dropKind(way)) or matches(chosen,"Drop") and way.kind=="Drop") then
+        return dropKind(way) or kind or "Unknown",way
+      end
     end
     return
   end
@@ -240,72 +119,113 @@ local function chance(id,way)
     end
   end
 end
-local effects={[0]="Use","Equip","On hit"}
-local function effectText(id,selected,tip)
+local function tokens(text)
+  local t={}
+  for word in text:gmatch("%S+") do t[#t+1]=word end
+  return t
+end
+local function containsAll(text,parts)
+  for _,word in ipairs(parts) do if not text:find(word,1,true) then return false end end
+  return true
+end
+local effects={[0]="Use","Equip","On hit",any="Any effect"}
+local function triggerMatch(choice,trigger)
+  return choice=="any" or matches(choice,trigger)
+end
+local function effectFacts(spell,cache)
+  if not spell then return "" end
+  if cache[spell] then return cache[spell] end
+  local sheet=D and D.effects and D.effects[spell]
+  local facts=N.Wiki.spellFacts(spell) or {}
+  local name,terms=facts.name or "",facts.text or ""
+  if sheet then name=name.." "..sheet[1] terms=terms.." "..sheet[2] end
+  cache[spell]=(name.." "..terms):lower()
+  return cache[spell]
+end
+local function effectText(id,selected,tip,filter)
   local I=KoboldDB and KoboldDB.part("Items")
   if not (I and I.effects) then return "-" end
   local label
+  local needle=filter and filter~="" and tokens(filter:lower())
   for _,fx in ipairs(I.effects(id) or {}) do
-    if matches(selected,fx.trigger) then
+    if triggerMatch(selected,fx.trigger) and (not needle or containsAll(effectFacts(fx.spell,{}),needle)) then
       local t=effects[fx.trigger] or "Other"
-      local name=N.Wiki.spellName(fx.spell)
+      local sheet=D and D.effects and D.effects[fx.spell]
+      local name=N.Wiki.spellName(fx.spell) or sheet and sheet[1]
       tip[#tip+1]=t.." - "..(name or ("Spell "..tostring(fx.spell)))
-      label=label or t
+      label=label or name or t
     end
   end
   return label or "-"
 end
 
+Items.source,Items.effectText=source,effectText
+
+local binds={[0]="Unbound","BoP","BoE","BoU","Quest"}
+local function binding(r)
+  return binds[r.bonding]
+end
+local function statKey(id) return "stat:"..G.byId[id][3] end
+local function statOf(key)
+  local pair=G.byToken[key:match("^stat:(.+)$")]
+  return pair and pair[1]
+end
 local colours={}
-local function present(r,s,refresh,values)
+local icons={Quest="INV_Misc_Note_01",Vendor="INV_Misc_Coin_01",Crafted="Trade_BlackSmithing",Container="INV_Box_01",
+  ["Dungeon boss"]="INV_Misc_Bone_HumanSkull_01",["Raid boss"]="INV_Misc_Head_Dragon_01",["World drop"]="INV_Misc_Map_01",
+  ["Dungeon trash"]="INV_Misc_Bone_01",["Raid trash"]="INV_Misc_Bone_02",["PvP vendor"]="INV_BannerPVP_02"}
+local gain,loss={.43,.87,.47},{1,.42,.32}
+local function present(r,s,refresh,bestRoll,columns)
   local id=r.item
+  local chosen=s.preview==id and s.roll or bestRoll
+  local note
+  local links,inks,pics=nil,{},{}
   local kind,way=source(r,s.source,s.zone)
   local cells={r.slot or WI.CLASS[r.class] or "Other",r.reqLevel and r.reqLevel>0 and r.reqLevel or "-",r.itemLevel or "-",
     WI.QUALITY[r.quality] or "?",kind or "-"}
   local tip={r.name.."  #"..id,WI.kindOf(r.class,r.subclass) or ""}
   if r.sources then
-    local rate,old=chance(id,way)
-    cells[5]="-"
-    if s.stat then
-      cells[5]=shown(s.stat,values[1])
-      if s.stat2 then
-        local both=cells[5].."/"..shown(s.stat2,values[2])
-        cells[5]=#both<=8 and both or cells[5]
-      end
-      for i,n in ipairs(values) do
-        local stat=s["stat"..suffix(i)]
-        tip[#tip+1]=ruleName[stat].." "..shown(stat,n)
-      end
-    elseif D and D.rolls[id] then
-      cells[5]="Roll"
-    elseif D and D.fixed[id] then
-      for _,pair in ipairs(stats) do
-        local n=D.fixed[id][pair[1]]
-        if n then
-          if cells[5]=="-" then cells[5]=string.format("%+d ",n)..pair[2]:sub(1,3) end
-          tip[#tip+1]=pair[2].." "..n
-        end
-      end
+    local byKey={class=cells[1],reqLevel=cells[2],itemLevel=cells[3],quality=cells[4],
+      subtype=r.subtype,drop=kind or "Unknown",source=way and way.name or "Unknown",bind=binding(r)}
+    local rolls=D and D.rolls[id]
+    local roll=rolls and rolls[chosen]
+    local target=Items.target(id,s)
+    local old
+    if chosen then tip[#tip+1]="Suffix: "..D.suffixes[chosen] end
+    cells={}
+    for i=2,#columns do
+      local k=columns[i].key
+      local stat=statOf(k)
+      local delta
+      if stat then
+        local v,other,change=Items.delta(id,roll,target,stat)
+        delta=change
+        byKey[k]=v and shown(stat,v) or delta and "0"
+        if byKey[k] then tip[#tip+1]=ruleName[stat].." "..byKey[k] end
+      elseif k=="itemLevel" and target.compare then
+        local other=WI.head(target.compare)
+        if other and other.itemLevel and r.itemLevel then delta=r.itemLevel-other.itemLevel end
+      elseif k=="chance" then
+        local rate,prior=chance(id,way)
+        old=prior
+        byKey[k]=rate and (old and rate.."*" or rate)
+      elseif k=="effect" then byKey[k]=effectText(id,s.effect,tip,s.words)
+      elseif k=="drop" and icons[kind] then pics[i-1]="Interface\\Icons\\"..icons[kind] end
+      if delta and delta~=0 then inks[i-1]=delta>0 and gain or loss end
+      cells[i-1]=byKey[k] or "-"
     end
-    cells[6]=effectText(id,s.effect,tip)
-    cells[7]=way and way.name or kind or "-"
-    cells[8]=rate and (old and rate.."*" or rate) or "-"
-    local key=metric(s)
-    if key then
-      local facts=N.WikiData.cp("itemNumbers",id)
-      cells[9]=facts and facts[key] and shown(key,facts[key]) or "-"
-      if key=="dps" and D and D.speed then
-        local seconds=speed(id)
-        cells[10]=seconds and shown("speed",seconds) or "-"
-        if seconds then tip[#tip+1]="Weapon speed "..cells[10].." s" end
-      end
-    end
-    tip[#tip+1]=(kind or "Source").." - "..cells[7]
+    note=(kind or "Source").." - "..(byKey.source or "-")
+    tip[#tip+1]=note
+    if chosen then note=note.."\n"..D.suffixes[chosen]..". The game links the base item." end
     if way and way.zoneName then tip[#tip+1]=way.zoneName end
     if old then tip[#tip+1]="* Original game rate, unconfirmed in Forever" end
-    if s.suffix then tip[#tip+1]=D.suffixes[s.suffix] end
   else
-    tip[#tip+1]=r.acquisition and r.acquisition:match("^%a+")==kind and r.acquisition or cells[5]
+    local example=r.acquisition and r.acquisition:match("^%a+")==kind
+    tip[#tip+1]=example and r.acquisition or cells[5]
+    -- A secondary source filter may no longer describe this example.
+    if example and r.targetKind and r.targetID then
+      links={[5]={kind=r.targetKind,id=r.targetID,tip=r.acquisition}}
+    end
   end
   local q=r.quality or 1
   if not colours[q] then colours[q]={N.Skin.qualityColour(q)} end
@@ -318,7 +238,7 @@ local function present(r,s,refresh,values)
   local open={kind="item",id=id}
   if r.sources and D and D.rolls[id] then
     open=function()
-      local roll=s.preview==id and s.roll or s.suffix
+      local roll=s.preview==id and s.roll or s.suffix or bestRoll
       local ok=N.Compendium.open("item",id)
       local entry,visit=N.Wiki.current(),N.Wiki.visit()
       if roll and visit and entry and entry.kind=="item" and entry.id==id then
@@ -337,197 +257,256 @@ local function present(r,s,refresh,values)
       refresh()
     end
   end
-  return {label=r.name,colour=colours[q],icon=icon or {item=id},cells=cells,
-    action=pick or open,tip=tip,selected=r.sources and s.preview==id,
-    preview=pick and open,item=r.sources and id}
+  return {label=r.name,sub=chosen and D.suffixes[chosen],cellColours=inks,cellIcons=pics,colour=colours[q],icon=icon or {item=id},cells=cells,
+    action=pick or open,cellActions=links,tip=tip,selected=r.sources and s.preview==id,
+    preview=pick and open,item=id,itemNote=note}
 end
--- Store cheap proxies for the shell's numeric list, keyed only for the life of
--- a catalogue. Construct presentation data on demand for the bounded row pool.
+-- One view per query, never one closure per item. Keep at most two
+-- screens of formatted cells while the list is being scrolled.
 local proxy={__index=function(p,key)
-  local row=rawget(p,"drawn")
-  if not row then row=present(p.record,p.state,p.refresh,rawget(p,"values")) p.drawn=row end
+  local view=rawget(p,"view")
+  if not view then return end
+  local row=view.shown[p]
+  if not row then
+    row=present(p.record,view.state,view.refresh,rawget(p,"bestRoll"),view.columns)
+    if #view.queue==64 then
+      view.shown[view.queue[view.next]]=nil
+      view.queue[view.next]=p
+      view.next=view.next%64+1
+    else view.queue[#view.queue+1]=p end
+    view.shown[p]=row
+  end
   return row[key]
 end}
 local cache=setmetatable({},{__mode="k"})
-local function records(raw,gear)
+local function records(raw)
   if cache[raw] then return cache[raw] end
-  local rows,byId={},{}
+  local rows={}
   local fallback=not N.WikiData.compendium() and N.SearchView and N.SearchView.junkName
-  for _,a in ipairs(raw) do
-    local r=a
-    if gear then
-      local it=a.it
-      r={name=it.name,item=it.id,class=it.class,subclass=it.subclass,quality=it.quality,
-        reqLevel=it.required_level,itemLevel=it.item_level,slot=it.slot==28 and "Relic" or a.slot,icon=it.icon,sources=a.sources,subtype=a.type}
-    end
+  for _,r in ipairs(raw) do
     local name=r.name
     if name and not r.temporary and not r.notInGame and not r.junk and
         not (fallback and fallback(name)) and not name:find("^%[TEMP%]") then
       rows[#rows+1]={record=r,fold=name:lower()}
-      if gear then byId[r.item]=r end
-    end
-  end
-  if gear then
-    -- The legacy scan omits crafted-only pieces. Join native recipes without
-    -- modifying the job's shared sources or treating a pattern as its product.
-    local crafts=KoboldDB.part("Crafts")
-    if crafts and crafts.recipeIds then
-      for _,spell in ipairs(crafts.recipeIds()) do
-        local recipe=crafts.recipe(spell)
-        local id=recipe and recipe.item
-        local h=id and WI.head(id)
-        if h and WI.isGear(h.class) and not N.Wiki.hidden("item",id) then
-          local r=byId[id]
-          if not r then
-            local sub=h.class==2 and weapons or WI.SUBCLASS[h.class]
-            r={item=id,name=h.name,quality=h.quality,class=h.class,subclass=h.subclass,
-              reqLevel=h.reqLevel,itemLevel=h.itemLevel,slot=h.slot==23 and "Off hand" or h.slot==25 and "Ranged" or WI.SLOT[h.slot],sources={},subtype=sub and sub[h.subclass]}
-            if h.class==4 and h.subclass==6 then r.subtype="Shield" end
-            rows[#rows+1]={record=r,fold=h.name:lower()}
-            byId[id]=r
-          elseif not r.crafted then
-            local copy={}
-            for i,v in ipairs(r.sources) do copy[i]=v end
-            r.sources=copy
-          end
-          r.crafted=true
-          local name=N.WikiProfData.name(recipe.skill_line) or "Crafted"
-          r.sources[#r.sources+1]={id=spell,kind="Crafted",holder="recipe",name=name}
-        end
-      end
-    end
-    -- Sort names within each item level. Comparing all records at once
-    -- repeats the same level lookups thousands of times on first open.
-    local buckets,levels={},{}
-    rows.slotCounts={}
-    rows.rolls=0
-    for _,p in ipairs(rows) do
-      local r=p.record
-      local level=r.itemLevel or -1
-      local bucket=buckets[level]
-      if not bucket then
-        bucket={}
-        buckets[level]=bucket
-        levels[#levels+1]=level
-      end
-      bucket[#bucket+1]=p
-      if r.slot then rows.slotCounts[r.slot]=(rows.slotCounts[r.slot] or 0)+1 end
-      if D and D.rolls[r.item] then rows.rolls=rows.rolls+1 end
-    end
-    local function byName(a,b)
-      if a.fold~=b.fold then return a.fold<b.fold end
-      return a.record.item<b.record.item
-    end
-    table.sort(levels)
-    local index=0
-    for i=#levels,1,-1 do
-      local bucket=buckets[levels[i]]
-      table.sort(bucket,byName)
-      for _,p in ipairs(bucket) do index=index+1 rows[index]=p end
     end
   end
   cache[raw]=rows
   return rows
 end
 
-local function results(rows,s,refresh,levels)
-  local out={}
+-- Run from the same time-budgeted source job as the raw gear scan. No
+-- combined catalogue is published until crafting, bundles and sort finish.
+function Items.indexer(cat)
+  local rows,byId,seen={slotCounts={},coverage={},rolls=0,byId={},view={}}, {}, {}
+  local crafts=cat.V
+  local recipes=crafts and crafts.recipeIds and crafts.recipeIds() or {}
+  local side=cat.env.side
+  local at,recipe,final,bucket,index=0,0,0,0,0
+  local buckets,levels={},{}
+  local function byName(a,b)
+    if a.fold~=b.fold then return a.fold<b.fold end
+    return a.key<b.key
+  end
+  local fallback=not N.WikiData.compendium() and N.SearchView and N.SearchView.junkName
+  return function()
+    if at<#cat.items then
+      at=at+1
+      local a=cat.items[at]
+      local it=a.it
+      if it.name and (it.quality or 0)<=5 and not it.name:find("^%[TEMP%]") and not (fallback and fallback(it.name)) then
+        local r={name=it.name,item=it.id,class=it.class,subclass=it.subclass,quality=it.quality,
+          reqLevel=it.required_level,itemLevel=it.item_level,slot=it.slot==28 and "Relic" or a.slot,
+          icon=it.icon,sources=a.sources,subtype=a.type,bonding=it.bonding}
+        rows[#rows+1]=setmetatable({record=r,fold=it.name:lower(),key=it.id,view=rows.view},proxy)
+        byId[it.id]=r
+      end
+    elseif recipe<#recipes then
+      recipe=recipe+1
+      local spell=recipes[recipe]
+      local rec=crafts.recipe(spell)
+      local r=rec and byId[rec.item]
+      if r then
+        if not r.crafted then
+          local copy={}
+          for i,v in ipairs(r.sources) do copy[i]=v end
+          r.sources,r.crafted=copy,true
+        end
+        local name=N.WikiProfData.name(rec.skill_line) or "Crafted"
+        r.sources[#r.sources+1]={id=spell,kind="Crafted",holder="recipe",name=name}
+      end
+    elseif final<#rows then
+      final=final+1
+      local p=rows[final]
+      local r=p.record
+      if N.CompendiumSources then r.sources=N.CompendiumSources.gear(r.item,r.sources,side) end
+      local level=r.itemLevel or -1
+      if not buckets[level] then buckets[level]={} levels[#levels+1]=level end
+      local list=buckets[level]
+      list[#list+1]=p
+      if r.slot then rows.slotCounts[r.slot]=(rows.slotCounts[r.slot] or 0)+1 end
+      if D and D.rolls[r.item] then rows.rolls=rows.rolls+1 end
+      G.collect(rows.coverage,seen,r.item)
+      if final==#rows then table.sort(levels) end
+    elseif bucket<#levels then
+      local list=buckets[levels[#levels-bucket]]
+      table.sort(list,byName)
+      for _,p in ipairs(list) do
+        index=index+1
+        rows[index]=p
+        rows.byId[p.key]=p
+      end
+      bucket=bucket+1
+    else
+      -- The finished index holds all source lists and scalar fields we use.
+      -- Release the duplicate inputs only after the last indexing slice.
+      cat.finder,cat.items=rows,nil
+      return false
+    end
+    return true
+  end
+end
+
+local function queryJob(rows,s,sort,desc)
+  local out,view={},{}
+  local job={rows=out,view=view,byId={}}
   local query=(s.query or ""):lower():match("^%s*(.-)%s*$")
   local id=tonumber(query)
+  if id and rows.byId then rows={rows.byId[id],slotCounts=rows.slotCounts} end
   local I=KoboldDB and KoboldDB.part("Items")
   local counts={}
-  local needle=s.words and s.words:lower() or ""
+  local needle=tokens(s.words and s.words:lower() or "")
   local words={}
-  local values
+  local nameParts=rows.slotCounts and tokens(query)
+  local suffixMatches={}
+  local active=G.active(s)
+  local values,bestRoll,allowed
+  -- All name terms must occur in the base name and ONE matching suffix.
+  -- The same suffix must also satisfy every numeric rule.
+  local function matchesName(p,item)
+    allowed=nil
+    if query=="" or item==id then return true end
+    if not nameParts then
+      if p.fold:find(query,1,true) then return true end
+      local example=p.record.acquisition
+      return not id and example and example:lower():find(query,1,true)
+    end
+    if containsAll(p.fold,nameParts) then return true end
+    if not D or not D.rolls[item] then return false end
+    local missing={}
+    for _,part in ipairs(nameParts) do
+      if not p.fold:find(part,1,true) then missing[#missing+1]=part end
+    end
+    local key=table.concat(missing," ")
+    allowed=suffixMatches[key]
+    if not allowed then
+      allowed={}
+      for k,name in ipairs(D.suffixes) do
+        if containsAll(name:lower(),missing) then allowed[k]=true end
+      end
+      suffixMatches[key]=allowed
+    end
+    return next(allowed)~=nil
+  end
   local function matchStats(item)
-    local ok,_,v=amount(item,s)
-    values=v
+    local ok
+    ok,values,bestRoll=G.match(item,active,s.suffix,allowed)
     return ok
   end
   local function effect(item)
-    if not s.effect and needle=="" then return true end
+    if not s.effect and #needle==0 then return true end
     if I and I.effects then
       for _,fx in ipairs(I.effects(item) or {}) do
-        if matches(s.effect,fx.trigger) then
-          if needle=="" then return true end
-          local id=fx.spell
-          if id then
-            if not words[id] then
-              local facts=N.Wiki.spellFacts(id) or {}
-              words[id]=((facts.name or N.Wiki.spellName(id) or "").." "..(facts.text or "")):lower()
-            end
-            if words[id]:find(needle,1,true) then return true end
-          end
+        if triggerMatch(s.effect,fx.trigger) then
+          if #needle==0 then return true end
+          if containsAll(effectFacts(fx.spell,words),needle) then return true end
         end
       end
     end
   end
-  for _,p in ipairs(rows) do
+  local key=sort
+  local stat=key and statOf(key)
+  local function sortValue(r,roll)
+    if stat then return G.value(r.item,stat,D and D.rolls[r.item] and D.rolls[r.item][roll]) end
+    if key=="bind" then return binding(r) end
+    if key=="reqLevel" and (r.reqLevel or 0)<=0 then return end
+    if key=="subtype" then return r.subtype end
+    if key=="class" then return r.slot or WI.CLASS[r.class] end
+    if key=="effect" then
+      local name=effectText(r.item,s.effect,{},s.words)
+      if name~="-" then return name end
+      return
+    end
+    if key=="chance" or key=="source" or key=="drop" then
+      local kind,way=source(r,s.source,s.zone)
+      if key=="source" then return way and way.name end
+      if key=="drop" then return kind~="Unknown" and kind or nil end
+      local _,_,rate=chance(r.item,way)
+      return rate
+    end
+    return r[key]
+  end
+  local function accept(p)
     local r=p.record
-    if (query=="" or r.item==id or p.fold:find(query,1,true))
-      and (not s.class or s.class==r.class)
+    if (not s.class or s.class==r.class)
       and matches(s.subtype,r.subtype) and matches(s.quality,r.quality)
-      and (levels or not s.lo or (r.reqLevel or 0)>=s.lo)
-      and (levels or not s.hi or (r.reqLevel or 0)<=s.hi)
-      and matchStats(r.item) and effect(r.item)
-      and (not s.ilo or (r.itemLevel or 0)>=s.ilo)
-      and (not s.ihi or (r.itemLevel or 0)<=s.ihi)
-      and (not s.bind or (I.item(r.item) or {}).bonding==s.bind)
+      and (not s.lo or (r.reqLevel or 0)>0 and r.reqLevel>=s.lo)
+      and (not s.hi or not rows.slotCounts and (r.reqLevel or 0)<=s.hi or (r.reqLevel or 0)>0 and r.reqLevel<=s.hi)
+      and (not s.ilo or (r.itemLevel or 0)>0 and r.itemLevel>=s.ilo)
+      and (not s.ihi or (r.itemLevel or 0)>0 and r.itemLevel<=s.ihi)
+      and (not s.bind or r.bonding==s.bind)
+      and matchesName(p,r.item) and matchStats(r.item) and effect(r.item)
       and (not (s.source or s.zone) or source(r,s.source,s.zone)) then
       if rows.slotCounts and r.slot then counts[r.slot]=(counts[r.slot] or 0)+1 end
       if matches(s.slot,r.slot) then
-        if levels then
-          local lv=math.min(60,math.max(1,r.reqLevel or 0))
-          levels[lv]=(levels[lv] or 0)+1
-        else
-          out[#out+1]=setmetatable({record=r,state=s,key=r.item,refresh=refresh,values=values},proxy)
-        end
+        local entry=setmetatable({record=r,key=r.item,view=view,values=values,bestRoll=bestRoll,
+          allowed=allowed,sortValue=key and sortValue(r,bestRoll)},proxy)
+        out[#out+1]=entry
+        job.byId[r.item]=entry
       end
     end
   end
-  if levels then return end
-  local key=s.sort or (s.stat and "amount")
-  if key then
-    local keys,ordered={},{}
-    local function value(r)
-      if key=="class" then return r.slot or WI.CLASS[r.class] or "" end
-      if key=="speed" then return speed(r.item) or -1 end
-      if key=="armor" or key=="dps" then
-        local facts=N.WikiData.cp("itemNumbers",r.item)
-        return facts and facts[key] or -1
+  local function before(a,b)
+    local x,y=rawget(a,"sortValue"),rawget(b,"sortValue")
+    if (x==nil)~=(y==nil) then return x~=nil end
+    if x==y and s.stat2 and stat==s.stat then
+      for i=2,#a.values do
+        x,y=a.values[i],b.values[i]
+        if x~=y then break end
       end
-      if key=="chance" or key=="source" then
-        local kind,way=source(r,s.source,s.zone)
-        if key=="source" then return way and way.name or kind or "" end
-        local _,_,rate=chance(r.item,way)
-        return rate or -1
-      end
-      return r[key] or -1
     end
-    for _,p in ipairs(out) do
-      if key=="amount" then keys[p],ordered[p]=p.values[1],p.values
-      else keys[p]=value(p.record) end
+    if x==y then
+      local a,b=a.record,b.record
+      if (a.itemLevel or 0)~=(b.itemLevel or 0) then return (a.itemLevel or 0)>(b.itemLevel or 0) end
+      if a.name~=b.name then return a.name<b.name end
+      return a.item<b.item
     end
-    table.sort(out,function(a,b)
-      local x,y=keys[a],keys[b]
-      if x==y and s.stat2 and key=="amount" then
-        for i=2,#ordered[a] do
-          x,y=ordered[a][i],ordered[b][i]
-          if x~=y then break end
+    if desc then return x>y end
+    return x<y
+  end
+  local at,sortStep=0,nil
+  local clock=N.SearchView.realClock
+  job.counts=counts
+  function job.cancel() job.cancelled=true end
+  function job.step()
+    if job.cancelled or job.ready then return false end
+    local start=clock()
+    repeat
+      if at<#rows then
+        local stop=math.min(at+64,#rows)
+        for i=at+1,stop do accept(rows[i]) end
+        at=stop
+      else
+        if key and not sortStep then sortStep=N.Wiki.sliceSort(out,before,1024) end
+        if not sortStep or not sortStep() then
+          job.ready=true
+          job.step,job.cancel=nil,nil
+          return false
         end
       end
-      if x==y then
-        local a,b=a.record,b.record
-        if (a.itemLevel or 0)~=(b.itemLevel or 0) then return (a.itemLevel or 0)>(b.itemLevel or 0) end
-        if a.name~=b.name then return a.name<b.name end
-        return a.item<b.item
-      end
-      if (key=="chance" or key=="armor" or key=="dps" or key=="speed") and (x==-1 or y==-1) then return y==-1 end
-      if s.desc or not s.sort then return x>y end
-      return x<y
-    end)
+    until clock()-start>=3
+    return true
   end
-  return out,counts
+  return job
 end
 
 -- Mirrors Candle's legacy equipment slot textures in Filters.lua.
@@ -540,15 +519,18 @@ local slots={Relic="Interface\\Icons\\INV_Relics_IdolofRejuvenation",Head=136516
 -- Edit the same state used by the visible buttons. Only commit a fully parsed query.
 local lists={
   {"slot","slot",order},
-  {"type","subtype",{"Cloth","Leather","Mail","Plate","Shield","Axe","Mace","Sword","Dagger","Fist Weapon","Staff","Polearm","Bow","Gun","Crossbow","Wand","Thrown"}},
-  {"rarity","quality",WI.QUALITY,true},
-  {"get","source",{"Quest","Dungeon boss","Dungeon trash","Raid boss","Raid trash","Vendor","World drop","Chest","Crafted","Drop"}},
-  {"effect","effect",{[0]="Use","Equip","Chance on hit"},true},
-  {"binds","bind",{"Pickup","Equip"},true},
+  {"type","subtype",{"Cloth","Leather","Mail","Plate","Shield","Axe","Mace","Sword","Dagger","Fist Weapon","Staff","Polearm","Bow","Gun","Crossbow","Wand","Thrown","Libram","Idol","Totem","Ring","Necklace","Trinket","Cosmetic","Shirt","Tabard","Off-hand item","Fishing Pole","Miscellaneous","Other"}},
+  {"rarity","quality",{[0]="Poor","Common","Uncommon","Rare","Epic","Legendary"},true},
+  {"get","source",{"Quest","Dungeon boss","Dungeon trash","Raid boss","Raid trash","Vendor","PvP vendor","World drop","Container","Crafted","Unknown","Drop"}},
+  {"effect","effect",{[0]="Use","Equip","Chance on hit",any="Any"},true},
+  {"binds","bind",{[0]="Unbound","Pickup","Equip","Use","Quest"},true},
   {"suffix","suffix",D and D.suffixes or {},true}
 }
 local aliases={Shoulders="shoulder",Wrists="wrist"}
 local function token(label) return aliases[label] or label:lower():gsub(" ","-") end
+local function quoted(text)
+  return '"'..text:gsub('[\\"]','\\%0')..'"'
+end
 local function writeQuery(s)
   local words={}
   for _,group in ipairs(lists) do
@@ -567,31 +549,47 @@ local function writeQuery(s)
   end
   range("lvl",s.lo,s.hi)
   range("ilvl",s.ilo,s.ihi)
-  for i=1,#rules do
-    local suffix=suffix(i)
-    if not s["stat"..suffix] then break end
-    for _,pair in ipairs(rules) do
-      if s["stat"..suffix]==pair[1] then
-        words[#words+1]=pair[3]..(s["op"..suffix] or ">=")..(s["minimum"..suffix] or 1)
-      end
-    end
+  for _,rule in ipairs(G.active(s)) do words[#words+1]=rule.pair[3]..rule.op..G.number(rule.value) end
+  if s.zone then
+    local zones={}
+    if type(s.zone)=="table" then
+      for zone in pairs(s.zone) do zones[#zones+1]=quoted(zone) end
+      table.sort(zones)
+    else zones[1]=quoted(s.zone) end
+    words[#words+1]="in:"..table.concat(zones,",")
   end
-  if s.zone then words[#words+1]='in:"'..choiceText(s.zone):gsub(', ','","')..'"' end
-  if s.words and s.words~="" then words[#words+1]='effect:"'..s.words..'"' end
-  if s.query and s.query~="" then words[#words+1]='"'..s.query..'"' end
+  if s.words and s.words~="" then words[#words+1]="effect:"..quoted(s.words) end
+  if s.query and s.query~="" then words[#words+1]=quoted(s.query) end
   return table.concat(words," ")
 end
 local function parseQuery(text)
-  local q={}
+  -- Protect quoted literals before splitting on spaces or commas. Keep the
+  -- spelling of names such as BKP 42 "Ultra" even though searches fold case.
+  local q,literals={},{}
+  if text:find("\1",1,true) then return nil,"Invalid character in query" end
+  text=text:gsub('\\([\\"])',{['"']="\1",["\\"]="\\"})
   local _,quotes=text:gsub('"','')
   if quotes%2~=0 then return nil,"Close the quotation mark" end
-  local safe=text:lower():gsub('"[^"]*"',function(x) return (x:gsub(" ","\1")) end)
+  local safe=text:gsub('"([^"]*)"',function(value)
+    literals[#literals+1]=value:gsub("\1",'"')
+    return '"'..#literals..'"'
+  end):lower()
+  local function literal(word)
+    local i=word:match('^"(%d+)"$')
+    local value=i and literals[tonumber(i)]
+    if value and value~="" then return value end
+  end
   local function read(word)
-    local name=word:match('^"([^"]+)"$')
-    if name then q.query=name return true end
+    local name=literal(word)
+    if name then
+      if q.query then return end
+      q.query=name
+      return true
+    end
     local key,op,value=word:match("^([%w%-]+)([:<>=]+)(.+)$")
     if not key then return end
     if key=="lvl" or key=="ilvl" then
+      if key=="lvl" and (q.lo or q.hi) or key=="ilvl" and (q.ilo or q.ihi) then return end
       local a,b
       if op==":" then
         a,b=value:match("^(%d*)%-(%d*)$")
@@ -600,19 +598,27 @@ local function parseQuery(text)
         if op==">=" or op=="=" then a=tonumber(value) end
         if op=="<=" or op=="=" then b=tonumber(value) end
       end
-      if not (a or b) or (a and b and a>b) then return end
+      local maxLevel=key=="lvl" and 60 or 999
+      if not (a or b) or (a and b and a>b) or (a or 0)>maxLevel or (b or 0)>maxLevel then return end
       if key=="lvl" then q.lo,q.hi=a,b else q.ilo,q.ihi=a,b end
       return true
     end
     if op==":" then
-      if key=="effect" and value:match('^"[^"]+"$') then q.words=value:sub(2,-2) return true end
+      if key=="effect" and literal(value) then
+        if q.words then return end
+        q.words=literal(value)
+        return true
+      end
       if value:find(",,") or value:match("^,") or value:match(",$") then return end
       for _,group in ipairs(lists) do
         if key==group[1] or key=="in" then
           local selected={}
           for name in value:gmatch("[^,]+") do
+            if key=="get" and name=="chest" then name="container" end
             local choice
-            if key=="in" then choice=name:match('^"([^"]+)"$')
+            if key=="in" then
+              local zone=literal(name)
+              choice=zone and zone:lower()
             else
               for k,v in pairs(group[3]) do
                 if name==token(v) then choice=group[4] and k or v break end
@@ -623,29 +629,108 @@ local function parseQuery(text)
           end
           local first=next(selected)
           local many=next(selected,first)
-          if many and (key=="binds" or key=="suffix") then return end
-          q[key=="in" and "zone" or group[2]]=many and selected or first
+          if many and (key=="binds" or key=="suffix" or selected.any) then return end
+          local field=key=="in" and "zone" or group[2]
+          if q[field] then return end
+          q[field]=many and selected or first
           return true
         end
       end
-    elseif (value:match("^%d+$") or (key=="dps" or key=="speed") and value:match("^%d+%.%d+$")) and (op=="=" or op==">=" or op=="<=" or op==">" or op=="<") then
-      for _,pair in ipairs(rules) do
-        if key==pair[3] then
-          local index,duplicate=nextRule(q,pair[1])
-          if duplicate then return end
-          local suffix=suffix(index)
-          q["stat"..suffix],q["op"..suffix],q["minimum"..suffix]=pair[1],op,tonumber(value)
-          return true
-        end
-      end
+    else
+      local pair=G.byToken[key]
+      local n=pair and G.read(pair[1],op,value)
+      if not n then return end
+      local _,duplicate=nextRule(q,pair[1])
+      if duplicate then return end
+      G.set(q,pair[1],op,n)
+      return true
     end
   end
-  for part in safe:gmatch("%S+") do
-    local word=part:gsub("\1"," ")
-    if not read(word) then return nil,"Check "..word end
+  for word in safe:gmatch("%S+") do
+    if not read(word) then
+      return nil,"Check "..word:gsub('"(%d+)"',function(i) return quoted(literals[tonumber(i)]) end)
+    end
   end
   return q
 end
+-- Raw ratings keep their historic tokens. The direct panel uses the
+-- separate percentage-point rules. Column keys always identify a stat,
+-- never a position which could point at a different rule after deletion.
+local defaultStats={7,"armor",6}
+local metadata={
+  {"class","Slot",1.26,true},{"reqLevel","Req",.84,true,"Required level"},{"itemLevel","iLvl",.85,true,"Item level"},
+  {"subtype","Type",1.4},{"quality","Quality",1.2},{"effect","Effect",2.3},
+  {"drop","Drop type",1.8,true},{"source","Source",2.56,true},{"bind","Binds",.95,true},{"chance","Chance",1.15},
+}
+local defs={name={"Item",4.24}}
+for _,d in ipairs(metadata) do defs[d[1]]={d[2],d[3],d[5]} end
+for _,pair in ipairs(rules) do
+  local label=({[7]="Stamina",[5]="Intellect",[6]="Spirit",[4]="Strength",[3]="Agility"})[pair[1]] or pair.short
+  defs[statKey(pair[1])]={label,math.max(1.08,#label*.109+.48),pair[2]}
+end
+local function defaults(s)
+  local keys,used={},{}
+  for i=1,3 do
+    local id=s["stat"..suffix(i)] or defaultStats[i]
+    if used[id] then
+      for _,other in ipairs(defaultStats) do if not used[other] then id=other break end end
+    end
+    keys[#keys+1]=statKey(id)
+    used[id]=true
+  end
+  return keys
+end
+local function layout(s)
+  local visible,enabled={}, {name=true}
+  local picked=s.manual or defaults(s)
+  local function append(key)
+    visible[#visible+1]=key
+    enabled[key]=true
+  end
+  for i,d in ipairs(metadata) do
+    if i==4 then for _,key in ipairs(picked) do append(key) end end
+    local show=d[4]
+    if s.meta and s.meta[d[1]]~=nil then show=s.meta[d[1]] end
+    if show then append(d[1]) end
+  end
+  if s.sort and not enabled[s.sort] then s.sort,s.desc=nil,nil end
+  local sort=s.sort or (s.stat and enabled[statKey(s.stat)] and statKey(s.stat)) or (enabled.itemLevel and "itemLevel" or picked[1] or "name")
+  local desc=s.sort and s.desc or not s.sort and sort~="name"
+  return visible,enabled,sort,desc,picked
+end
+function Items.prepare(j,s)
+  local rows=j.catalog.finder
+  if not rows then return end
+  local _,_,sort,desc=layout(s)
+  local q=writeQuery(s)
+  local key=q.."|"..tostring(s.class).."|"..sort.."|"..tostring(desc)
+  local old=j.search
+  if old and not old.cancelled and old.key==key then return end
+  if old and old.cancel then old.cancel() end
+  local job
+  local byLevel=sort=="itemLevel" and desc
+  if q=="" and not s.class and byLevel then
+    job={rows=rows,counts=rows.slotCounts,view=rows.view,byId=rows.byId,ready=true}
+  else
+    -- Snapshot the scalar filter values. A new keystroke replaces the job
+    -- before any late result can be published to the current visit.
+    local filters={}
+    for k,v in pairs(s) do filters[k]=v end
+    local orderKey=sort
+    if byLevel then orderKey=nil end
+    job=queryJob(rows,filters,orderKey,desc)
+    job.step()
+  end
+  job.key=key
+  j.search=job
+end
+local function redraw(job,s,ctx,m)
+  local view=job.view
+  view.state,view.refresh,view.columns=s,ctx.refresh,m.columns
+  view.shown,view.queue,view.next={},{},1
+  m.rows,m.slotCounts,m.byId,m.view=job.rows,job.counts,job.byId,view
+end
+
 local function controls(ctx,m,gear)
   local s=ctx.state
   local keys={ctx.kind}
@@ -655,39 +740,53 @@ local function controls(ctx,m,gear)
   if s.stat3 then keys[#keys+1]=writeQuery(s) end
   m.cursorKey=table.concat(keys,"|")
   local function changed()
-    if s.sort=="amount" and not s.stat then s.sort=nil end
-    if (s.sort=="dps" or s.sort=="armor") and metric(s)~=s.sort then s.sort=nil end
-    if s.sort=="speed" and metric(s)~="dps" then s.sort=nil end
-    s.scroll=0
-    ctx.refresh()
+    s.scroll,s.shellCursor,s.shellTarget=0,nil,nil
+    if gear then N.Wiki.refresh() else ctx.refresh() end
   end
-  m.rowHeight=19
+  m.rowHeight=gear and 36 or 19
   if gear then
+    m.activeRules=G.active(s)
+    m.saveStat=function(id,op,text)
+      local n=G.read(id,op,text)
+      if not n then return false end
+      G.set(s,id,op,n)
+      s.preview,s.roll,s.menu,s.editor=nil,nil,nil,nil
+      s.columnShift=nil
+      changed()
+      return true
+    end
     m.editQuery=function()
+      s.editor=nil
       s.draft,s.problem,s.menu=writeQuery(s),nil,nil
       ctx.refresh()
     end
     m.applyQuery=function(text)
       local q,problem=parseQuery(text or s.draft or "")
       if not q then s.problem=problem ctx.refresh() return false end
-      local expanded=s.expanded
+      local expanded,manual,more,meta=s.expanded,s.manual,s.more,s.meta
       for k in pairs(s) do s[k]=nil end
       for k,v in pairs(q) do s[k]=v end
-      s.expanded=expanded
+      s.expanded,s.manual,s.more,s.meta=expanded,manual,more,meta
       changed()
       return true
     end
   end
   m.setFilter=function(k,v)
+    if k=="expanded" or k=="more" then s[k]=v ctx.refresh() return end
+    if (k=="lo" or k=="hi") and v then v=math.min(60,math.max(0,v)) end
     s[k]=v
     s.preview,s.menu,s.roll=nil,nil,nil
     if k=="subtype" then s.class=nil end
-    if not v and k:match("^stat%d*$") then removeRule(s,tonumber(k:sub(5)) or 1) end
+    if not v and k:match("^stat%d*$") then
+      removeRule(s,tonumber(k:sub(5)) or 1)
+      s.editor,s.statStart,s.columnShift=nil,nil,nil
+    end
     changed()
   end
   m.toggle=function(key,value)
     local group={}
     local current=s[key]
+    if key=="effect" and current=="any" then current=nil end
     if type(current)=="table" then
       for v in pairs(current) do group[v]=true end
     elseif current~=nil then group[current]=true end
@@ -695,140 +794,105 @@ local function controls(ctx,m,gear)
     local first=next(group)
     m.setFilter(key,first and next(group,first) and group or first)
   end
-  m.filter={placeholder="Item name or ID",value=s.query or "",change=function(q) m.setFilter("query",q) end}
-  m.tabs={{label="All items",active=not gear,action=gear and {kind="items"} or nil},
-    {label="Gear finder",active=gear,action=not gear and {kind="gear"} or nil}}
-  local lines={}
-  local function menu(key,label,active)
-    m.tabs[#m.tabs+1]={label=label,active=active or s.menu==key,action=function()
-      if s.menu==key then s.menu=nil else s.menu=key end
-      ctx.refresh()
-    end}
-    if s.menu==key then
-      m.detail={title=label,lines=lines}
-      return true
-    end
-  end
-  local function option(key,value,label)
-    lines[#lines+1]={label=label,icon=key=="slot" and slots[value] or nil,value=s[key]==value and "Selected" or nil,action=function()
-      s[key],s.menu=value,nil
-      s.preview,s.roll=nil,nil
-      if key=="class" then s.subtype=nil end
-      if key:match("^stat%d*$") then
-        local k=key:sub(5)
-        s["minimum"..k],s["op"..k]=nil,nil
-        if not value then removeRule(s,tonumber(k) or 1) end
-      end
-      changed()
-    end}
-  end
-  if menu("class","Type",s.class) then
-    option("class",nil,"All types")
-    for id=0,15 do if WI.CLASS[id] and (not gear or WI.isGear(id)) then option("class",id,WI.CLASS[id]) end end
-  end
-  if menu("quality","Quality",s.quality) then
-    option("quality",nil,"All qualities")
-    for id=0,7 do option("quality",id,WI.QUALITY[id]) end
-  end
-  if menu("source","Source",s.source) then
-    option("source",nil,"All sources")
-    for _,name in ipairs({"Drop","Vendor","Quest","Crafted"}) do option("source",name,name) end
-    if gear then
-      for _,name in ipairs({"Dungeon boss","Dungeon trash","Raid boss","Raid trash","Chest","World drop"}) do
-        option("source",name,name)
-      end
-    end
-    if not gear then for _,name in ipairs({"Fish","Skin","Pocket","Open"}) do option("source",name,name) end end
-  end
-  if menu("level","Level",s.lo or s.hi) then
-    lines[1]={label="Any level",action=function() s.lo,s.hi,s.menu=nil,nil,nil changed() end}
-    for _,key in ipairs({"lo","hi"}) do
-      local title=key=="lo" and "Minimum" or "Maximum"
-      lines[#lines+1]={label=title,value=s[key] or "Any"}
-      for _,delta in ipairs({-10,-1,1,10}) do
-        lines[#lines+1]={label=title..string.format(" %+d",delta),action=function()
-          s[key]=math.min(60,math.max(0,(s[key] or (key=="lo" and 0 or 60))+delta))
-          changed()
-        end}
-      end
-    end
+  m.filter={placeholder=gear and "Item name or ID" or "Item name, ID or source",value=s.query or "",change=function(q) m.setFilter("query",q) end}
+  m.tabs={{label="All items",active=not gear,action=gear and {kind="items"} or nil}}
+  local first=ctx.model.sections and ctx.model.sections[1]
+  if gear or first and first.headLink and first.headLink.kind=="gear" then
+    m.tabs[2]={label="Gear finder",active=gear,action=not gear and {kind="gear"} or nil}
   end
   if gear then
     m.iconBar={}
     for _,slot in ipairs(order) do
       m.iconBar[#m.iconBar+1]={icon=slots[slot],tip=slot,active=s.slot~=nil and matches(s.slot,slot),action=function()
-        if s.slot==slot then m.setFilter("slot",nil) else m.setFilter("slot",slot) end
+        m.toggle("slot",slot)
       end}
     end
-    if menu("slot","Slot",s.slot) then
-      option("slot",nil,"All slots")
-      for _,slot in ipairs(order) do option("slot",slot,slot) end
-    end
-    if menu("suffix","Suffix",s.suffix) then
-      option("suffix",nil,"Any suffix")
-      for id,name in ipairs(D and D.suffixes or {}) do option("suffix",id,name) end
-      if not D then lines[2]={label="Suffix data unavailable"} end
-    end
-    local function statMenu(key,title,minimum)
-      if not menu(key,title,s[key]) then return end
-      option(key,nil,"Any stat")
-      if s[key] then
-        lines[#lines+1]={label="Minimum",value=s[minimum] or 1}
-        for _,delta in ipairs({-5,-1,1,5}) do
-          lines[#lines+1]={label=string.format("Minimum %+d",delta),action=function()
-            s[minimum]=math.max(1,(s[minimum] or 1)+delta) changed()
-          end}
-        end
-      end
-      if D then for _,pair in ipairs(rules) do
-        local _,used=nextRule(s,pair[1])
-        if not used or s[key]==pair[1] then option(key,pair[1],pair[2]) end
-      end
-      else lines[2]={label="Stats unavailable"} end
-    end
-    statMenu("stat","Stat","minimum")
-    if s.stat then statMenu("stat2","Stat 2","minimum2") end
-    if s.stat2 and menu("moreRules","Stats +",s.stat3) then
-      local index=nextRule(s)
-      for i=3,index-1 do
-        local k=suffix(i)
-        local name=ruleName[s["stat"..k]]
-        local op=s["op"..k] or ">="
-        local n=s["minimum"..k] or 1
-        lines[#lines+1]={label=name.." "..op..n,value="Remove",action=function() m.setFilter("stat"..k,nil) end}
-        lines[#lines+1]={label="Comparison",value=op,action=function()
-          s["op"..k]=({[">="]=">",[">"]="=",["="]="<=",["<="]="<",["<"]=">="})[op]
-          changed()
+    m.choices=function(key)
+      local options={}
+      local multi=key=="slot" or key=="subtype" or key=="quality" or key=="effect"
+      local function add(value,label,icon)
+        local active=s[key]==value or s[key]~=nil and matches(s[key],value)
+        options[#options+1]={label=label,icon=icon,value=value,active=active,action=function()
+          if multi and value~=nil and value~="any" then m.toggle(key,value)
+          else m.setFilter(key,value) end
         end}
-        for _,delta in ipairs({-5,-1,1,5}) do
-          lines[#lines+1]={label=string.format("%s %+d",name,delta),action=function()
-            s["minimum"..k]=math.max(0,n+delta) changed()
+      end
+      if key=="slot" then
+        for _,v in ipairs(m.iconBar) do add(v.tip,v.tip,v.icon) end
+      elseif key=="subtype" then
+        for _,name in ipairs(lists[2][3]) do add(name,name) end
+      elseif key=="quality" then
+        for id=0,5 do add(id,WI.QUALITY[id]) end
+      elseif key=="source" then
+        for _,name in ipairs(lists[4][3]) do add(name,name) end
+      elseif key=="bind" then
+        for i,label in ipairs({"Unbound","Bind on pickup","Bind on equip","Bind on use","Quest item"}) do add(i-1,label) end
+      elseif key=="effect" then
+        add("any","With any effect")
+        add(0,"Use") add(1,"Equip") add(2,"Chance on hit")
+      elseif key=="suffix" then
+        for id,name in ipairs(D and D.suffixes or {}) do add(id,name) end
+      end
+      return options,multi
+    end
+    m.clearStats=function()
+      while s.stat do removeRule(s,1) end
+      s.preview,s.editor,s.roll=nil,nil,nil
+      changed()
+    end
+  else
+    local lines={}
+    local function menu(key,label,active)
+      m.tabs[#m.tabs+1]={label=label,active=active or s.menu==key,action=function()
+        if s.menu==key then s.menu=nil else s.menu=key end
+        ctx.refresh()
+      end}
+      if s.menu==key then m.detail={title=label,lines=lines} return true end
+    end
+    local function option(key,value,label)
+      lines[#lines+1]={label=label,value=s[key]==value and "Selected" or nil,action=function()
+        s[key],s.menu=value,nil
+        changed()
+      end}
+    end
+    if menu("class","Type",s.class) then
+      option("class",nil,"All types")
+      for id=0,15 do if WI.CLASS[id] then option("class",id,WI.CLASS[id]) end end
+    end
+    if menu("quality","Quality",s.quality) then
+      option("quality",nil,"All qualities")
+      for id=0,7 do option("quality",id,WI.QUALITY[id]) end
+    end
+    if menu("source","Source",s.source) then
+      option("source",nil,"All sources")
+      for _,name in ipairs({"Drop","Vendor","Quest","Crafted","Fish","Skin","Pocket","Open"}) do option("source",name,name) end
+    end
+    if menu("level","Level",s.lo or s.hi) then
+      lines[1]={label="Any level",action=function() s.lo,s.hi,s.menu=nil,nil,nil changed() end}
+      for _,key in ipairs({"lo","hi"}) do
+        local title=key=="lo" and "Minimum" or "Maximum"
+        lines[#lines+1]={label=title,value=s[key] or "Any"}
+        for _,delta in ipairs({-10,-1,1,10}) do
+          lines[#lines+1]={label=title..string.format(" %+d",delta),action=function()
+            s[key]=math.min(60,math.max(0,(s[key] or (key=="lo" and 0 or 60))+delta))
+            changed()
           end}
         end
       end
-      lines[#lines+1]={label="Add a stat"}
-      for _,pair in ipairs(rules) do
-        local _,used=nextRule(s,pair[1])
-        if not used then option("stat"..index,pair[1],pair[2]) end
-      end
-    end
-    if menu("effect","Effect",s.effect) then
-      option("effect",nil,"Any effect")
-      option("effect",0,"Use")
-      option("effect",1,"Equip")
-      option("effect",2,"Chance on hit")
     end
   end
   m.tabs[#m.tabs+1]={label="Reset",action=function()
+    local manual,expanded,meta=s.manual,s.expanded,s.meta
     for k in pairs(s) do s[k]=nil end
+    s.manual,s.expanded,s.meta=manual,expanded,meta
     changed()
   end}
   local function column(key,label,width)
-    local c={label=label,width=width}
+    local c={label=label,width=width,key=key}
     if key then
       c.action=function()
-        local high=key=="chance" or key=="armor" or key=="dps" or key=="speed"
-        s.desc=(s.sort==key and not s.desc) or (s.sort~=key and high)
+        local high=statOf(key)~=nil or key=="chance"
+        if m.sort==key then s.desc=not m.desc else s.desc=high end
         s.sort=key
         changed()
       end
@@ -838,13 +902,38 @@ local function controls(ctx,m,gear)
     return c
   end
   if gear then
-    m.columns={column("name","Item",3.95),column("class","Slot",1.25),
-      column("reqLevel","Req.",.84),column("itemLevel","iLvl",.84),column("quality","Quality",1.32),
-      column(s.stat and "amount" or nil,"Stat",1.16),column(nil,"Effect",1.03),column("source","How to get",2.45),column("chance","Chance",1.2)}
-    local key=metric(s)
-    if key then m.columns[10]=column(key,ruleName[key],1.25) end
-    if key=="dps" and D and D.speed then m.columns[11]=column("speed","Speed",1.25) end
+    local visible,enabled,sort,desc,picked=layout(s)
+    m.sort,m.desc=sort,desc
+    m.enabled,m.picked,m.metadata,m.defs=enabled,picked,metadata,defs
+    m.follow=function() s.manual,s.columnShift=nil,nil N.Wiki.refresh() end
+    m.restore=function() s.manual,s.meta,s.columnShift=nil,nil,nil N.Wiki.refresh() end
+    m.toggleColumn=function(key)
+      if key=="name" or not defs[key] then return end
+      if statOf(key) then
+        local keys={}
+        for _,k in ipairs(picked) do if k~=key then keys[#keys+1]=k end end
+        if not enabled[key] then keys[#keys+1]=key end
+        s.manual=keys
+      else
+        s.meta=s.meta or {}
+        s.meta[key]=not enabled[key]
+      end
+      s.columnShift=nil
+      N.Wiki.refresh()
+    end
+    local cols={}
+    local function append(key)
+      local d=defs[key]
+      local c=column(key,d[1],d[2])
+      c.label,c.tip,c.active,c.desc=d[1],{d[3] or d[1]},key==sort,desc
+      c.numeric=statOf(key)~=nil or key=="reqLevel" or key=="itemLevel" or key=="chance"
+      cols[#cols+1]=c
+    end
+    append("name")
+    for _,key in ipairs(visible) do append(key) end
+    m.columns,m.allColumns=cols,cols
   else
+    m.sort,m.desc=s.sort,s.desc
     m.columns={column("name","Item",3.6),column("class","Type",1.65),
       column("reqLevel","Req.",.85),column("itemLevel","iLvl",.85),
       column("quality","Quality",1.45),column(nil,"Source",1.35)}
@@ -852,14 +941,22 @@ local function controls(ctx,m,gear)
 end
 
 local Skin=N.Skin
-local dark,picked,gold={.073,.067,.065},{.24,.19,.12},Skin.C.wkGold
+local dark,picked,gold={.067,.051,.043},{.25,.185,.108},Skin.C.wkGold
+local panel,rowShade,border,chosen={.147,.11,.081},{.169,.13,.097},{.31,.253,.179},{.71,.534,.27}
+local paper={.95,.896,.78}
+local function fontSize(object,role,size)
+  if rawget(object,"gearSize")~=size then
+    Skin.font(object,role,size)
+    object.gearSize=size
+  end
+end
 local function place(f,p,x,y,w,h)
   f:ClearAllPoints()
   f:SetPoint("TOPLEFT",p,"TOPLEFT",x,-y)
   f:SetSize(w,h)
   f:Show()
 end
-local function input(p,page,key,value,hint,x,y,w,change,decimal)
+local function input(p,page,key,value,hint,x,y,w,change,id,op,colour)
   local e=rawget(p,key)
   if not e then
     e=CreateFrame("EditBox",nil,p)
@@ -873,214 +970,85 @@ local function input(p,page,key,value,hint,x,y,w,change,decimal)
     Skin.ink(e.placeholder,{.68,.61,.5})
     e.placeholder:SetText(hint)
     e:SetScript("OnTextChanged",function(box,user)
-      if user==false or rawget(box,"mute") then return end
-      local text=box:GetText()
-      if rawget(box,"decimal") then
-        if not text:match("^%d*%.?%d*$") then
-          box.mute=true box:SetText(box.previous or "") box.mute=nil
-          return
-        end
-        box.previous=text
-      end
-      box.change(text)
+      if user==false or rawget(box,"mute") or not rawget(box,"change") then return end
+      if box:GetText()~="" then box.placeholder:Hide() end
+      box.change(box:GetText())
     end)
     for _,event in ipairs({"OnArrowPressed","OnEscapePressed","OnEnterPressed"}) do
       local _,callback=Skin.call(page.edit,"GetScript",event)
       if callback then e:SetScript(event,callback) end
     end
-    if key~="query" and key~="words" and key~="draft" then
-      Skin.call(e,"SetNumeric",true)
-      Skin.call(e,"SetMaxLetters",key:find("minimum") and 4 or 2)
+    if key=="query" then
+      for _,event in ipairs({"OnEditFocusGained","OnEditFocusLost","OnKeyDown"}) do
+        local _,callback=Skin.call(page.edit,"GetScript",event)
+        if callback then e:SetScript(event,callback) end
+      end
+    else
+      e:SetScript("OnArrowPressed",nil)
+      e:SetScript("OnEscapePressed",function(box) box:ClearFocus() end)
+      e:SetScript("OnEnterPressed",function(box) box:ClearFocus() end)
+      if key=="lo" or key=="hi" or key=="ilo" or key=="ihi" then
+        Skin.call(e,"SetNumeric",true)
+        Skin.call(e,"SetMaxLetters",3)
+      elseif key:sub(1,6)=="direct" then Skin.call(e,"SetMaxLetters",9) end
     end
+    e:SetScript("OnHide",function(box) box:ClearFocus() box.change=nil end)
   end
   e.change=change
-  if key:find("minimum") then
-    e.decimal=decimal
-    Skin.call(e,"SetNumeric",not decimal)
-  end
+  fontSize(e,"input",page.w>=1220 and 14 or 13)
+  e.placeholder:SetText(hint)
   place(e,p,x,y,w,24)
   local text=tostring(value or "")
-  -- A redraw during "2." or "2.0" must not move the cursor back to "2".
-  if decimal and e.HasFocus and e:HasFocus() and tonumber(e:GetText())==value then text=e:GetText() end
-  e.previous=text
-  if e:GetText()~=text then e.mute=true e:SetText(text) e.mute=nil end
-  if text=="" then place(e.placeholder,e,5,0,w-5,24) else e.placeholder:Hide() end
+  if id then text=N.CompendiumGearPicker.paintNumber(e,id,op,text,colour)
+  elseif e:GetText()~=text then e.mute=true e:SetText(text) e.mute=nil end
+  if text=="" or id then place(e.placeholder,e,5,0,w-5,24) end
+  if text~="" then e.placeholder:Hide() end
 end
 
-local function preview(ctx,m,wide)
-  local s=ctx.state
-  if s.menu then return end
-  if not wide and not s.preview then
-    m.detail,m.detailWidth=nil,nil
-    if m.rows[1] then m.rows[1].selected=nil end
-    return
-  end
-  local row=m.rows[1]
-  if s.preview then
-    for _,p in ipairs(m.rows) do if p.record.item==s.preview then row=p break end end
-  end
-  if not row then return end
-  local r=row.record
-  row.selected=true
-  local lines={{label="Open item",value=WI.QUALITY[r.quality],action=row.preview}}
-  local rolls=D and D.rolls[r.item]
-  local rolled=rolls and rolls[s.roll or s.suffix]
-  if not wide then lines[2]={label="Close preview",action=function() m.setFilter("preview",nil) end} end
-  lines[#lines+1]={label=r.slot or "Equipment",value=r.subtype}
-  lines[#lines+1]={label="Item level",value=r.itemLevel}
-  if r.reqLevel and r.reqLevel>0 then lines[#lines+1]={label="Requires level",value=r.reqLevel} end
-  if rolled then lines[#lines+1]={label=D.suffixes[s.roll or s.suffix],value="Selected"} end
-  local numbers=N.WikiData.cp("itemNumbers",r.item)
-  if numbers and numbers.armor then lines[#lines+1]={label="Armor",value=numbers.armor} end
-  if numbers and numbers.dps then lines[#lines+1]={label="DPS",value=shown("dps",numbers.dps)} end
-  local seconds=speed(r.item)
-  if seconds then lines[#lines+1]={label="Speed",value=shown("speed",seconds).." s"} end
-  local fixed=D and D.fixed[r.item]
-  for _,pair in ipairs(stats) do
-    local v=fixed and fixed[pair[1]]
-    if rolled and rolled[pair[1]] then v=(v or 0)+rolled[pair[1]] end
-    if v then lines[#lines+1]={label=pair[2],value=v} end
-  end
-  local fx={}
-  effectText(r.item,nil,fx)
-  for _,text in ipairs(fx) do lines[#lines+1]={label=text,tip={text}} end
-  if Items.against then Items.against(lines,r.item,rolled) end
-  if rolls then
-    local list={}
-    for key,values in pairs(rolls) do
-      local ok,v=amount(r.item,s,key)
-      list[#list+1]={key=key,ok=ok and 1 or 0,v=v or 0}
-    end
-    table.sort(list,function(a,b)
-      if a.ok~=b.ok then return a.ok>b.ok end
-      if a.v~=b.v then return a.v>b.v end
-      return a.key<b.key
-    end)
-    lines[#lines+1]={label="Variable stats",value=#list.." suffixes"}
-    for _,option in ipairs(list) do
-      local key=option.key
-      local info={}
-      for _,pair in ipairs(stats) do
-        local v=rolls[key][pair[1]]
-        if v then info[#info+1]=pair[2].." +"..v end
+-- Toolbar frames are pooled for the life of the client. Drop closures that
+-- own the catalogue when a toolbar retires, including hidden query fields.
+local function retireToolbar(p)
+  for _,key in ipairs({"query","words","lo","hi","ilo","ihi","draft"}) do
+    local e=rawget(p,key)
+    if e then
+      e.change=nil
+      e:ClearFocus()
+      if key=="draft" then
+        e:SetScript("OnEnterPressed",nil)
+        e:SetScript("OnEscapePressed",nil)
       end
-      lines[#lines+1]={label=D.suffixes[key],tip=info,
-        value=rolled==rolls[key] and "Selected" or option.ok==0 and "Outside filter" or info[1],
-        action=function()
-          if s.roll==key then s.roll=nil else s.roll=key end
-          s.preview=r.item
-          ctx.refresh()
-        end}
     end
   end
-  lines[#lines+1]={label="How to get",value=#r.sources}
-  for _,way in ipairs(r.sources) do
-    local kind=way.holder
-    local action
-    if kind=="object" or kind=="zone" then
-      local id=way.zone and N.WikiPlaceData.idOf(way.zone)
-      if id then action={kind="place",id=id} end
-    elseif kind and way.id then action={kind=kind,id=way.id} end
-    lines[#lines+1]={label=way.name or way.kind,value=way.zoneName or way.kind,action=action}
+  for _,e in pairs(rawget(p,"direct") or {}) do
+    e:ClearFocus()
+    e.change=nil
+    e:SetScript("OnEscapePressed",nil)
   end
-  m.detail={title=r.name,icon=row.icon,lines=lines}
-  m.detailWidth=wide and .23 or .29
-end
-
-local icons={Cloth="INV_Chest_Cloth_21",Leather="INV_Chest_Leather_09",Mail="INV_Chest_Chain_05",Plate="INV_Chest_Plate01",
-  Shield="INV_Shield_04",Axe="INV_Axe_09",Sword="INV_Sword_04",Mace="INV_Mace_01",Dagger="INV_Weapon_ShortBlade_05",
-  ["Fist Weapon"]="INV_Gauntlets_04",Polearm="INV_Spear_07",Staff="INV_Staff_13",Bow="INV_Weapon_Bow_08",
-  Gun="INV_Weapon_Rifle_01",Crossbow="INV_Weapon_Crossbow_04",Wand="INV_Wand_07",Thrown="INV_ThrowingKnife_04",
-  Quest="INV_Misc_Note_01",Vendor="INV_Misc_Coin_01",Crafted="Trade_BlackSmithing",Chest="INV_Box_01",
-  ["Dungeon boss"]="INV_Misc_Bone_HumanSkull_01",["Raid boss"]="INV_Misc_Head_Dragon_01",["World drop"]="INV_Misc_Map_01"}
--- One click or drag picks the nearest endpoint. Only preview counts while
--- dragging. Rebuild and re-sort the result list once, on release.
-local function levelRange(p,x,y,w,m,ctx)
-  local bar=rawget(p,"levelRange")
-  if not bar then
-    bar=CreateFrame("Button",nil,p)
-    p.levelRange=bar
-    bar.track=Skin.rect(bar,picked)
-    bar.fill=Skin.rect(bar,gold,"ARTWORK")
-    bar.a=Skin.rect(bar,gold,"OVERLAY")
-    bar.b=Skin.rect(bar,gold,"OVERLAY")
-    bar.low=Skin.text(bar,"line")
-    bar.high=Skin.text(bar,"line")
-    bar.heading=Skin.text(bar,"line")
-    for _,label in ipairs({bar.low,bar.high,bar.heading}) do
-      Skin.ink(label,gold)
-      Skin.call(label,"SetJustifyH","CENTER")
-    end
-    bar:SetScript("OnHide",function() bar:SetScript("OnUpdate",nil) bar.drag=nil end)
+  for _,k in ipairs({"lo","hi","ilo","ihi"}) do
+    local e=rawget(p,k)
+    if e then e:SetScript("OnEscapePressed",nil) end
   end
-  local s=ctx.state
-  local function clamp(n) return math.max(1,math.min(60,n)) end
-  local lo,hi=clamp(s.lo or 1),clamp(s.hi or 60)
-  local span=w-60
-  place(bar,p,x,y,w,38)
-  place(bar.heading,bar,0,0,w,17)
-  place(bar.low,bar,0,17,23,20)
-  place(bar.high,bar,w-23,17,23,20)
-  place(bar.track,bar,30,25,span,4)
-  local function draw(count)
-    local a,b=(lo-1)*span/59,(hi-1)*span/59
-    place(bar.a,bar,26+a,20,8,14)
-    place(bar.b,bar,26+b,20,8,14)
-    place(bar.fill,bar,30+a,25,math.max(1,b-a),4)
-    bar.low:SetText(tostring(lo))
-    bar.high:SetText(tostring(hi))
-    bar.heading:SetText(count and ("Level   "..count.." pieces") or "Level")
-  end
-  local function position()
-    local cursor=rawget(_G,"GetCursorPosition")
-    if not cursor then return end
-    local _,left=Skin.call(bar,"GetLeft")
-    local _,scale=Skin.call(bar,"GetEffectiveScale")
-    if left and scale and scale>0 then return clamp(1+math.floor((cursor()/scale-left-30)*59/span+.5)) end
-  end
-  local function move()
-    local v=position()
-    if not v or v==bar.last then return end
-    bar.last=v
-    if bar.drag=="low" then lo=math.min(v,hi) else hi=math.max(v,lo) end
-    local levels=bar.levels
-    draw(levels[hi]-(levels[lo-1] or 0))
-  end
-  local function stop()
-    if not bar.drag then return end
-    move()
-    bar:SetScript("OnUpdate",nil)
-    bar.drag,bar.last,bar.levels=nil,nil,nil
-    s.lo,s.hi=lo>1 and lo or nil,hi<60 and hi or nil
-    s.menu,s.preview,s.roll,s.scroll=nil,nil,nil,0
-    ctx.refresh()
-  end
-  bar:SetScript("OnMouseDown",function(_,key)
-    if key~="LeftButton" then return end
-    local v=position()
-    if not v then return end
-    bar.levels=m.levelCounts()
-    bar.drag=(math.abs(v-lo)<math.abs(v-hi) or v<lo) and "low" or "high"
-    bar.last=nil
-    move()
-    bar:SetScript("OnUpdate",function()
-      local down=rawget(_G,"IsMouseButtonDown")
-      if down and not down("LeftButton") then stop() else move() end
-    end)
-  end)
-  bar:SetScript("OnMouseUp",stop)
-  draw()
+  for _,b in ipairs(p.pool) do b.action,b.tip=nil,nil end
+  if N.CompendiumGearPicker.dismiss then N.CompendiumGearPicker.dismiss(p) end
+  N.CompendiumGearPicker.hide(p)
 end
 local function toolbar(p,w,page,m,ctx,gear)
-  if rawget(p,"levelRange") then p.levelRange:Hide() end
-  p.pool=rawget(p,"pool") or {}
+
+  if not rawget(p,"pool") then
+    p.pool={}
+    p.filterBg=Skin.rect(p,panel,"BACKGROUND",-5)
+    p:SetScript("OnHide",retireToolbar)
+  end
   local s,n=ctx.state,0
+  local wide=w>=1110
+  local roomy=w>=1200
   local function button(label,x,y,width,h,action,active,icon,tip,ink)
     n=n+1
     local b=p.pool[n]
     if not b then
       b=CreateFrame("Button",nil,p)
       p.pool[n]=b
+      b.edge=Skin.edge(b,Skin.C.edge)
       b.bg=Skin.rect(b,dark)
       b.bg:SetAllPoints(b)
       Skin.rect(b,gold,"HIGHLIGHT",0,.12):SetAllPoints(b)
@@ -1089,12 +1057,26 @@ local function toolbar(p,w,page,m,ctx,gear)
       b.caption=Skin.text(b,"line")
       Skin.call(b.caption,"SetJustifyH","CENTER")
       b:SetScript("OnClick",function() Skin.tipHide() if rawget(b,"action") then page.activate(b.action) end end)
-      b:SetScript("OnEnter",function() if rawget(b,"tip") then Skin.tipShow(b,{b.tip}) end end)
-      b:SetScript("OnLeave",function() Skin.tipHide() end)
+      b:SetScript("OnEnter",function()
+        b.hover=true
+        if rawget(b,"tip") then Skin.tipShow(b,{b.tip}) end
+      end)
+      local function leave()
+        if rawget(b,"hover") then b.hover=nil Skin.tipHide() end
+      end
+      b:SetScript("OnLeave",leave)
+      b:SetScript("OnHide",function() leave() b.action,b.tip=nil,nil end)
     end
-    b.action,b.tip=action,tip
+    if rawget(b,"hover") and b.tip~=tip then
+      if tip then Skin.tipShow(b,{tip}) else Skin.tipHide() end
+    end
+    b.action,b.tip,b.menuKey=action,tip,nil
     place(b,p,x,y,width,h)
-    Skin.fill(b.bg,active and picked or dark)
+    if rawget(b,"arrow") then for _,tex in ipairs(b.arrow) do tex:Hide() end end
+    local surface=active and picked or action and dark or y>=35 and panel or {.077,.063,.054}
+    Skin.fill(b.bg,surface)
+    Skin.edgeColour(b.edge,active and chosen or action and border or surface)
+    fontSize(b.caption,"line",roomy and 14 or 12)
     if active then place(b.line,b,0,h-2,width,2) else b.line:Hide() end
     local top,left=0,1
     if icon then
@@ -1119,170 +1101,287 @@ local function toolbar(p,w,page,m,ctx,gear)
       b.caption:SetText(label)
     else b.caption:Hide() end
   end
-  local wide=w>=1110
+  local function flat(b,c)
+    Skin.fill(b.bg,c)
+    Skin.edgeColour(b.edge,c)
+  end
+  local function arrow(b,width)
+    b.arrow=rawget(b,"arrow") or {}
+    for i=1,3 do
+      local line=b.arrow[i] or Skin.rect(b,{.71,.61,.47},"ARTWORK")
+      b.arrow[i]=line
+      place(line,b,width-9-i,14-i,i*2-1,1)
+    end
+    place(b.caption,b,4,0,width-17,24)
+    Skin.call(b.caption,"SetJustifyH","LEFT")
+  end
   local tabs={}
   for _,t in ipairs(m.tabs) do tabs[t.label]=t end
   local function tab(name,x,y,width,label)
+    local key=gear and ({Columns="columns",Slot="slot",Types="subtype",Binding="bind",Source="source",Suffix="suffix",Effect="effect"})[name]
+    if key then
+      button(label or name,x,y,width,24,function()
+        N.CompendiumGearPicker.menu(p,page,m,s,key,x,y+26,width)
+      end,s[key]~=nil,nil,name)
+      local b=p.pool[n]
+      b.menuKey=key
+      if key=="columns" then
+        b.pic:SetTexture("Interface\\AddOns\\KoboldsCandle\\Art\\icon_cog.tga")
+        b.pic:SetTexCoord(0,1,0,1)
+        place(b.pic,b,4,4,16,16)
+        place(b.caption,b,19,0,width-20,24)
+      elseif width>=97 then arrow(b,width) end
+      return
+    end
     local t=tabs[name]
     if t then button(label or name,x,y,width,24,t.action,t.active,nil,label and name) end
   end
-  local x=0
-  if gear then
-    preview(ctx,m,wide)
-    local compact=m.detail and not wide
-    m.columns[1].width=compact and 3.95 or 4.45
-    m.columns[2].width=compact and 1.59 or 1.25
-    m.columns[5].width=compact and 1.65 or 1.32
-    button(nil,0,2,34,32,nil,false,"Interface\\Icons\\INV_Chest_Plate04")
-    button("Gear finder    /    Armor & Weapons",34,2,208,32,nil,false,nil,nil,gold)
-    x=250
-  end
-  tab("All items",x,6,96)
-  tab("Gear finder",x+98,6,106)
-  local y=36
+  local x,y=0,wide and 53 or 36
+  local start=wide and 254 or 148
+  local top=wide and 13 or 6
+  tab("All items",start,top,wide and 90 or 78)
+  tab("Gear finder",start+(wide and 96 or 81),top,wide and 111 or 94)
+  if wide then
+    for i=1,n do flat(p.pool[i],{.077,.063,.054}) end
+    if not rawget(p,"badge") then
+      p.badge=p:CreateTexture(nil,"ARTWORK")
+      p.badge:SetTexture("Interface\\Icons\\INV_Chest_Chain_05")
+      p.badge:SetTexCoord(.07,.93,.07,.93)
+    end
+    place(p.badge,p,4,8,34,34)
+  elseif rawget(p,"badge") then p.badge:Hide() end
+  p.heading=rawget(p,"heading") or Skin.text(p,"zone",Skin.C.wkTitle)
+  fontSize(p.heading,"pgHead",wide and 24 or 16)
+  place(p.heading,p,wide and 47 or 4,wide and 6 or 4,wide and 205 or 143,wide and 38 or 28)
+  p.heading:SetText("Items and gear")
+  p.filterBg:Hide()
   local extra=0
   if gear then
-    button((m.total or 0).." pieces      "..(m.rolls or 0).." variable stats      "..(D and #D.suffixes or 0).." suffixes",x+210,6,w-x-210,24,nil,false,nil,nil,gold)
-    local stride=w/#m.iconBar
-    for i,v in ipairs(m.iconBar) do
-      local count=m.slotCounts and m.slotCounts[v.tip] or 0
-      button(wide and v.tip or nil,(i-1)*stride,y,stride-2,wide and 61 or 32,v.action,v.active,v.icon,v.tip.." ("..(count or 0)..")",count==0 and {.46,.43,.4} or nil)
-      if wide then
-        local b=p.pool[n]
-        b.countText=rawget(b,"countText") or Skin.text(b,"line")
-        b.caption:SetHeight(16)
-        place(b.countText,b,0,44,stride-2,15)
-        Skin.call(b.countText,"SetJustifyH","CENTER")
-        Skin.ink(b.countText,{.68,.61,.5})
-        b.countText:SetText(tostring(count or 0))
+    m.gearTable=true
+    Items.preview(ctx,m,wide)
+    -- Pin Item. In a narrow comparison, retain the watched stats ahead
+    -- of metadata. Long custom layouts scroll horizontally by column.
+    local cols,shown=m.allColumns,{}
+    local cap=m.detail and (wide and 7 or 4) or 10
+    local maxShift=math.max(0,#cols-cap)
+    local shift=m.detail and 0 or math.min(maxShift,s.columnShift or 0)
+    -- Keep a sorted header in view through column edits. An explicit
+    -- horizontal scroll can still move away from it.
+    if maxShift>0 and not m.detail and s.columnShift==nil then
+      for i=cap+1,#cols do
+        if cols[i].active then shift=i-cap break end
       end
     end
-    y=y+(wide and 65 or 36)
+    shown[1]=cols[1]
+    if m.detail and not wide then
+      for i=2,#cols do
+        if statOf(cols[i].key) and #shown<cap then shown[#shown+1]=cols[i] end
+      end
+      for i=2,#cols do
+        if not statOf(cols[i].key) and #shown<cap then shown[#shown+1]=cols[i] end
+      end
+    else
+      for i=2+shift,math.min(#cols,cap+shift) do shown[#shown+1]=cols[i] end
+    end
+    m.columns=shown
+    if m.view then
+      m.view.columns=shown
+      m.view.shown,m.view.queue,m.view.next={},{},1
+    end
     local expanded=s.expanded
     if expanded==nil then expanded=wide end
-    if expanded then
-      local function group(col,title,key,values)
-        local step=w/8
-        local left=(col-1)*step
-        button(title,left,y,step-3,19,nil,false,nil,nil,gold)
-        for i,v in ipairs(values) do
-          local value,label=v,v
-          if type(v)=="table" then value,label=v[1],v[2] end
-          local art=icons[label]
-          button(label,left,y+i*19,step-3,18,function() m.toggle(key,value) end,
-            s[key]~=nil and matches(s[key],value),art and "Interface\\Icons\\"..art,label,
-            key=="quality" and {Skin.qualityColour(value)} or nil)
-        end
+    local filterStart=y-4
+    local function finish()
+      if y>filterStart+4 then place(p.filterBg,p,0,filterStart,w,y-filterStart) end
+      if N.CompendiumGearPicker.update then N.CompendiumGearPicker.update(p,page,m,s) end
+      if maxShift>0 and not m.detail then
+        local function move(step) s.columnShift=math.min(maxShift,math.max(0,shift+step)) ctx.refresh() end
+        button("<",w-205,y,32,22,function() move(-1) end,shift>0,nil,"Previous column")
+        button((shift+1).." - "..(shift+cap-1).." of "..(#cols-1).." columns",w-171,y,137,22,nil,false,nil,nil,gold)
+        button(">",w-32,y,32,22,function() move(1) end,shift<maxShift,nil,"Next column")
+        y=y+25
       end
-      group(1,"Armor","subtype",{"Cloth","Leather","Mail","Plate","Shield"})
-      group(2,"Weapon","subtype",{"Axe","Mace","Sword","Dagger","Fist Weapon","Staff","Polearm"})
-      group(3,"","subtype",{"Bow","Gun","Crossbow","Wand","Thrown"})
-      group(4,"Quality","quality",{{0,"Poor"},{1,"Common"},{2,"Uncommon"},{3,"Rare"},{4,"Epic"},{5,"Legendary"},{6,"Artifact"}})
-      group(5,"How to get","source",{"Quest","Dungeon boss","Dungeon trash","Raid boss","Raid trash"})
-      group(6,"","source",{"Vendor","World drop","Chest","Crafted"})
-      if m.levelCounts and not s.draft then levelRange(p,w*4/8,y+115,w*2/8-4,m,ctx) end
-      group(7,"Effects","effect",{{1,"Equip"},{0,"Use"},{2,"Chance on hit"}})
-      input(p,page,"words",s.words,"Effect words",w*6/8,y+80,w/8-4,function(t) m.setFilter("words",t) end)
-      local left,step=w*7/8,w/8-4
-      local more=tabs["Stats +"]
-      button(more and ("Stats ("..(nextRule(s)-1)..")  +") or "Stats - match all",left,y,step,19,
-        more and more.action,s.menu=="moreRules",nil,more and "Add or edit more stats. Match all.",gold)
-      for i,key in ipairs({"stat","stat2"}) do
-        local title=i==1 and "Stat" or "Stat 2"
-        if tabs[title] then
-          local label="Choose a stat"
-          local field=i==1 and "minimum" or "minimum2"
-          label=ruleName[s[key]] or label
-          local split=step<150
-          local top=y+20+(i-1)*(split and 52 or 28)
-          tab(title,left,top,step-(s[key] and not split and 72 or 0),label)
-          if s[key] then
-            local op=i==1 and "op" or "op2"
-            local nextOp={[">="]=">",[">"]="=",["="]="<=",["<="]="<",["<"]=">="}
-            if split then top=top+24 end
-            button(s[op] or ">=",left+step-71,top,34,24,function()
-              m.setFilter(op,nextOp[s[op] or ">="])
-            end,true,nil,"Change comparison")
-            input(p,page,field,s[field],"1",left+step-35,top,35,function(t) m.setFilter(field,tonumber(t)) end,
-              s[key]=="speed" or s[key]=="dps")
-          elseif rawget(p,field) then p[field]:Hide() end
-        elseif rawget(p,"minimum2") then p.minimum2:Hide() end
-      end
-      tab("Suffix",left,y+(step<150 and 127 or 83),step,s.suffix and D.suffixes[s.suffix] or "Any suffix")
-      y=y+156
-    else
-      for _,field in ipairs({"words","minimum","minimum2"}) do if rawget(p,field) then p[field]:Hide() end end
+      for i=n+1,#p.pool do p.pool[i]:Hide() end
+      return y+5
     end
-    button(expanded and "- Filters" or "+ Filters",0,y,82,24,function() s.expanded=not expanded s.menu=nil ctx.refresh() end,true)
-    tab("Reset",86,y,64)
-    button("Edit query",154,y,78,24,m.editQuery,s.draft~=nil)
-    local cursor,limit=236,s.draft and w or w-360
-    local wrapped=false
-    local function chip(key,label)
-      if not label then return end
-      local wanted=math.max(52,14+#label*6)
-      if cursor+wanted>limit and not wrapped then
-        cursor,limit,wrapped=0,w,true
+    local right=w-339
+    local searchX=wide and math.max(563,right-290) or 409
+    local count=m.total and m.slotCounts and (#m.rows..(#m.rows==1 and " item" or " items"))
+      or m.empty:find("Loading") and "Loading..." or m.empty:find("Searching") and "Searching..." or "Unavailable"
+    button(count,wide and searchX-97 or 327,top,wide and 94 or 78,24,nil,false,nil,m.subtitle or m.empty,gold)
+    input(p,page,"query",s.query,m.filter.placeholder,searchX,top,right-searchX-4,m.filter.change)
+    button("Edit query",right,top,82,24,m.editQuery,s.draft~=nil)
+    tab("Reset",right+85,top,56)
+    button(expanded and "Hide filters" or "Show filters",right+144,top,98,24,function()
+      s.expanded=not expanded s.menu=nil ctx.refresh()
+    end,expanded)
+    tab("Columns",right+245,top,94)
+    local show=expanded and not s.draft
+    if not show then
+      for _,key in ipairs({"lo","hi","ilo","ihi","words"}) do
+        local field=rawget(p,key)
+        if field then field:ClearFocus() field:Hide() end
       end
-      if cursor>=limit then return end
-      local width=math.min(limit-cursor,wanted)
-      if width>=41 then
-        button(label,cursor,wrapped and y+27 or y,width-2,24,key and function() m.setFilter(key,nil) end,
-          key~=nil,nil,key and "Remove "..label or m.subtitle,gold)
-      end
-      cursor=cursor+width
+      N.CompendiumGearPicker.hide(p)
     end
-    chip(nil,#m.rows.." pieces")
-    chip("slot",choiceText(s.slot))
-    chip("subtype",choiceText(s.subtype))
-    chip("quality",choiceText(s.quality,WI.QUALITY))
-    chip("source",choiceText(s.source))
-    chip("zone",choiceText(s.zone))
-    if s.bind then chip("bind",s.bind==1 and "Bind on pickup" or "Bind on equip") end
-    if s.ilo then chip("ilo","iLvl >="..s.ilo) end
-    if s.ihi then chip("ihi","iLvl <="..s.ihi) end
-    chip("effect",choiceText(s.effect,effects))
-    if s.words and s.words~="" then chip("words",s.words) end
-    chip("suffix",D and D.suffixes[s.suffix])
-    local function statChip(key,op,value)
-      for _,pair in ipairs(rules) do
-        if pair[1]==s[key] then
-          local name=not wide and s.stat2 and pair[3] and #pair[3]<=4 and pair[3]:upper() or pair[2]
-          chip(key,name..(op or ">=")..(value or 1))
-          return
-        end
-      end
+    if not show or not wide then
+      for _,field in pairs(rawget(p,"direct") or {}) do field:ClearFocus() field:Hide() end
     end
-    statChip("stat",s.op,s.minimum)
-    for i=2,nextRule(s)-1 do
-      local k=suffix(i)
-      statChip("stat"..k,s["op"..k],s["minimum"..k])
-    end
-    extra=wrapped and 27 or 0
     if s.draft then
-      y=y+27+extra
       local width=w-153
+      local focus=not rawget(p,"draft") or not p.draft:IsShown()
       input(p,page,"draft",s.draft,"slot:head type:cloth int>=10 sta>=8",0,y,width,function(t) s.draft=t end)
-      local function cancel() s.draft,s.problem=nil,nil ctx.refresh() end
-      local function apply() m.applyQuery(p.draft:GetText()) end
+      local function cancel() p.draft:ClearFocus() s.draft,s.problem=nil,nil ctx.refresh() end
+      local function apply() p.draft:ClearFocus() m.applyQuery(p.draft:GetText()) end
       p.draft:SetScript("OnEnterPressed",apply)
       p.draft:SetScript("OnEscapePressed",cancel)
+      if focus then p.draft:SetFocus() p.draft:HighlightText() end
       button("Apply",width+5,y,70,24,apply,true)
       button("Cancel",width+78,y,72,24,cancel)
-      if s.problem then
-        y=y+26
-        button(s.problem,0,y,w,24,nil,false,nil,s.problem,gold)
+      y=y+28
+      if s.problem then button(s.problem,0,y,w,24,nil,false,nil,s.problem,gold) y=y+26 end
+      return finish()
+    elseif rawget(p,"draft") then
+      p.draft:ClearFocus()
+      p.draft:Hide()
+      p.draft:SetScript("OnEnterPressed",nil)
+      p.draft:SetScript("OnEscapePressed",nil)
+    end
+    if not show then return finish() end
+    local lead=wide and 78 or 0
+    if wide then button("Slots",0,y+4,lead-3,24,nil,false,nil,nil,gold) end
+    local stride=math.floor((w-lead-(wide and math.min(540,w-678) or 316))/20)
+    for i,v in ipairs(m.iconBar) do
+      local count=m.slotCounts and (m.slotCounts[v.tip] or 0) or m.empty
+      button(nil,lead+(i-1)*stride,y,stride-2,32,v.action,v.active,v.icon,v.tip.." ("..count..")")
+    end
+    local function choices(k,default,labels)
+      if type(s[k])=="table" then
+        local count=0
+        for _ in pairs(s[k]) do count=count+1 end
+        return count.." "..default
       end
-      for _,k in ipairs({"query","lo","hi"}) do if rawget(p,k) then p[k]:Hide() end end
-      for i=n+1,#p.pool do p.pool[i]:Hide() end
-      return y+28
-    elseif rawget(p,"draft") then p.draft:Hide() end
-    x=w-355
-  else
-    x=0
+      return choiceText(s[k],labels) or default
+    end
+    x=lead+stride*20
+    local step=math.floor((w-x)/(wide and 4 or 3))
+    tab("Slot",x,y+4,step-3,choices("slot","Slots"))
+    tab("Types",x+step,y+4,step-3,choices("subtype","Types"))
+    tab("Source",x+step*2,y+4,step-3,choices("source","Drop type"))
+    if wide then tab("Binding",x+step*3,y+4,step-3,choices("bind","Binding",binds)) end
+    y=y+(wide and 41 or 37)
+    if wide then button("Quality",0,y,lead-3,24,nil,false,nil,nil,gold) end
+    x=lead
+    for i=0,5 do
+      local name=WI.QUALITY[i]
+      local width=18+#name*7
+      button(name,x,y,width,24,function() m.toggle("quality",i) end,s.quality and matches(s.quality,i),nil,name,{Skin.qualityColour(i)})
+      x=x+width+3
+    end
+    local function range(title,lo,hi,limit)
+      local draft=s.ranges or {}
+      local function read(k) return draft[k] or tostring(s[k] or "") end
+      local function valid(t) return t=="" or t:match("^%d+$") and tonumber(t)<=limit end
+      local function edit(k,t)
+        draft[k]=t
+        s.ranges=draft
+        local a,b=read(lo),read(hi)
+        if not valid(a) or not valid(b) or (tonumber(a) or 0)>(tonumber(b) or limit) then
+          s[lo.."Error"]=true ctx.refresh() return
+        end
+        s[lo.."Error"],draft[lo],draft[hi]=nil,nil,nil
+        s[lo],s[hi]=tonumber(a),tonumber(b)
+        s.scroll,s.preview,s.roll,s.shellCursor=0,nil,nil,nil
+        N.Wiki.refresh()
+      end
+      local err=s[lo.."Error"]
+      button(err and title.." !" or title,x,y,60,24,nil,false,nil,"Min must be at most max, up to "..limit,err and {1,.34,.2} or gold)
+      for i,key in ipairs({lo,hi}) do
+        input(p,page,key,read(key),i==1 and "Min" or "Max",x+62+(i-1)*49,y,46,function(t) edit(key,t) end)
+        p[key]:SetScript("OnEnterPressed",function(e) e:ClearFocus() end)
+        p[key]:SetScript("OnEscapePressed",function(e) e:ClearFocus() draft[lo],draft[hi],s[lo.."Error"]=nil,nil,nil ctx.refresh() end)
+      end
+      x=x+161
+    end
+    range("Req","lo","hi",60)
+    range("iLvl","ilo","ihi",999)
+    if not wide then tab("Binding",x,y,115,choices("bind","Binding",binds)) x=0 y=y+29 end
+    step=math.floor((w-x)/4)
+    tab("Effect",x,y,step-3,choices("effect","Any effect",effects))
+    input(p,page,"words",s.words,"Effect words",x+step,y,step-3,function(t) m.setFilter("words",t) end)
+    tab("Suffix",x+step*2,y,step-3,s.suffix and D.suffixes[s.suffix] or "Any suffix")
+    local moreX,moreY,moreW=x+step*3,y+26,step-3
+    button("More stats",moreX,y,moreW,24,function()
+      N.CompendiumGearPicker.menu(p,page,m,s,"more",moreX,moreY,moreW)
+    end,#m.activeRules>0,nil,"Search all available stats")
+    p.pool[n].menuKey="more"
+    y=y+(wide and 34 or 29)
+    if wide then
+      p.direct=rawget(p,"direct") or {}
+      local width=math.floor(w/4.3)
+      local schools={"Arcane","Fire","Frost","Nature","Shadow"}
+      local art={136096,135812,135846,136048,136197}
+      for index,ids in ipairs(G.panel) do
+        local left=math.min(3,index-1)*width
+        local span=index<4 and width-12 or w-left
+        local fieldW=math.floor(width*.31)
+        local edge=left+span-(index==4 and fieldW+31 or 0)
+        local name=({"Primary attributes","Modifiers","Defense","Damage","Resistance"})[index]
+        button(name,index>=4 and edge-fieldW or left,y,index>=4 and fieldW or span,22,nil,false,nil,nil,gold)
+        if index==4 then button("School",left,y,edge-left-fieldW-3,22,nil,false,nil,nil,gold) end
+        if index<=4 then
+          Skin.call(p.pool[n].caption,"SetJustifyH","LEFT")
+          place(p.pool[n].caption,p.pool[n],8,0,edge-left-fieldW-12,22)
+        end
+        for i,id in ipairs(ids) do
+          local at,found=G.find(s,id)
+          local k=suffix(at)
+          local op=found and s["op"..k] or ">="
+          local value=found and G.number(s["minimum"..k] or 1) or ""
+          local line=y+25+(i-1)*29
+          local pair=G.byId[id]
+          if index~=5 then
+            local label=index==4 and schools[i] or id==41 and "Spell healing" or pair[2]
+            button(label,left,line,edge-left-fieldW-3,24,function() m.saveStat(id,op,value~="" and value or 1) end,found,nil,pair[2])
+            local labelButton=p.pool[n]
+            flat(labelButton,found and picked or i%2==0 and panel or rowShade)
+            local inset=index==4 and 29 or 8
+            Skin.call(labelButton.caption,"SetJustifyH","LEFT")
+            place(labelButton.caption,labelButton,inset,0,edge-left-fieldW-inset-6,24)
+          else
+            button(nil,edge-fieldW-26,line,24,24,function() m.saveStat(id,op,value~="" and value or 1) end,found,nil,pair[2])
+          end
+          if index>=4 then
+            local pic=p.pool[n].pic
+            pic:SetTexture(art[i])
+            pic:SetTexCoord(.06,.94,.06,.94)
+            Skin.call(pic,"SetDesaturated",false)
+            place(pic,p.pool[n],3,3,18,18)
+          end
+          button(op,edge-fieldW,line,29,24,function()
+            N.CompendiumGearPicker.menu(p,page,m,s,"operator",edge-fieldW,line+25,29,id)
+          end,found,nil,"Change operator for "..pair[2])
+          local key="direct"..tostring(id)
+          input(p,page,key,value,"-",edge-fieldW+30,line,fieldW-30,function(t)
+            if t=="" and found then m.setFilter("stat"..k,nil)
+            elseif t~="" and not m.saveStat(id,op,t) then Skin.ink(p[key],{1,.35,.2}) end
+          end,id,op,found and gold or paper)
+          local field=p[key]
+          p.direct[id]=field
+          field:SetScript("OnEnterPressed",function(e) e:ClearFocus() end)
+          field:SetScript("OnEscapePressed",function(e) e:ClearFocus() ctx.refresh() end)
+        end
+      end
+      y=y+174
+    end
+    if s.more or not wide then
+      N.CompendiumGearPicker.draw(p,page,m,s,4,y,math.min(480,w-8),w-8)
+      y=y+75
+    else N.CompendiumGearPicker.hide(p) end
+    return finish()
   end
-  local width=gear and 208 or w-602
-  input(p,page,"query",s.query,"Item name or ID",x,y,width,m.filter.change)
+  local width=w-602
+  input(p,page,"query",s.query,m.filter.placeholder,x,y,width,m.filter.change)
   x=x+width+6
   if not gear then
     tab("Type",x,y,112,WI.CLASS[s.class] or "All types")
@@ -1312,21 +1411,37 @@ function Items.build(ctx)
   if section.loading then m.empty="Loading items..." return m end
   local job=gear and ctx.model.gear and ctx.model.gear.job
   if gear and (not job or job.missing.Items) then return m end
-  local raw=gear and job.catalog.items or section.rows
+  local raw=gear and job.catalog.finder or section.rows
   if not raw or #raw==0 then m.empty=section.empty or m.empty return m end
   local s=ctx.state
-  local catalogue=records(raw,gear)
   if gear then
-    m.levelCounts=function()
-      local levels={}
-      results(catalogue,s,nil,levels)
-      for i=1,60 do levels[i]=(levels[i] or 0)+(levels[i-1] or 0) end
-      return levels
+    local catalogue=job.catalog.finder
+    if not catalogue then return m end
+    m.coverage=function() return G.coverage(catalogue) end
+    m.total,m.rolls=#catalogue,catalogue.rolls
+    if not job.search or not job.search.ready then m.empty="Searching gear..." return m end
+    redraw(job.search,s,ctx,m)
+  else
+    local catalogue=records(raw)
+    local result=queryJob(catalogue,s,s.sort,s.desc)
+    while result.step() do end
+    redraw(result,s,ctx,m)
+    m.total=#catalogue
+  end
+  m.empty="No matching items. Try Reset."
+  if #m.rows==0 then
+    if s.lo and s.hi and s.lo>s.hi then
+      m.empty="Minimum level is above maximum. Change either level to see items."
+    elseif gear and #m.activeRules>0 then
+      m.empty="No single piece meets all filters. Edit a stat or remove a rule."
+      for _,rule in ipairs(m.activeRules) do
+        if m.coverage()[rule.id]==0 then
+          m.empty="No pieces in this catalogue have "..rule.pair[2]..". Remove that stat to keep the other filters."
+          break
+        end
+      end
     end
   end
-  m.rows,m.slotCounts=results(catalogue,s,ctx.refresh)
-  m.total,m.rolls=#catalogue,catalogue.rolls
-  m.empty="No matching items. Try Reset."
   local summary={#m.rows..(#m.rows==1 and " item" or " items")}
   local function add(x) if x then summary[#summary+1]=x end end
   add(choiceText(s.slot)) add(choiceText(s.subtype)) add(WI.CLASS[s.class]) add(choiceText(s.quality,WI.QUALITY)) add(choiceText(s.source))
@@ -1340,7 +1455,7 @@ function Items.build(ctx)
   if s.words and s.words~="" then add(s.words) end
   if s.ilo or s.ihi then add("iLvl "..(s.ilo or 0).."-"..(s.ihi or "")) end
   if s.zone then add(choiceText(s.zone)) end
-  if s.bind then add(s.bind==1 and "Bind on pickup" or "Bind on equip") end
+  if s.bind then add(binds[s.bind]) end
   m.subtitle=table.concat(summary,"  /  ")
   return m
 end

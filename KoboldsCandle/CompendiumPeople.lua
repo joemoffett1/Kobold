@@ -91,12 +91,16 @@ local function tab(ctx, t, key)
   end}
 end
 
-local function detail(ctx, p)
-  local lines={}
+local function currentPoint(ctx, p)
   local point=p.points[p.point or 1]
   for _, at in ipairs(p.points) do
     if at.id and at.id==ctx.state.point then point=at break end
   end
+  return point
+end
+
+local function detail(ctx, p, point)
+  local lines={}
   local d={title=point and point.zone or "Where",lines=lines,icon=icons.Locations}
   if point then
     d.map={map=point.map,zone=point.zone,label=point.zone,profile=true,marks=point.marks or {},
@@ -400,7 +404,12 @@ local function serviceRows(ctx, v, s, key)
   end
   local display={columns=cols,link=s.link,tip=s.tip,itemOf=s.itemOf,spellOf=s.spellOf}
   local skill,env
-  if key=="Teaches" then skill,env=trainer(ctx,v.detail.lines) end
+  if key=="Teaches" then
+    skill,env=trainer(ctx,v.detail.lines)
+    -- Keep the taught spell for tooltips. Only a verified lesson link,
+    -- recipe or profession can supply a destination.
+    display.spellOf=nil
+  end
   local casts={}
   if key=="Abilities" and NS.WikiDungeon and NS.WikiDungeon.castsOf then
     for _,cast in ipairs(NS.WikiDungeon.castsOf(ctx.id)) do casts[cast.spell]=cast end
@@ -439,7 +448,11 @@ local function serviceRows(ctx, v, s, key)
       row.sort[j]=value
     end
     if r.quality and NS.Skin then row.colour={NS.Skin.qualityColour(r.quality)} end
-    if key=="Teaches" then row.spell=r.spell end
+    if key=="Teaches" then
+      -- Only lessons showing a real product icon link an item. Their ordinary
+      -- action still opens the recipe, and other lessons keep spell tooltips.
+      row.spell,row.item=r.spell,r.product
+    end
     if key=="Quests" then
       row.cellActions=r.links
       row.icon="Interface\\Icons\\INV_Misc_Note_01"
@@ -476,7 +489,7 @@ local function serviceRows(ctx, v, s, key)
     if (tonumber(r.stock) or 0)>0 then extra[#extra+1]="Limited stock · "..r.stock
     elseif r.limited then extra[#extra+1]="Limited stock" end
     if #extra>0 then row.tip=table.concat(extra,"\n") end
-    if key=="Sells" then row.itemNote=row.tip end
+    if key=="Sells" or key=="Teaches" and r.product then row.itemNote=row.tip end
     local text=row.label.." "..table.concat(row.cells," ").." "..(row.tip or "").." "..tostring(r.item or r.spell or r.quest or "")
     if query=="" or (fold(text) or ""):find(query,1,true) then
       local target=row.action
@@ -584,7 +597,12 @@ local function card(host,w,h,ctx,v,p,role)
       call(model,"EnableMouse",false)
       call(model,"SetScript","OnModelLoaded",function()
         local _,file=call(model,"GetModelFileID")
-        if tonumber(file) and tonumber(file)>0 then call(c.icon,"Hide") end
+        if c.actor and tonumber(file) and tonumber(file)>0 then call(c.icon,"Hide") end
+      end)
+      call(host,"SetScript","OnHide",function()
+        c.actor=nil
+        call(model,"ClearModel")
+        call(model,"Hide")
       end)
     end
     c.map=CreateFrame("Frame",nil,host)
@@ -664,7 +682,7 @@ local function build(ctx)
   local m=ctx.model
   local p=m.profile
   if not p then return {title=m.title or "Person",empty=m.lead or "Person unavailable",rows={}} end
-  local d=detail(ctx,p)
+  local d=detail(ctx,p,currentPoint(ctx,p))
   local point=d.map
   local fp=flightPoint(ctx,point)
   local flights=fp and routes(fp)
@@ -679,7 +697,7 @@ local function build(ctx)
   local role=p.role or "Person"
   if role=="Creature" then role="No role recorded" end
   local v={title=m.title,subtitle=p.line or role,
-    icon=fp and "Interface\\Icons\\Ability_Mount_Wyvern_01" or icons[key] or icons.Locations,
+    icon=fp and "Interface\\Icons\\Ability_Hunter_EagleEye" or icons[key] or icons.Locations,
     detail=d,tabs={},rows={},noServices=nearbyPage and true or false,rowHeight=ctx.small and 21 or 24}
   if key=="Sells" then v.subtitle="Prices before discounts"
   elseif key=="Teaches" then v.subtitle="Confirm eligibility at the trainer" end
@@ -705,6 +723,17 @@ local function build(ctx)
       end
     end
     v.empty="No services recorded."
+  end
+  if key=="Locations" and v.filter and v.filter.value~="" then
+    -- Keep the visit's chosen point for clearing the filter. The card and
+    -- its links may only refer to a location still in the filtered list.
+    local chosen=v.rows[1]
+    for _,row in ipairs(v.rows) do if row.selected then chosen=row break end end
+    if not chosen or not chosen.selected then
+      if chosen then chosen.selected=true end
+      d=detail(ctx,p,chosen and p.points[chosen.index])
+      v.detail=d
+    end
   end
   for _,line in ipairs(d.lines) do
     if type(line)=="table" and line.label=="Your skill" then

@@ -605,7 +605,7 @@ end
 -- Lines for the details pane: a trainer or vendor with a known place sets a map pin when clicked (and carries a
 -- small map picture to say so).
 local MAP_ICON = "Interface\\Icons\\INV_Misc_Map_01"
-function NS.whereRows(r)
+function NS.whereRows(r, all)
   local out = {}
   local hasTrainer, hasItem = false, false
   for _, p in ipairs(pathsOf(r)) do
@@ -615,7 +615,7 @@ function NS.whereRows(r)
     local list, other, general = trainersOf(r)
     if general and #list > 0 then out[#out + 1] = { left = DIM .. "   which " .. r.prof .. " trainer teaches it is not known:|r" } end
     for i, n in ipairs(list) do
-      if i > 8 then
+      if not all and i > 8 then
         out[#out + 1] = { left = DIM .. "   and " .. (#list - 8) .. " more|r" }
         break
       end
@@ -634,7 +634,7 @@ function NS.whereRows(r)
   end
   if hasItem then
     for i, s in ipairs(allSources(r)) do
-      if i > 8 then break end
+      if not all and i > 8 then break end
       local theirs = (s.kind == "v" or s.kind == "q") and not open(s.side)
       local row = { left = (theirs and DIM or "") .. "   " .. sourceText(s) .. (theirs and " (other faction)|r" or "") }
       local tip = {}

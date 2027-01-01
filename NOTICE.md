@@ -97,6 +97,13 @@ The guides are original writing. Observed casts and encounter details summarize 
 names come from Blizzard Entertainment's client data. Unverified guidance on Miner Johnson and Onyxia draws on
 **CMaNGOS classic-db** (GPLv3, the commit named under "Escort routes"). No scripts or dialogue are reproduced.
 
+Creature display numbers and creature types for encounter portraits are also **data from Efficient Games**
+(<https://efficient.games>), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Candle takes the first listed appearance in the newest available
+[EG Link creature record](https://github.com/JIVESCORP/eg-link-output-wowf/tree/b0d2b4e/data/wowf)
+for each linked boss, helper or dungeon creature. The local game client supplied the appearance of Restless Soul
+(build 71542). The game renders the portraits and supplies the fallback icons.
+
 ## Boss places in the new dungeons: Efficient Games (EG Link)
 
 The boss marks on the maps of nine dungeons new in WoW Forever say where other players met each boss. Those
@@ -173,6 +180,16 @@ font in the addon and handing the file on with it, with its terms written here; 
 open twin with the same letter widths (EUI Highway, made by the authors of the EllesmereUI addon and released by
 them under the SIL Open Font License 1.1), with its licence text shipped beside it and its credit here. Until
 then the file must not go into the public repository.
+
+## The dungeon pointer's method
+
+The companion addon `KoboldsCandleZF` (the "you are here" on the dungeon maps) reads where the game draws its
+tracking arrow for far flight points. Two ideas in it were learned from reading the dungeon journal addon by
+Exehn (Forever Dungeon Journal, no licence stated) on the owner's computer: that an arrow parked on the bottom
+edge of the screen tells the angle of a landmark behind the camera, and that the height the character stands at
+can be remembered between fits. No code, number, position, text or picture of that addon is in ours: the
+arithmetic is written here, the bottom edge is measured on the player's own screen, and the landmarks are the
+client's own flight point table (`TaxiNodes`). Whether this use stands is the owner's ruling on P2-059-D1.
 
 ## Game API
 

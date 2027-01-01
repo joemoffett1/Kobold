@@ -2,6 +2,7 @@
 -- visible controls and scroll geometry. See notes/compendium-shell.md.
 local NS = KoboldsCandleNS
 local Skin = NS.Skin
+local Items = NS.CompendiumItemActions
 local C, call = Skin.C, Skin.call
 local Shell = {}
 NS.CompendiumShell = Shell
@@ -46,9 +47,34 @@ local function text(fs,parent,value,x,y,w,h,colour)
   Skin.ink(fs,colour or paper)
   call(fs,"SetText",tostring(value or ""))
 end
+-- Use the same client portal atlases as the map pins. A texture may have
+-- held a cropped item, a tinted portal or a creature portrait last frame.
+local function paintInstanceIcon(tex,spec)
+  if type(spec)~="table" or not spec.instanceKind then return false end
+  local t=NS.WikiPage.icon(spec)
+  if not (t and t.atlas) then call(tex,"Hide") return false end
+  local ok,accepted=call(tex,"SetAtlas",t.atlas)
+  if not ok or accepted==false then call(tex,"Hide") return false end
+  if spec.instanceKind=="raid" then call(tex,"SetVertexColor",1,.75,.48)
+  else call(tex,"SetVertexColor",1,1,1) end
+  call(tex,"Show")
+  return true
+end
+if NS.WikiPlace then NS.WikiPlace.paintInstanceIcon=paintInstanceIcon end
 local function icon(tex,parent,spec,x,y,size)
+  if type(spec)=="table" and spec.instanceKind then
+    if not paintInstanceIcon(tex,spec) then return 0 end
+    place(tex,parent,x,y,size,size)
+    return size+7
+  end
+  if type(spec)=="table" and spec.encounterArt and NS.CompendiumEncounterArt then
+    NS.CompendiumEncounterArt.paint(tex,spec)
+    place(tex,parent,x,y,size,size)
+    return size+7
+  end
   local t=spec and NS.WikiPage.icon(spec)
   if t and (t.file or t.atlas) then
+    call(tex,"SetVertexColor",1,1,1)
     if t.file then call(tex,"SetTexture",t.file) call(tex,"SetTexCoord",.07,.93,.07,.93)
     else call(tex,"SetAtlas",t.atlas) end
     place(tex,parent,x,y,size,size)
@@ -90,12 +116,14 @@ local function clearLinks(c)
   if not c.links then return end
   for _,link in pairs(c.links) do
     link.target,link.title=nil,nil
+    Items.bind(link.button,nil)
     call(link.button,"Hide")
   end
 end
 local function release(c)
   clearLinks(c)
   if c.hover then c.closeTip() end
+  Items.bind(c.button,nil)
   c.action,c.tip,c.spell,c.item,c.preview=nil,nil,nil,nil,nil
   c.itemNote,c.onHover=nil,nil
   call(c.button,"Hide")
@@ -125,10 +153,11 @@ local function control(page,parent,pool,index)
     if c.hover and c.onHover then c.onHover(false) end
     c.hover=nil
     shade(false)
-    if c.spellTip then call(c.spellTip,"Hide") c.spellTip=nil else Skin.tipHide() end
+    if c.spellTip then call(c.spellTip,"Hide") c.spellTip=nil
+    elseif not Items.leave(b) then Skin.tipHide() end
   end
   c.closeTip=closeTip
-  call(b,"SetScript","OnClick",function(_,mouse)
+  Items.wire(b,function(_,mouse)
     closeTip()
     local action=c.action
     if mouse=="RightButton" then action=c.preview end
@@ -140,10 +169,10 @@ local function control(page,parent,pool,index)
   call(b,"SetScript","OnEnter",function()
     c.hover=true
     if c.onHover then c.onHover(true) end
+    if c.item and Items.enter(b) then return end
     local tip=rawget(_G,"GameTooltip")
-    local method=c.spell and "SetSpellByID" or "SetItemByID"
-    if (c.spell or c.item) and tip and type(tip[method])=="function" and call(tip,"SetOwner",b,"ANCHOR_RIGHT") then
-      local ok,result=call(tip,method,c.spell or c.item)
+    if c.spell and tip and type(tip.SetSpellByID)=="function" and call(tip,"SetOwner",b,"ANCHOR_RIGHT") then
+      local ok,result=call(tip,"SetSpellByID",c.spell)
       if ok and result~=false then
         c.spellTip=tip
         if c.itemNote then call(tip,"AddLine",c.itemNote,selectedInk[1],selectedInk[2],selectedInk[3],true) end
@@ -159,10 +188,12 @@ local function control(page,parent,pool,index)
     if c.tip then Skin.tipShow(b,type(c.tip)=="table" and c.tip or {c.tip}) end
   end)
   call(b,"SetScript","OnLeave",closeTip)
+  call(b,"SetScript","OnHide",function() if c.hover then closeTip() end end)
   return c
 end
 local function drawButton(c,parent,x,y,w,h,info,colour)
-  if c.hover then c.closeTip() end
+  local item=Items.id(info)
+  if c.hover and not (item and c.item) then c.closeTip() end
   place(c.button,parent,x,y,w,h)
   Skin.fill(c.bg,colour)
   c.action,c.tip=info.action,info.tip or info.label
@@ -175,8 +206,14 @@ local function drawButton(c,parent,x,y,w,h,info,colour)
   c.preview=info.preview
   call(c.highlight,(c.action or c.preview) and "Show" or "Hide")
   c.spell=tonumber(info.spell)
-  c.item=type(info.item)=="number" and info.item or nil
+  c.item=item
   c.itemNote=info.itemNote
+  local hint
+  if item and c.preview then
+    local last=type(c.tip)=="table" and c.tip[#c.tip]
+    hint=type(last)=="string" and last:find("^Right%-click") and last or "Right-click to preview"
+  end
+  Items.bindRow(c.button,info,hint)
 end
 function Shell.drawSides(page,parent,pool,sides,rhs,y,size)
   if sides then
@@ -226,7 +263,7 @@ end
 -- specifying a number of tabs. Utility actions then follow the search.
 local function tabRows(self,y,inline,compact)
   local m,w,p=self.model,self.w,self.frame
-  local tabs=m.tabs or {}
+  local tabs=m.barTabs or m.tabs or {}
   local split=tonumber(compact)
   local limit,tx=w-8,8
   if compact then
@@ -282,6 +319,23 @@ local function tabRows(self,y,inline,compact)
   hideRest(self.tabs,#tabs)
   return y
 end
+local function itemHeading(self,parent,key,info,x,y,w,h)
+  local b=self[key]
+  if not (info and info.item) then
+    if b then b.itemAction=nil Items.bind(b,nil) call(b,"Hide") end
+    return
+  end
+  if not b then
+    b=frame("Button",parent)
+    self[key]=b
+    Items.target(b,function(me,mouse)
+      if mouse=="LeftButton" and rawget(me,"itemAction") then self.activate(me.itemAction) end
+    end)
+  end
+  b.itemAction=info.itemAction
+  Items.bind(b,info.item,info.title,info.itemVariant,info.itemNote)
+  place(b,parent,x,y,w,h)
+end
 local function toolbar(self)
   local m,w,p=self.model,self.w,self.frame
   local host=region(self,"toolbar",m.toolbar and (m.toolbarKey or m.toolbar),8,0,w-16,1)
@@ -289,6 +343,7 @@ local function toolbar(self)
   local h=header and (m.headerHeight or 55) or 50
   local banner=region(self,"header",header,8,6,w-16,h)
   local compact=not (m.ownHeader or m.toolbar or banner) and m.compactHeader
+  if compact or banner or m.ownHeader or m.toolbar then itemHeading(self,self.head,"headItem") end
   call(self.inlineSub,"Hide")
   if not compact then Shell.drawSides(self,p,self.inlineCrests,nil,0) end
   if not m.filter or m.ownHeader or m.toolbar then
@@ -322,6 +377,7 @@ local function toolbar(self)
     end
     text(self.title,self.head,m.title,x,0,rhs-x-8,m.subtitle and 29 or 50,selectedInk)
     text(self.sub,self.head,m.subtitle,x,26,rhs-x-8,20,dim)
+    itemHeading(self,self.head,"headItem",m,10,3,rhs-18,h-6)
   end
   local y=tabRows(self,compact and 6 or h+11,banner or compact,compact)
   local icons=m.iconBar or {}
@@ -340,9 +396,26 @@ local function toolbar(self)
   hideRest(self.icons,#icons)
   return y
 end
-local function cell(c,i,value,x,w,h,colour)
+-- The roomy gear rows use the same letter face at a larger size. Restore
+-- default roles when another directory inherits the same pooled controls.
+local function rowFont(c,size,baseRole)
+  if c.size~=size then
+    Skin.font(c.label,baseRole,size)
+    c.size=size
+  end
+end
+local function fitGear(fs,value,width)
+  if type(value)=="string" and #value*11>width and width>0 and NS.Panel then
+    NS.Panel.fitText(fs,value,width-1)
+  end
+end
+local function cell(c,i,value,x,w,h,colour,size)
   local fs=c.cells[i] or Skin.text(c.button,"line")
   c.cells[i]=fs
+  if size or c.sizes then
+    c.sizes=c.sizes or {}
+    if c.sizes[i]~=size then Skin.font(fs,"line",size) c.sizes[i]=size end
+  end
   text(fs,c.button,value,x+5,0,w-10,h,colour or dim)
 end
 -- A row can navigate to the quest while individual contacts open their own pages.
@@ -355,9 +428,10 @@ local function cellLink(page,c,i,j,value,target,x,width,height)
     link={button=b}
     c.links[j]=link
     call(Skin.rect(b,{1,1,1},"HIGHLIGHT",0,.09),"SetAllPoints",b)
-    call(b,"SetScript","OnEnter",function() Skin.tipShow(b,{link.title}) end)
-    call(b,"SetScript","OnLeave",function() Skin.tipHide() end)
-    call(b,"SetScript","OnClick",function()
+    call(b,"SetScript","OnEnter",function() if not Items.enter(b) then Skin.tipShow(b,{link.title}) end end)
+    call(b,"SetScript","OnLeave",function() if not Items.leave(b) then Skin.tipHide() end end)
+    call(b,"SetScript","OnHide",function() Items.leave(b) end)
+    Items.wire(b,function()
       Skin.tipHide()
       if link.target then
         page:Remember(page.view.first+i-1)
@@ -366,6 +440,7 @@ local function cellLink(page,c,i,j,value,target,x,width,height)
     end)
   end
   link.target,link.title=target,value
+  Items.bindRow(link.button,{label=value,action=target})
   place(link.button,c.button,x,0,width,height)
 end
 local function widths(columns,w)
@@ -416,15 +491,25 @@ local function list(self)
   v.first,v.visible,v.scroll,v.maxScroll=top+1,min(count,visible),top*rh,max(0,count-visible)*rh
   self.offset=v.scroll
   self.rowHeight=rh
-  if count>0 and state then state.shellHeight=rh end
-  if (resized or prior~=top) and m.onScroll then m.onScroll(v.scroll) end
+  -- A cold Back can briefly paint another section (for example Locations
+  -- before Drops). Its row height and offset do not describe the saved list.
+  local restoring=state and state.shellTarget and not self.cursor
+    and NS.Wiki and NS.Wiki.work and NS.Wiki.work()
+  if not restoring then
+    if count>0 and state then state.shellHeight=rh end
+    if (resized or prior~=top) and m.onScroll then m.onScroll(v.scroll) end
+  end
   local cw=widths(cols,w)
+  local roomy=m.gearTable and self.w>=1220
+  local labels=roomy and 14 or nil
   local x=1
   for i,col in ipairs(cols) do
     local c=control(self,self.list,self.headers,i)
-    drawButton(c,self.list,x,1,cw[i],23,col,strip)
+    rowFont(c,labels,"line")
+    drawButton(c,self.list,x,1,cw[i],23,col,m.gearTable and {.165,.124,.087} or strip)
     local left=x==1 and 9 or 5
-    text(c.label,c.button,col.label,left,0,cw[i]-left-(col.active and 15 or 5),23,col.active and selectedInk or dim)
+    text(c.label,c.button,col.label,left,0,cw[i]-left-(col.active and 15 or 5),23,col.active and selectedInk or m.gearTable and {.87,.77,.60} or dim)
+    call(c.label,"SetJustifyH",col.numeric and "RIGHT" or "LEFT")
     if col.active then
       Skin.fill(c.bar,gold)
       place(c.bar,c.button,4,21,cw[i]-8,2)
@@ -448,6 +533,7 @@ local function list(self)
     local at=top+i
     local r=rows[at]
     local c=control(self,self.list,self.rows,i)
+    rowFont(c,roomy and 15 or nil,"pgBody")
     local selected=at==self.cursor or (not self.cursor and r.selected)
     drawButton(c,self.list,1,y+(i-1)*rh,w,rh-1,r,selected and picked or (at%2==0 and zebra or base))
     if selected then
@@ -460,17 +546,33 @@ local function list(self)
     local sub=r.sub and rh>=36
     local lh=sub and floor(rh/2) or rh-1
     text(c.label,c.button,r.label,start,0,first-start-5,lh,r.colour or (selected and selectedInk or paper))
+    if m.gearTable then fitGear(c.label,r.label,first-start-5) end
     if sub then
       c.sub=c.sub or Skin.text(c.button,"line")
       text(c.sub,c.button,r.sub,start,lh-1,first-start-5,rh-lh-1,dim)
     else call(c.sub,"Hide") end
     clearLinks(c)
+    call(c.cellIcon,"Hide")
     local cx=first
     for j,s in ipairs(cells) do
       local width=cw[j+1] or floor((w-first)/#cells)
       if cx<w then
         local link=r.cellActions and r.cellActions[j]
-        cell(c,j,s,cx,min(width,w-cx),rh-1,link and blue)
+        local pic=r.cellIcons and r.cellIcons[j]
+        local pad=0
+        if pic and width>=104 then
+          c.cellIcon=c.cellIcon or picture(c.button)
+          pad=icon(c.cellIcon,c.button,pic,cx+4,floor((rh-18)/2),18)
+        end
+        local ink=link and blue or r.cellColours and r.cellColours[j]
+        if not ink and m.gearTable and s~="-" then ink=paper end
+        if m.gearTable and not roomy and cols[j+1] and cols[j+1].key=="source" then
+          s=s:gsub(" %(part (%d+) of (%d+)%)$", " (%1/%2)")
+        end
+        local available=min(width,w-cx)-pad
+        cell(c,j,s,cx+pad,available,rh-1,ink,labels)
+        if m.gearTable then fitGear(c.cells[j],s,available-10) end
+        call(c.cells[j],"SetJustifyH",cols[j+1] and cols[j+1].numeric and "RIGHT" or "LEFT")
         if link then cellLink(self,c,i,j,s,link,cx,min(width,w-cx),rh-1) end
       else call(c.cells[j],"Hide") end
       cx=cx+width
@@ -492,9 +594,45 @@ end
 -- current hover intact. Only a full draw changes the artwork or bindings.
 local function detailHeader(self,d,w,h)
   local p=self.preview
-  local left=12+icon(self.dIcon,p,d.icon,11,7,31)
-  text(self.dTitle,p,d.title,left,1,w-left-9,42,selectedInk)
-  local y=45
+  local y,mapLimit=45
+  call(self.dSubtitle,"Hide")
+  local inset=d.close and 38 or 0
+  local top=d.compare and w>395 and h>435 and 34 or 0
+  if top>0 then
+    self.dCaption=self.dCaption or Skin.text(p,"name")
+    text(self.dCaption,p,"Compare gear",12,2,w-inset-18,31,selectedInk)
+    y=y+top
+  else call(self.dCaption,"Hide") end
+  itemHeading(self,p,"detailItem",not d.header and d or nil,7,top+3,w-16-inset,39)
+  if d.close then
+    self.detailButtons=self.detailButtons or {}
+    local c=control(self,p,self.detailButtons,1)
+    drawButton(c,p,w-37,6,30,30,{label="Close",action=d.close},base)
+    text(c.label,c.button,"X",0,0,30,30,gold)
+    call(c.label,"SetJustifyH","CENTER")
+  elseif self.detailButtons then hideRest(self.detailButtons,0) end
+  if d.header then
+    -- Keep the shell's thumbnail, pin cleanup and second scroll area when
+    -- the selected record has a richer heading, e.g. an instance quest.
+    call(self.dIcon,"Hide")
+    call(self.dTitle,"Hide")
+    self.dHeaders=self.dHeaders or {}
+    local host=self.dHeaders[d.header] or frame("Frame",p)
+    if host~=self.dHeader then call(self.dHeader,"Hide") end
+    self.dHeaders[d.header],self.dHeader=host,host
+    place(host,p,0,0,w,1)
+    y,mapLimit=d.header(host,w,h,d)
+    call(host,"SetHeight",y)
+  else
+    call(self.dHeader,"Hide")
+    local left=12+icon(self.dIcon,p,d.icon,11,top+7,31)
+    local subtitle=d.compare and d.subtitle
+    text(self.dTitle,p,d.title,left,top+1,w-left-9-(top==0 and inset or 0),subtitle and 24 or 42,d.colour or selectedInk)
+    if subtitle then
+      self.dSubtitle=self.dSubtitle or Skin.text(p,"line")
+      text(self.dSubtitle,p,subtitle,left,top+25,w-left-9,17,dim)
+    end
+  end
   if d.cast and NS.CompendiumArt and NS.CompendiumArt.preview then
     self.cast=self.cast or NS.CompendiumArt.preview(p)
     if self.cast then
@@ -505,7 +643,7 @@ local function detailHeader(self,d,w,h)
   else call(self.cast,"Hide") end
   if d.map and NS.WikiMap and NS.WikiMap.thumb then
     self.thumb=self.thumb or frame("Frame",p)
-    local mh=min(floor((w-16)*.60),max(0,h-y-55))
+    local mh=min(mapLimit or floor((w-16)*.60),max(0,h-y-55))
     place(self.thumb,p,8,y,w-16,mh)
     if mh>0 and NS.WikiMap.thumb(self.thumb,d.map) then
       y=y+mh+6
@@ -516,14 +654,15 @@ local function detailHeader(self,d,w,h)
 end
 local function detail(self,d,w,h)
   local p,y=self.preview,self.detailStart
-  local lines=d.lines or {}
-  local n=max(0,floor((h-y-4)/24))
+  local lines=d.afterHeader or d.lines or {}
+  local rh=d.rowHeight or 24
+  local n=max(0,floor((h-y-4)/rh))
   local top=max(0,min(self.dOffset,#lines-n))
   self.dOffset=top
   if n>0 and #lines>n then
-    local grip=max(14,floor(n*n*24/#lines))
-    local above=floor(top*(n*24-grip)/(#lines-n))
-    self.dRange,self.dMax=n*24-grip,#lines-n
+    local grip=max(14,floor(n*n*rh/#lines))
+    local above=floor(top*(n*rh-grip)/(#lines-n))
+    self.dRange,self.dMax=n*rh-grip,#lines-n
     place(self.dGrip,p,w-8,y+above,7,grip)
     w=w-8
   else call(self.dGrip,"Hide") end
@@ -536,22 +675,33 @@ local function detail(self,d,w,h)
     local info=lines[top+i]
     if type(info)~="table" then info={label=tostring(info)} end
     local c=control(self,p,self.lines,i)
-    drawButton(c,p,2,y+(i-1)*24,w-4,23,info,info.section and strip or i%2==1 and base or zebra)
-    local start=7+icon(c.pic,c.button,info.icon,5,2,19)
-    local split=info.value and floor(w*.54) or w-3
+    local size=d.compare and w>396 and 14 or nil
+    rowFont(c,size,"line")
+    drawButton(c,p,2,y+(i-1)*rh,w-4,rh-1,info,info.section and strip or i%2==1 and base or zebra)
+    local start=7+icon(c.pic,c.button,info.icon,5,2,rh-5)
+    local values=d.compare and info.cells
+    local split=values and floor(w*.41) or info.value and floor(w*.54) or w-3
     if info.section then
       c.heading=c.heading or Skin.text(c.button,"pgBody")
       call(c.label,"Hide")
-      text(c.heading,c.button,info.label,start,0,split-start-5,23,gold)
+      text(c.heading,c.button,info.label,start,0,split-start-5,rh-1,gold)
     else
       call(c.heading,"Hide")
-      text(c.label,c.button,info.label,start,0,split-start-5,23,info.action and blue or paper)
+      text(c.label,c.button,info.label,start,0,split-start-5,rh-1,info.colour or (info.action and blue or paper))
     end
-    if info.value then
-      local ink=info.delta and (info.delta>0 and {.35,.9,.45} or {1,.4,.32}) or selectedInk
-      cell(c,1,info.value,split,w-split-5,23,ink)
+    local ink=info.delta and info.delta~=0 and (info.delta>0 and {.35,.9,.45} or {1,.4,.32}) or selectedInk
+    if values then
+      local span=floor((w-split-6)/3)
+      for j=1,3 do
+        cell(c,j,values[j],split+(j-1)*span,span,rh-1,info.section and gold or j==3 and ink or paper,size)
+        call(c.cells[j],"SetJustifyH","RIGHT")
+      end
+    elseif info.value then
+      cell(c,1,info.value,split,w-split-5,rh-1,ink,size)
+      call(c.cells[1],"SetJustifyH","LEFT")
       if not info.tip then c.tip={tostring(info.label or ""), tostring(info.value)} end
-    else call(c.cells[1],"Hide") end
+    end
+    for j=values and 4 or info.value and 2 or 1,#c.cells do call(c.cells[j],"Hide") end
   end
   hideRest(self.lines,min(n,#lines))
 end
@@ -560,6 +710,11 @@ local function draw(self)
   if self.unbindMap then self.unbindMap() self.unbindMap=nil end
   local m,p=self.model,self.frame
   local y=toolbar(self)
+  -- A responsive toolbar can supply a drawer only once it knows the width.
+  local d,state=m.detail,m.navigationState
+  if d and d.compare and state then
+    self.dOffset=state.shellDetail==(d.key or d.title or "") and state.shellDetailTop or 0
+  end
   local w,h=self.w-16,self.h-y-7
   local bh=max(0,tonumber(m.bandHeight) or 0)
   local band=region(self,"band",m.band and (m.bandKey or m.band),8,y,w,bh)
@@ -583,6 +738,9 @@ local function draw(self)
     w=w-dw-7
   else
     self.detailW=nil
+    if self.detailButtons then hideRest(self.detailButtons,0) end
+    itemHeading(self,self.preview,"detailItem")
+    call(self.dHeader,"Hide")
     hideRest(self.lines,0)
     call(self.preview,"Hide")
   end
@@ -606,6 +764,11 @@ local function draw(self)
 end
 function Page:Show(model)
   local rows,state=model.rows or {},model.navigationState
+  if self.model and self.model.navigationState~=state then
+    -- A pooled editor must not keep the keyboard on the next visit.
+    if NS.Window and NS.Window.popupClose then NS.Window.popupClose("new page") end
+    call(self.edit,"ClearFocus")
+  end
   local query=model.cursorKey or (model.filter and model.filter.value) or ""
   local cursor
   if state and state.shellQuery==query and state.shellCursor then
@@ -614,6 +777,16 @@ function Page:Show(model)
       cursor=nil
       for i,r in ipairs(rows) do
         if rowKey(r)==state.shellTarget then cursor=i break end
+      end
+      -- A live update can remove the selected quest or item. Keep the
+      -- nearest result, retaining the original ID while jobs are pending.
+      if model.keepNearest and not cursor and #rows>0 and not model.custom and not model.menu
+          and not (NS.Wiki and NS.Wiki.work and NS.Wiki.work()) then
+        local near=min(#rows,state.shellCursor)
+        if rows[near] and rows[near].action then
+          cursor=near
+          state.shellCursor,state.shellTarget=near,rowKey(rows[near])
+        end
       end
     end
   elseif not state and self.model and model.cursorKey and model.cursorKey==self.model.cursorKey then
@@ -631,8 +804,14 @@ function Page:Show(model)
 end
 function Page:Hide()
   if self.unbindMap then self.unbindMap() self.unbindMap=nil end
+  itemHeading(self,self.head,"headItem")
+  itemHeading(self,self.preview,"detailItem")
+  call(self.dHeader,"Hide")
   call(self.edit,"ClearFocus")
+  if self.customKey then call(self.bodies[self.customKey],"Hide") end
+  for area,key in pairs(self.activeRegions) do call(self.regions[area][key],"Hide") end
   call(self.frame,"Hide")
+  if self.detailButtons then hideRest(self.detailButtons,0) end
   for _,pool in ipairs({self.rows,self.lines,self.headers,self.tabs,self.crests,self.inlineCrests,self.icons}) do
     for _,c in pairs(pool) do release(c) end
   end
@@ -697,6 +876,7 @@ local function scrollThumb(parent,offset,move)
   end)
   return b
 end
+Shell.scrollThumb=scrollThumb
 
 function Shell.create(parent,activate)
   local p=frame("Frame",parent)
@@ -720,14 +900,23 @@ function Shell.create(parent,activate)
   call(edit,"SetPoint","TOPLEFT",page.search,"TOPLEFT",6,-1)
   call(edit,"SetPoint","BOTTOMRIGHT",page.search,"BOTTOMRIGHT",-6,1)
   Skin.font(edit,"input")
-  call(edit,"SetScript","OnEditFocusGained",function() Skin.edgeColour(page.searchEdge,gold) end)
-  call(edit,"SetScript","OnEditFocusLost",function() Skin.edgeColour(page.searchEdge,C.line) end)
+  local typing=false
+  call(edit,"SetScript","OnEditFocusGained",function() typing=true Skin.edgeColour(page.searchEdge,gold) end)
+  call(edit,"SetScript","OnEditFocusLost",function() typing=false Skin.edgeColour(page.searchEdge,C.line) end)
   call(edit,"SetScript","OnTextChanged",function(box,user)
     if page.muting or user==false then return end
     local f=page.model and page.model.filter
     local _,s=call(box,"GetText")
     if f and f.change then f.change(s or "") end
   end)
+  local function selectRow(m,at)
+    if not at then return end
+    page:Remember(at)
+    local v=page.view
+    local top=max(at-v.visible,min(at-1,v.first-1))
+    page:ScrollTo(top*page.rowHeight,true)
+    if m.onCursor then m.onCursor(m.rows[at]) end
+  end
   call(edit,"SetScript","OnArrowPressed",function(_,key)
     local m=page.model
     if not m then return end
@@ -737,15 +926,34 @@ function Shell.create(parent,activate)
     end
     if key~="UP" and key~="DOWN" then return end
     local rows=m.rows or {}
-    local v=page.view
     local step=key=="UP" and -1 or 1
     local start=keyboardStart(page,rows)
-    local at=actionable(rows,start+step,step) or actionable(rows,start,-step)
-    if not at then return end
-    page:Remember(at)
-    local top=max(at-v.visible,min(at-1,v.first-1))
-    page:ScrollTo(top*page.rowHeight,true)
-    if m.onCursor then m.onCursor(rows[at]) end
+    selectRow(m,actionable(rows,start+step,step) or actionable(rows,start,-step))
+  end)
+  -- Listen only on the focused search field. Home/End still move the caret
+  -- in a query. Page Up/Down move a screen of results even when filtered.
+  call(edit,"SetScript","OnKeyDown",function(box,key)
+    local m=page.model
+    if not typing or not m or not m.filter then return end
+    if m.custom then
+      if not m.filter.navigate then return end
+      if key=="HOME" or key=="END" then
+        local _,query=call(box,"GetText")
+        if query and query~="" then return end
+      elseif key~="PAGEUP" and key~="PAGEDOWN" then return end
+      return m.filter.navigate(key)
+    end
+    if page.view.visible==0 then return end
+    local rows=m.rows or {}
+    if key=="HOME" or key=="END" then
+      local _,query=call(box,"GetText")
+      if query and query~="" then return end
+      selectRow(m,actionable(rows,key=="HOME" and 1 or #rows,key=="HOME" and 1 or -1))
+    elseif key=="PAGEUP" or key=="PAGEDOWN" then
+      local step=key=="PAGEUP" and -1 or 1
+      local at=max(1,min(#rows,keyboardStart(page,rows)+step*page.view.visible))
+      selectRow(m,actionable(rows,at,step) or actionable(rows,at,-step))
+    end
   end)
   call(edit,"SetScript","OnEscapePressed",function(box) call(box,"ClearFocus") end)
   call(edit,"SetScript","OnEnterPressed",function(box)
@@ -785,8 +993,9 @@ function Shell.create(parent,activate)
   call(page.preview,"EnableMouseWheel",true)
   call(page.preview,"SetScript","OnMouseWheel",function(_,d)
     if page.model and page.model.detail and page.detailW then
-      local n=max(0,floor((page.detailH-page.detailStart-4)/24))
-      local target=max(0,min(page.dOffset-3*d,#(page.model.detail.lines or {})-n))
+      local n=max(0,floor((page.detailH-page.detailStart-4)/(page.model.detail.rowHeight or 24)))
+      local lines=page.model.detail.afterHeader or page.model.detail.lines or {}
+      local target=max(0,min(page.dOffset-3*d,#lines-n))
       if target==page.dOffset then return end
       page.dOffset=target
       detail(page,page.model.detail,page.detailW,page.detailH)

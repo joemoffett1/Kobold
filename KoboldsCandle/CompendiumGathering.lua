@@ -1,6 +1,7 @@
 -- Gathering and quest objects share CandleMap. A source can be known in a zone
 -- even when its total population or exact positions are unavailable.
 local NS=KoboldsCandleNS
+local Items=NS.CompendiumItemActions
 local G={}
 NS.CompendiumGathering=G
 local trades={{182,"Herbalism"},{186,"Mining"},{393,"Skinning"},{356,"Fishing"}}
@@ -182,6 +183,14 @@ local function build(ctx)
   local function tab(label,active,action) m.tabs[#m.tabs+1]={label=label,active=active,action=action} end
   m.world=function() change(ctx,"map",nil) end
   local function finish()
+    -- The map can retain several resources and switch trades in place. Use
+    -- the visible trade as the parent, never the first node's stale name.
+    if m.profession then
+      m.pageTrail={{text="Professions",kind="profs"},
+        {text=m.professionName,kind="profession",id=m.profession.id},{text=m.title}}
+    elseif ctx.kind=="object" then
+      m.pageTrail={{text=m.title}}
+    end
     m.ownHeader=true
     m.customKey="Gathering"
     m.custom=function(host,w,h) draw(host,w,h,m) end
@@ -361,14 +370,20 @@ local function button(parent)
   b.count:SetJustifyH("RIGHT")
   Skin.rect(b,gold,"HIGHLIGHT",0,.14):SetAllPoints(b)
   b:SetScript("OnEnter",function()
-    if b.tip then Skin.tipShow(b,b.tip) end
+    if not Items.enter(b) and b.tip then Skin.tipShow(b,b.tip) end
     if b.hover then b.hover(true) end
   end)
   b:SetScript("OnLeave",function()
-    Skin.tipHide()
+    if not Items.leave(b) then Skin.tipHide() end
     if b.hover then b.hover(false) end
   end)
-  b:SetScript("OnClick",function() Skin.tipHide() if b.action then b.action() end end)
+  b:SetScript("OnHide",function() Items.bind(b,nil) end)
+  Items.wire(b,function(_,which)
+    if not Items.leave(b) then Skin.tipHide() end
+    if which=="RightButton" then
+      if rawget(b,"alternate") then b.alternate() end
+    elseif b.action then b.action() end
+  end)
   return b
 end
 local function column(parent)
@@ -430,7 +445,7 @@ local function list(c,m,rows,offset,title,w,h,stat)
         b.hover=function(on) m.focus(on and r.label or nil,on and b.tip[#b.tip] or nil) end
       end
       b.tip={r.label,r.owner or (r.map and "Show this area" or "Open details")}
-      b:SetScript("OnClick",function() Skin.tipHide() b.action() end)
+      b.alternate=nil
       if resource then
         if not b.tick then
           b.tick=CreateFrame("Frame",nil,b)
@@ -450,6 +465,9 @@ local function list(c,m,rows,offset,title,w,h,stat)
           b.tip[#b.tip+1]=zones.." zones"
         end
       elseif b.tick then b.tick:Hide() end
+      -- A mining node and its product have different labels. Keep the
+      -- location and skill notes under the product's game tooltip.
+      Items.bind(b,r.item,b.tip,nil,r.item and table.concat(b.tip,"\n",resource and 1 or 2) or nil)
       if resource and r.item then
         b.link=b.link or button(b)
         local link=b.link
@@ -458,11 +476,9 @@ local function list(c,m,rows,offset,title,w,h,stat)
         label(link.text,link,">",5,0,13,height,gold)
         link.tip={"Open "..((PD.item(r.item) or {}).name or ("Item "..r.item))}
         link.action=function() m.ctx.activate({kind="item",id=r.item}) end
+        Items.bind(link,r.item,link.tip)
         b:RegisterForClicks("LeftButtonUp","RightButtonUp")
-        b:SetScript("OnClick",function(_,which)
-          Skin.tipHide()
-          if which=="RightButton" then link.action() else r.action() end
-        end)
+        b.alternate=link.action
       elseif b.link then b.link:Hide() end
     end
     for i=n+1,#c.pool do c.pool[i]:Hide() end
@@ -531,6 +547,7 @@ local function yieldList(host,m,w,h)
       label(name.text,name,row.owner,6,0,ownerWidth-9,height,gold)
       name.tip={row.owner}
       name.action=nil
+      Items.bind(name,nil)
       local hover=function(on) m.focus(on and row.owner or nil) end
       name.hover=hover
       local width=floor((w-ownerWidth)/#row)
@@ -543,6 +560,7 @@ local function yieldList(host,m,w,h)
         b.tip={r.label,row.owner.."  /  "..r.rate}
         b.hover=hover
         b.action=function() m.ctx.activate(r.link) end
+        Items.bind(b,r.item,b.tip,nil,b.tip[2])
       end
     end
     for i=used+1,#c.pool do c.pool[i]:Hide() end
@@ -639,6 +657,7 @@ local function chips(host,m,w,y)
     label(b.count,b,"x",width-23,0,13,18,ink)
     b.action=r.action
     b.tip={r.label,detail,"Click to remove"}
+    Items.bind(b,r.item,b.tip,nil,detail,"Click to remove")
   end
   for i=count+1,#pool do pool[i]:Hide() end
   if pages>1 then

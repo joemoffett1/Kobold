@@ -4,8 +4,8 @@ local NS = KoboldsCandleNS
 local roles = {
   {"auctioneer", "Auction house", "INV_Misc_Coin_01"},
   {"trainer", "Trainers", "INV_Misc_Book_09", 16},
-  {"flight master", "Flight masters", "Ability_Mount_Wyvern_01", 8},
-  {"transport", "Flight points", "Ability_Mount_Gryphon_01"},
+  {"flight master", "Flight masters", "Ability_Hunter_EagleEye", 8},
+  {"transport", "Flight points", "INV_Misc_Map_01"},
   {"mail", "Mailboxes", "INV_Letter_15"},
   {"banker", "Bank", "INV_Misc_Bag_10", 256},
   {"innkeeper", "Inns", "INV_Misc_Rune_01", 128},
@@ -15,7 +15,7 @@ local roles = {
   {"stable master", "Stables", "Ability_Hunter_BeastCall"},
   {"battlemaster", "Battlemasters", "Ability_DualWield"},
   {"spirit healer", "Spirit healers", "Spell_Holy_Resurrection"},
-  {"locals", "People", "INV_Misc_GroupLooking"}
+  {"locals", "People", "INV_Misc_GroupNeedMore"}
 }
 
 -- Only subdivide recorded vendors and trainers. Titles refine the role,
@@ -247,7 +247,7 @@ local function button(u,x,y,w,h,label,icon,action,tip,bg,colour,wheel)
     place(b.text,b,left,0,room,h)
     K.ink(b.text,colour or ink)
     b.text:SetText(label)
-    if b.text:GetStringWidth()>room then
+    if K.textWidth(b.text,"line")>room then
       b.tip=tip or label
       local short=label
       repeat
@@ -255,7 +255,7 @@ local function button(u,x,y,w,h,label,icon,action,tip,bg,colour,wheel)
         short=short:gsub("[^\128-\191][\128-\191]*$","")
         if previous==short then short="" end
         b.text:SetText(short.."...")
-      until b.text:GetStringWidth()<=room or #short==0
+      until K.textWidth(b.text,"line")<=room or #short==0
     end
   else b.text:Hide() end
   return b
@@ -448,7 +448,7 @@ local function board(ctx,m,categories,g,list,city)
             place(b.text,b,31,1,cw-38,20)
             place(b.note,b,31,21,cw-38,18)
             b.note:SetText(r.example..(r.more>0 and (" +"..r.more) or ""))
-            if b.note:GetStringWidth()>cw-38 then b.note:SetText(r.cells[1].." records") end
+            if NS.Skin.textWidth(b.note,"line")>cw-38 then b.note:SetText(r.cells[1].." records") end
           end
           if not city then
             if not b.count then
@@ -587,10 +587,24 @@ local function build(ctx)
     state.service,state.query="mail","mail"
   end
   local town=ctx.kind=="place" and type(ctx.variant)=="string" and ctx.variant~="" and ctx.variant
+  if town and ctx.model and ctx.model.tab=="parts" and NS.CompendiumPlaces and NS.CompendiumPlaces.view then
+    -- A named area with no records still has a position in the parent list.
+    return NS.CompendiumPlaces.view(ctx)
+  end
   local zoneLink={kind="place",id=ctx.id}
   local m={title=town or (zone and zone.name) or "Local services",subtitle="People & services",
     rows={},columns={{label="Service",width=2},{label="Records",width=1},{label="Locations",width=1}},
     empty="Service records unavailable"}
+  -- A "people" variant selects a service, never a town in the place hierarchy.
+  local destination
+  if ctx.kind=="people" and zone then
+    local trail={{text=NS.Wiki.section("places").title,kind="places"}}
+    for _,parent in ipairs(NS.WikiPlace.crumbs(ctx.id)) do trail[#trail+1]=parent end
+    trail[#trail+1]={text=m.title,kind="place",id=ctx.id}
+    destination={text="Services"}
+    trail[#trail+1]=destination
+    m.pageTrail=trail
+  end
   if not map then return m end
   local scan=P.scan(map)
   if not scan or scan.missing then return m end
@@ -657,6 +671,8 @@ local function build(ctx)
   if query~="" then m.tabs[#m.tabs+1]={label="Clear filter",action=function() filter("") end} end
   if state.cluster then m.tabs[#m.tabs+1]={label="All locations",action=function() switch(true) end} end
   if selected then
+    -- The first service is previewed automatically on a fresh board.
+    if destination and (state.service==selected.key or query~="" or providers) then destination.text=selected.label end
     selected.row.selected=true
     local lines={{label=zone.name,action=zoneLink},
       {label="Map points",value=tostring(#selected.marks),icon=selected.icon}}
@@ -748,7 +764,7 @@ local function build(ctx)
     local quests=selected.key=="quest giver" and P.questsBy and NS.WikiQuest
     local flightMaster=selected.key=="flight master" and flightPoints
     if available and (quests or ((selected.key=="transport" or flightMaster) and P.flightsFrom)) then
-      local label=quests and "Quests" or "Destinations"
+      local label=quests and (town and "Offered here" or "Quests") or "Destinations"
       m.tabs[#m.tabs+1]={label=label,active=state.linked,action=function()
         -- Route data is keyed to taxi points, never to the NPC who sells a flight.
         if flightMaster then state.point,state.cluster,state.link,state.zoom=nil,nil,nil,1 end
@@ -765,6 +781,15 @@ local function build(ctx)
       end
     end
     board(ctx,m,categories,selected,entries,P.CITIES and P.CITIES[zone.name])
+  end
+  if town and ctx.model then
+    for _,tab in ipairs(ctx.model.tabs or {}) do
+      local key=tab.key
+      if key=="map" or key=="flights" or key=="quests" or key=="people" then
+        local label=key=="quests" and "Local quests" or tab.label
+        m.tabs[#m.tabs+1]={label=label,action=function() NS.Wiki.setTab(key) end}
+      end
+    end
   end
   return m
 end

@@ -10,7 +10,8 @@
 --   CD.race(id)             one of them, or nil (a race that is not playable is not in the table: refused)
 --   CD.racesOfClass(cid), CD.classesOfRace(race)
 --   CD.trees(cid)           the class's talent trees { id, name, order, icon } (the client's talent tabs), in tab order
---   CD.talents(cid [, tree]) its talents { id, name, tree, spell, spells, max_rank, x, y }, by tree, row, column
+--   CD.talents(cid [, tree]) the original Talent tab rows, retained for old rank links and the legacy view
+--   CD.currentTalents(cid [, tree]) live trait entries, grouped under the same three tab headers
 --   CD.skills(cid)          its weapon and armour skills { skill, name, kind, start, min_level, mark }, one per skill;
 --                           shamans get no Dual Wield: the part does not ship that row (the owner's ruling, M1-052-D1)
 --   CD.trainers(cid)        the class's trainers (creature ids, ascending): the Crafts part's class trainers whose title
@@ -79,28 +80,65 @@ function CD.abilitySource()
 end
 
 function CD.abilityHeaders()
-  local iter = ask(CD.abilitySource(), "abilities")
+  local source = CD.abilitySource()
+  local iter = ask(source, "abilities")
   if isFn(iter) then
+    -- Standalone talents have no trainer line. Keep the header pass cheap and
+    -- let a newer DB's own ability win if it starts shipping the same spell.
+    local data = isFn(source.talents) and NS.CompendiumSpellData
+    local active, seen, index = data and data.active or EMPTY, {}, 0
+    local compatible=false
     return function()
-      while true do
+      while iter do
         local ok, id, class, name = pcall(iter)
-        if not ok or not id then return end
+        if not ok then return end
+        if not id then iter=nil break end
+        if data and data.bySpell and data.bySpell[id] then seen[id]=true end
         if type(id) == "number" and NS.SearchKeys.CLASS[class] and type(name) == "string"
-            and name:find("%S") and not hidden("spell", id) then return id, class, name end
+            and name:find("%S") and not hidden("spell", id) then
+          -- An empty or malformed reader cannot establish the Spell scope.
+          -- Stop probing as soon as a real trainer member has been decoded.
+          if not compatible and #active>0 then
+            local a=ask(source,"ability",id)
+            local m=isTable(a) and isTable(a.members) and a.members[1]
+            compatible=isTable(m) and m.id==id and a.class==class and a.id==id
+              and (m.subtext==nil or type(m.subtext)=="string")
+          end
+          return id, class, name
+        end
+      end
+      if not compatible then return end
+      while index < #active do
+        index=index+1
+        local t=active[index]
+        if not seen[t.id] and NS.SearchKeys.CLASS[t.class] and not hidden("spell",t.id) then
+          return t.id, t.class, t.name
+        end
       end
     end
   end
 end
 
 function CD.ability(id, variant)
-  local a = ask(CD.abilitySource(), "ability", tonumber(id))
+  local source, data = CD.abilitySource(), NS.CompendiumSpellData
+  local a = ask(source, "ability", tonumber(id))
+  if source and isFn(source.talents) and not a and data and data.bySpell then
+    local t=data.bySpell[tonumber(id)]
+    local r=t and data.get(t.id)
+    if r and r.class_id==t.class and r.base_id==t.id and r.name==t.name then
+      -- SpellLevels holds scaling metadata, not the required character
+      -- level for a point in a talent tree. Leave the level unassigned.
+      a={id=t.id,class=t.class,name=t.name,activeTalent=true,members={{
+        id=t.id,subtext=r.rank or "Active talent",talentGate=true,icon=r.icon,
+        cast_ms=r.cast_ms,cooldown_ms=r.cooldown_ms,category_cooldown_ms=r.category_cooldown_ms}}}
+    end
+  end
   if not (isTable(a) and a.id == tonumber(id) and NS.SearchKeys.CLASS[a.class] and type(a.name) == "string"
       and a.name:find("%S") and isTable(a.members) and isTable(a.members[1]) and a.members[1].id == a.id
       and not hidden("spell", a.id)) then return end
   local selected = variant == nil and a.id or tonumber(variant)
   -- Trainer/book IDs remain the navigation keys. Some families begin with
   -- a talent or quest rank that the lesson index does not contain.
-  local data = NS.CompendiumSpellData
   local first = data and data.first and data.first[a.id]
   if first and a.members[1].rank == 2 and not hidden("spell", first) then
     local r = data.get(first)
@@ -137,7 +175,7 @@ function CD.lessonMembers(cid)
         for _, m in ipairs(a.members) do
           if isTable(m) and type(m.id) == "number" and m.id > 0 and not hidden("spell", m.id)
               and (m.subtext == nil or type(m.subtext) == "string") then
-            members[m.id] = { base = base, name = a.name, rank = m.subtext,
+            members[m.id] = { base = base, name = a.name, rank = m.subtext, level = tonumber(m.level),
               castMs = tonumber(m.cast_ms), cooldownMs = tonumber(m.cooldown_ms) }
           end
         end
@@ -239,6 +277,20 @@ function CD.trees(cid)
   return out
 end
 
+local function talentOrder(a, b)
+  if a.order ~= b.order then return a.order < b.order end
+  if a.y ~= b.y then return a.y < b.y end
+  if a.x ~= b.x then return a.x < b.x end
+  return (a.id or 0) < (b.id or 0)
+end
+
+local function branch(all, tree)
+  if tree == nil then return all end
+  local out = {}
+  for _, t in ipairs(all) do if t.tree == tonumber(tree) then out[#out + 1] = t end end
+  return out
+end
+
 function CD.talents(cid, tree)
   cid = tonumber(cid)
   fresh()
@@ -256,18 +308,71 @@ function CD.talents(cid, tree)
         end
       end
     end
-    sort(all, function(a, b)
-      if a.order ~= b.order then return a.order < b.order end
-      if a.y ~= b.y then return a.y < b.y end
-      if a.x ~= b.x then return a.x < b.x end
-      return (a.id or 0) < (b.id or 0)
-    end)
+    sort(all, talentOrder)
     cache.talents[cid] = all
   end
-  if tree == nil then return all end
-  local out = {}
-  for _, t in ipairs(all) do if t.tree == tonumber(tree) then out[#out + 1] = t end end
-  return out
+  return branch(all, tree)
+end
+
+-- SkillLineXTraitTree names one tree per class, not one per specialization.
+-- Its three four-column panels are in TalentTab order. Only read the named
+-- class layouts, never the test trees or the unrelated Legacy system.
+local traitTree = {
+  [1]=1117, [2]=1100, [3]=1091, [4]=1111, [5]=1114, [7]=1082, [8]=1112, [9]=1116, [11]=1089,
+}
+local origins = { 1020, 5020, 9080 }
+
+local function readTraits(cid)
+  local tree = traitTree[cid]
+  local tabs = CD.trees(cid)
+  if not tree or #tabs ~= 3 then return end
+  local records = ask(part("Compendium"), "talents", tree)
+  if not isTable(records) then return end
+  local all, cells, panels = {}, {}, {}
+  for _, t in ipairs(records) do
+    if not isTable(t) or t.kind ~= "trait" or not (t.id and t.spell and t.name and t.max_rank) then return end
+    local px, py = tonumber(t.pos_x), tonumber(t.pos_y)
+    if not px or not py then return end
+    local panel = px < 4000 and 1 or px < 8000 and 2 or 3
+    local tab = tabs[panel]
+    local x = (px - origins[panel]) / 600
+    -- Two Warlock cells are ten units above their row on a 600-unit grid.
+    local y = math.floor((py - 2130 + 300) / 600)
+    if x < 0 or x > 3 or x % 1 ~= 0 or y < 0 or y > 6 or abs(py - 2130 - y * 600) > 10 then return end
+    local cell = (panel - 1) * 28 + y * 4 + x
+    if cells[cell] then return end
+    cells[cell], panels[panel] = true, true
+    if not hidden("spell", t.spell) then
+      -- A point count is not a list of spell ranks. Rank links from the old
+      -- Talent table are still handled by the legacy resolver.
+      all[#all + 1] = { id = t.id, name = t.name, tree = tab.id, treeName = tab.name,
+        order = tab.order or panel - 1, x = x, y = y, spell = t.spell, spells = { t.spell },
+        max_rank = t.max_rank, mark = t.mark, current = true }
+    end
+  end
+  if not (panels[1] and panels[2] and panels[3]) then return end
+  sort(all, talentOrder)
+  return all
+end
+
+local function current(cid)
+  if not traitTree[cid] then return end
+  fresh()
+  cache.current = cache.current or {}
+  if cache.current[cid] == nil then cache.current[cid] = readTraits(cid) or false end
+  return cache.current[cid]
+end
+
+function CD.hasCurrentTalents(cid)
+  return not not current(tonumber(cid))
+end
+
+function CD.currentTalents(cid, tree)
+  cid = tonumber(cid)
+  if not cid then return EMPTY end
+  local rows = current(cid)
+  if rows then return branch(rows, tree) end
+  return CD.talents(cid, tree)
 end
 
 ---------------------------------------------------------------------------------------------------------------
@@ -329,6 +434,20 @@ function CD.armour(cid)
     return a.skill < b.skill
   end)
   return out
+end
+
+-- The trainer panel and the NPC's own lessons share exact rank levels
+-- and proficiency links. Mail and Plate are skills, not spell book ranks.
+local armourLesson = { [413] = 8737, [293] = 750 }
+function CD.trainerMembers(cid)
+  local members = CD.lessonMembers(cid)
+  for _, skill in ipairs(CD.armour(cid)) do
+    local id = armourLesson[skill.skill]
+    if id and not members[id] and skill.min_level and not hidden("spell", id) then
+      members[id] = { skillsClass = cid, name = skill.name, level = skill.min_level }
+    end
+  end
+  return members
 end
 
 -- a spell's school mask: the Compendium part's, the day it ships one (spell_detail.school_mask is in the database, in
@@ -596,7 +715,8 @@ end
 ---------------------------------------------------------------------------------------------------------------
 -- Class quests and class items: one scan of the Quests and Items parts, in slices
 ---------------------------------------------------------------------------------------------------------------
--- A quest or item is the class's when its class list names that class and not every class (the prototype's byclass).
+-- A quest or item belongs to the class when explicitly restricted to it.
+-- The class gallery also includes the associated unrestricted dungeon series.
 -- Quests the data marks "not in the game yet" (Model.notInGameHidden) and anything left out of Forever (Wiki.hidden)
 -- are left out and counted.
 
@@ -621,13 +741,36 @@ function CD.byClass()
   return cache.scan
 end
 
-local function oneClass(list, nClasses)
+local function restrictedClasses(list, nClasses)
   if not isTable(list) then return nil end
-  local n, only = 0, nil
-  for _, c in ipairs(list) do n = n + 1 only = c end
-  if n == 0 or n >= nClasses then return nil end
+  if #list == 0 or #list >= nClasses then return nil end
   return list
 end
+
+-- ItemSparse.AllowableClass is open on both original dungeon sets. Each
+-- tier 0 set shares four bonus spell IDs with its class-specific upgrade
+-- (the unique best match in ItemSetSpell). Its original upgrade shares the
+-- upgrade's name. Keep both IDs and all of their variants. This association
+-- affects discovery only, never an item's actual class restriction.
+local dungeonSeries = {
+  -- class, tier 0, original tier 0.5, class-specific tier 0.5
+  {1,189,511,1778}, {2,188,516,1673}, {3,186,515,1669},
+  {4,184,512,1676}, {5,182,514,1675}, {7,187,519,1679},
+  {8,181,517,1671}, {9,183,518,1681}, {11,185,513,1667},
+}
+local associated, tiers = {}, {}
+for _, row in ipairs(dungeonSeries) do
+  local cid, base, original, upgrade = row[1], row[2], row[3], row[4]
+  associated[base], associated[original] = { cid }, { cid }
+  tiers[base] = "Dungeon tier 0"
+  tiers[original] = "Dungeon tier 0.5 · Original"
+  tiers[upgrade] = "Dungeon tier 0.5 · Quest upgrade"
+end
+-- Each series has four pieces with recorded recipes for that profession.
+-- Individual item sources are still taken from the recipe index.
+for _, sid in ipairs({2098,2100,2104,2105}) do tiers[sid] = "Epic · Tailoring" end
+for _, sid in ipairs({2102,2103,2106,2107,2108}) do tiers[sid] = "Epic · Blacksmithing" end
+for _, sid in ipairs({2099,2101,2109,2110,2111,2112,2113,2114,2115}) do tiers[sid] = "Epic · Leatherworking" end
 
 function CD.byClassStep()
   local s = CD.byClass()
@@ -656,7 +799,7 @@ function CD.byClassStep()
       local id = s.keys[i]
       local str = (isTable(q.quests) and q.quests[id]) or (isTable(q.questsH) and q.questsH[id])
       local ok, v = pcall(k.decode, str)
-      local list = ok and isTable(v) and oneClass(v[6], nClasses) or nil
+      local list = ok and isTable(v) and restrictedClasses(v[6], nClasses) or nil
       if list then
         local out = hidden("quest", id)
         if not out and isTable(M) and isFn(M.notInGameHidden) then
@@ -679,7 +822,8 @@ function CD.byClassStep()
       sort(keys)
       local ci
       for i, f in ipairs(isTable(it.fields) and isTable(it.fields.item) and it.fields.item or EMPTY) do
-        if f == "classes" then ci = i end
+        if f == "classes" then ci = i
+        elseif f == "set" then s.si = i end
       end
       s.itemsMissing = not ci or not isTable(it.item) or not part("Items")
       s.keys, s.pos, s.stage, s.ci = keys, 1, "items", ci
@@ -693,7 +837,7 @@ function CD.byClassStep()
       for i = s.pos, stop do
         local id = s.keys[i]
         local ok, v = pcall(k.decode, it.item[id])
-        local list = ok and isTable(v) and oneClass(v[s.ci], nClasses) or nil
+        local list = ok and isTable(v) and (restrictedClasses(v[s.ci], nClasses) or associated[v[s.si]]) or nil
         if list then
           local out = hidden("item", id)
           for _, c in ipairs(list) do
@@ -716,7 +860,7 @@ function CD.byClassStep()
   return false
 end
 
--- one item's head for the Items tab: { id, name, quality, class, subclass, itemLevel, reqLevel } (no record kept)
+-- One item's head for the Items tab, with set id and optional tier label.
 function CD.item(id)
   local k = KDB()
   local it = k and isTable(k.raw) and isTable(k.raw.items) and k.raw.items or nil
@@ -724,10 +868,17 @@ function CD.item(id)
   local ok, v = pcall(k.decode, it.item[id])
   if not (ok and isTable(v)) then return nil end
   local f = isTable(it.fields) and it.fields.item or EMPTY
-  local r = { id = id }
+  local r, classes = { id = id }, nil
   for i, name in ipairs(f) do
     if name == "name" or name == "quality" or name == "class" or name == "subclass" or name == "item_level"
-      or name == "required_level" then r[name] = v[i] end
+      or name == "required_level" or name == "icon" then r[name] = v[i]
+    elseif name == "set" then r.setId = v[i]
+    elseif name == "classes" then classes = v[i] end
+  end
+  r.tier = tiers[r.setId]
+  if associated[r.setId] and not restrictedClasses(classes, #CD.classes()) then r.classSet = true end
+  if NS.CompendiumItemIcons and (not r.icon or r.icon == 0 or r.icon == 134400) then
+    r.icon = NS.CompendiumItemIcons[id]
   end
   r.itemLevel, r.reqLevel = r.item_level, r.required_level
   return r

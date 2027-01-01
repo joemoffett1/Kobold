@@ -92,7 +92,8 @@ local function lastPage()
   local hub = isTable(NS.Hub) and NS.Hub.KIND or "hub"
   for i = tonumber(pos) or #list, 1, -1 do
     local e = list[i]
-    if isTable(e) and e.kind ~= hub then return e end
+    -- Search and the level browser belong in Back history but are not book pages.
+    if isTable(e) and e.kind ~= hub and e.kind ~= "windowView" then return e end
   end
   return nil
 end
@@ -123,7 +124,29 @@ end
 function Comp.open(kind,id,variant,tab)
   return ready() and hubGo(kind,id,variant,tab)
 end
-function Comp.itemArrived()
+function Comp.itemArrived(id)
+  if id and NS.WikiPage then NS.WikiPage.tipChanged("GET_ITEM_INFO_RECEIVED",id) end
   if NS.WikiView then return NS.WikiView.itemArrived() end
 end
 if NS.Skin and NS.Skin.onItem then NS.Skin.onItem(Comp.itemArrived) end
+
+-- A gear swap can change every visible delta without a bag change. Reuse the
+-- item arrival debounce, which also rejects updates after a page transition.
+if NS.on then
+  local function gearChanged(event,id,success)
+    if event~="PLAYER_EQUIPMENT_CHANGED" and NS.WikiPage and NS.WikiPage.tipChanged(event,id,success) then
+      return Comp.itemArrived()
+    end
+    if event=="PLAYER_EQUIPMENT_CHANGED" or event=="ITEM_DATA_LOAD_RESULT" then
+      local e=NS.Wiki.current()
+      if e and (e.kind=="gear" or e.kind=="item" or e.kind=="class" and e.tab=="items") then
+        Comp.itemArrived()
+      end
+    end
+  end
+  NS.on("PLAYER_EQUIPMENT_CHANGED",gearChanged)
+  NS.on("ITEM_DATA_LOAD_RESULT",gearChanged)
+  NS.on("GET_ITEM_INFO_RECEIVED",gearChanged)
+  NS.on("TOOLTIP_DATA_UPDATE",gearChanged)
+  NS.on("SPELL_DATA_LOAD_RESULT",gearChanged)
+end

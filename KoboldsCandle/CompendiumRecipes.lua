@@ -80,7 +80,7 @@ local function preview(id,c)
     local craft=PD.recipeOf(spell)
     if craft then
       add("Craft · "..(PD.name(craft.sl) or "Recipe"),{kind="recipe",id=spell},
-        craft.learnAt and "Skill "..craft.learnAt)
+        craft.learnFrom~="client" and craft.learnAt and "Skill "..craft.learnAt)
     end
   end
   local label,kind,source=WD.itemAcquisition(id)
@@ -156,7 +156,7 @@ local function teaching(host,m,cell,x,w,h)
     local y=34+24*(i-top-1)
     local bg=i==selected and chosen or i%2==0 and stripe or well
     cell(x,y,split,23,row.label,i==selected and row.action or function() m.selectTeacher(i) end,
-      row.tip or row.label,row.icon,ink,bg,"pgBody")
+      row.tip or row.label,row.icon,ink,bg,"pgBody",nil,nil,row.action.kind=="item" and row.action.id or nil)
     cell(x+split,y,w-split,23,row.cells[2]~="" and row.cells[2] or row.cells[1],
       row.cellActions and row.cellActions[2] or row.action,nil,nil,blue,bg,"pgBody","RIGHT")
   end
@@ -207,7 +207,8 @@ local function inlineSources(host,m,draw,x,w,h,mapX,mapW)
       local text=j==1 and row.label or row.cells[j-1]
       local open=j==1 and row.selected and row.preview
       draw(x+cols[j],55+(i-top-1)*rh,cols[j+1]-cols[j],rh-1,text,open or row.action,
-        open and {row.label,"Open record"} or row.tip,nil,open and blue or ink,bg,"pgBody")
+        open and {row.label,"Open record"} or row.tip,nil,open and blue or ink,bg,"pgBody",nil,nil,
+        row.preview and row.preview.kind=="item" and row.preview.id or nil)
     end
   end
   if n>0 then
@@ -276,7 +277,8 @@ local function plate(ctx,m,r,rank,count,adjust)
       inlineSources(host,m,draw,x,right,h,m.teaching and offset+left+9,w-offset-left-9)
     elseif m.teaching then teaching(host,m,draw,offset+left+9,w-offset-left-9,h) end
     local product=r.item and item(r.item)
-    cell(0,0,left,49,m.title,product,m.title,m.icon,P.quality(r.item) or gold,chosen,"title")
+    cell(0,0,left,49,product and "Crafting details  ›" or "Crafting details",
+      product,m.title,m.icon,P.quality(r.item) or gold,chosen,"title")
     local split=floor(left*.6)
     local sw=floor(split/4)
     for i,k in ipairs({"Skill","Yellow","Green","Grey"}) do
@@ -287,7 +289,8 @@ local function plate(ctx,m,r,rank,count,adjust)
     end
     cell(split,50,left-split,24,cast and (cast/1000).." sec" or "—",nil,"Recorded cast time",nil,ink,stripe,"name")
     cell(split,74,left-split,20,"Cast",nil,nil,nil,dim,stripe,"line")
-    cell(0,97,left,22,spec and "Requires "..spec or m.subtitle,nil,spec or m.subtitle,nil,ink,well,"line")
+    local requirement=spec and ("Requires "..spec.."   ·   "..m.status) or m.status
+    cell(0,97,left,22,requirement,nil,requirement,nil,ink,well,"line")
     cell(0,120,65,30,"Crafts",nil,nil,nil,dim,stripe)
     quantity(host,m,count,offset)
     cell(110,120,31,30,"−",count>1 and adjust(-1) or nil,"One fewer",nil,count>1 and gold or dim,chosen,"title")
@@ -315,12 +318,14 @@ local function plate(ctx,m,r,rank,count,adjust)
         s.tradePick=row.key
         ctx.refresh()
       end
-      cell(0,y,cols[2],rh-1,row.label,selectRow,{row.label,m.expanded and (i==active and "Collapse sources" or "View sources") or i==active and "All sources and map" or "Preview sources"},row.icon,ink,bg)
+      local hint=m.expanded and (i==active and "Collapse sources" or "View sources")
+        or i==active and "All sources and map" or "Preview sources"
+      cell(0,y,cols[2],rh-1,row.label,selectRow,{row.label,hint},row.icon,ink,bg,nil,nil,nil,row.key)
       for j=2,4 do
         local value=row.cells[j-1]
         local low=j==4 and tonumber(value) and value<row.cells[2]
         cell(cols[j],y,cols[j+1]-cols[j],rh-1,value,row.action,"View all sources",nil,
-          low and {1,.52,.38} or ink,bg,"line")
+          low and {1,.52,.38} or ink,bg,"line",nil,nil,row.key)
       end
       if not m.expanded and i>top and i<=top+total then
         local yy=(i-top-1)*block
@@ -350,16 +355,25 @@ local function build(ctx)
   local mat=s.material and r.mats[s.material]
   local count=s.crafts or 1
   local profession=PD.name(r.sl) or "Profession"
-  local rank=r.learnAt or r.tSkill or r.riRank or r.minRank
-  local learned=env.spell and env.spell(r.spell)
+  local rank=r.learnFrom~="client" and (r.learnAt or r.tSkill or r.riRank) or nil
+  local learned=P.learned(env,r.spell)
   local lines={}
   local function line(label,value,action,pic)
     lines[#lines+1]={label=label,value=value,action=action,icon=pic}
   end
   local rows={}
-  local m={title=r.name or (r.item and name(r.item)) or "Recipe",icon=r.item and icon(r.item),
-    subtitle=profession..(rank and " "..rank or "").."   ·   "..(learned and "Learned" or "Learned status unknown"),
+  local m={title=r.name or (r.item and name(r.item)) or "Recipe",icon=r.item and icon(r.item),item=r.item,
+    itemAction=r.item and item(r.item),
+    subtitle=profession..(rank and "   ·   Skill "..rank or ""),
+    status=learned and "Learned" or learned==false and "Unlearned" or "Learned status unknown",
     tabs={},rows=rows,detail={title=mat and name(mat.item) or "Crafting",icon=mat and icon(mat.item),lines=lines}}
+  if r.sl and PD.name(r.sl) then
+    m.pageTrail={{text="Professions",kind="profs"},{text=profession,kind="profession",id=r.sl},
+      {text="Recipes",kind="profession",id=r.sl,tab="recipes"},{text=m.title}}
+  end
+  -- Keep the page title and the crafting panel distinct. A teacher list has
+  -- no crafting panel, so its heading carries the learned status instead.
+  if s.teachers then m.subtitle=m.subtitle.."   ·   "..m.status end
   local function choose(i,teachers)
     return function()
       s.sourceMemory=s.sourceMemory or {}
@@ -425,7 +439,7 @@ local function build(ctx)
   end
   local function adjust(n) return function() m.setCrafts(count+n) end end
   local function expand()
-    local recipe={title=m.title,subtitle=profession,icon=m.icon,rows={},expanded=m,setCrafts=m.setCrafts,
+    local recipe={title=m.title,status=m.status,icon=m.icon,rows={},expanded=m,setCrafts=m.setCrafts,
       teaching=not ctx.small}
     materials(recipe)
     plate(ctx,recipe,r,rank,count,adjust)

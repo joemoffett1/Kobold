@@ -92,6 +92,8 @@ end
 -- an error. The binding's labels are set here for the same reason (LedgerEntry.lua sets the same text).
 BINDING_HEADER_KOBOLDSSHINY = "Kobold's Shiny"
 BINDING_NAME_KEBOLDSSHINY_TOGGLE = "Open or close Kobold"
+BINDING_NAME_KOBOLDSSHINY_BUYNEXT = "Buy the next disenchant deal (auction house)"
+function KoboldsShiny_BuyNext() end   -- LedgerMarket.lua replaces it; a paused Shiny buys nothing
 local function cannotOpen()
   say(KoboldsShinyDataError or "Kobold's Shiny did not finish loading, so its window cannot open. Restart the game.")
 end

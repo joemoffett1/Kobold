@@ -1,7 +1,8 @@
 # Kobold's Shiny
 
-An addon for WoW Forever: leveling routes and crafting profit from live auction house prices, inside the
-game. It reads and plans; it never crafts, buys, posts, cancels or learns anything.
+Kobold's Shiny plans leveling routes and estimates crafting and disenchant profit from auction house prices in WoW Forever.
+In the auction house, **Buy 1**, its key binding, a **gold row price** or **Alt-click** on a verified gear row buys one auction at the displayed price. Hovering only checks prices.
+Shiny never crafts, disenchants, posts, cancels or learns anything for you.
 
 It needs **Kobold DB**, the data addon the Kobold addons share: Shiny takes its recipes and items from three of its
 folders, `KoboldDB`, `KoboldDB_Items` and `KoboldDB_Crafts`. Without them, or with copies older than it needs, Shiny
@@ -9,8 +10,8 @@ pauses: it says why in chat once you log in, does nothing else, and keeps your s
 
 It has five parts:
 
-1. **The Kobold window** (`/kobold`): eight pages on a rail at the left.
-2. **A Kobold tab inside the auction house**: the scans and what the last one found.
+1. **The Kobold window** (`/kobold`) has eight tabs and an Inspector.
+2. **The Kobold auction house tab** holds scans, recent prices and a Disenchant view.
 3. **A block inside the profession window**: the selected recipe's figures.
 4. **A buy helper on the auction house's buy screen**: open a material's listings and the price list shows each
    price step in green, yellow or red by what a recipe's crafts would earn an hour at that price (green: at
@@ -82,11 +83,39 @@ as their `/kobold...` names (as `/ledger...` still does), and a key bound to ope
 
 ## The window's pages
 
+The top tabs switch pages. **Details** opens or folds the Inspector beside the list. Shiny's own window follows the size, position and scale of the Candle map and wiki when possible. Use **+** to maximize it. Drag the title bar or resize the corner to customize Shiny. Right-click the maximize button to follow the map again.
+
+At the auction house, choose **Kobold → Disenchant** or enter `/koboldah de`. With **Live** ticked the list fills by itself from what is listed now; click **Materials** once so the materials have a price. Select gear and open **Details** to see the chance, quantity and net price of each material. Sort by **Profit each**, **Profit/hr**, **ROI** or **Total profit**. The separate `/kobold tab disenchant` page works away from the auction house using saved prices.
+
+In **Shiny → Disenchant → Auction house**, **Buy / All** shows eligible copies and all listed copies of each base item. **Split rolls** shows individual suffixes. Enter an item level range, maximum buyout, minimum profit in whole silver or minimum ROI in percent. Leave any limit blank to ignore it. Limits apply to every price tier. Use **+ Add**, **All** or **Fill** to build a cart from saved prices. In Details, enter a quantity and choose **Add to cart** or **Set cart qty**. With the auction house open, **Checkout** takes those exact picks to the live buy screen. Shiny and the auction house keep separate carts and filters.
+
+Shiny uses recorded outcomes once a band has 20 casts. Otherwise it estimates yields. The default for level 61+ epics is one Nexus Crystal. Shiny excludes items the client flags as ineligible, including Greater Magic Wand. Check the actual item before buying. Auction prices are asking prices. Deposits and relisting losses are excluded.
+
+**Max buyout** is the highest whole-copper price below break-even that also meets your limits. **Find in AH** opens Buy with the item's name. **+ List** or **Shopping** sets a separate Shopping target using recorded buyouts under the limit. Adding a grouped row from Shiny distributes the requested copies across the cheapest eligible suffixes. Reducing that target clears the extra copies. A fresh **Scan AH** separates suffixes when the auction house supplies the link or roll. Older scans may show “suffix unknown.” **Gear only** reads minimums while the full scan is on cooldown. A minimum marked with `~` cannot establish a profitable quantity. **Materials** refreshes the prices of the disenchant results.
+
+### Buying gear in the auction house
+
+1. Open **Kobold → Disenchant** or `/koboldah de`. With **Live** ticked, the list is read from the auction house as you look: gear that disenchants for more than its lowest buyout, cheapest first, read again every two minutes. The header shows how many deals it found and how long ago. No gear scan is needed; **Materials** prices the dusts, essences and shards and is needed first. A row shows its lowest price and how many are listed until **Buy 1** or a hover reads every copy. Untick **Live** to use your saved scans instead: then **Scan AH** loads gear and materials. The main list combines suffixes. A **Qty / All** value of **5 / 315** means five copies meet your limits out of 315 listed. **Min ROI %** applies to each price tier. Enter `50` for at least 50% estimated profit on the purchase price. Leave a limit blank to ignore it.
+2. **Buy directly from the list.** Hover over gear to check live prices across its eligible suffixes. Click the **gold price** or **Alt-click** that row to buy one copy. Its profit and ROI use the verified price. The fastest way is **Buy 1** beside **Refresh**: keep clicking it. After each purchase it arms the next copy, then the next suffix, then the next row of the list, and passes over anything sold out or above your limits. To press a key instead, bind **Buy the next disenchant deal** under Options → Keybindings → AddOns → Kobold's Shiny. A row you click yourself stays selected until it has sold you a copy. With items in the cart, this button stays on your chosen gear while you browse other rows. Hovering over the price shows the exact suffix and the estimated return.
+3. **Choose your own cart.** The cart starts empty. **+ Add** selects one copy and **All** selects every eligible copy of that item. Type the number you want, use **−** and **+**, or click **x** to remove it. Shift-click **+ Add** or **+** to take all eligible copies. Searching for more gear keeps your choices. Tighter price, profit or ROI limits and lower live supply can reduce them.
+4. **Fill** is optional. Type the target order size in **Fill to** (default 200) or use **Max**, then click **Fill**. Shiny keeps your choices and adds the most profitable remaining copies from the current results. Reducing or removing a row keeps Fill from adding it back. Adding it again or using **Clear** resets that exclusion. **Clear** empties the cart. None of these actions spends gold.
+5. Keep using **Buy 1** on the main list. Buying a selected copy reduces its cart quantity. The footer shows confirmed purchases, gold paid, the cost still to pay and the full order's estimated profit. The next chosen item is checked when its turn comes. **Cart only** shows the exact rolls and their price limits with the same buy button. **All gear** returns to the market. The auction-house cart clears when you close the auction house.
+6. **Breakdown** opens an optional progress view. Each base item shows its requested quantity, purchases, estimated cost and profit. **Cart total** combines receipts and remaining prices. A cheaper purchase lowers the total and raises the profit. Select another unfinished row or use **Skip** to change gear. **Retry** rechecks the current line. **End** returns to the market.
+7. For sellers, auction IDs and a price breakdown, use **Cart only → Review** or **Details → Review**. Switch between **Queue** and **Live offers**. **Check roll** can verify a numeric suffix. A minimum price alone or an unidentified roll cannot enter the cart. **Find in AH** opens Blizzard’s Buy tab. In Review, if the next auction exceeds its planned price, **Update plan** accepts the displayed replacement budget without buying anything.
+
+**Each purchase click spends gold on one auction.** Shiny checks the exact listing, suffix, price, profit limits and available gold. A changed listing requires a fresh click. Only a matching receipt counts. If a receipt is delayed, check your mail before trying again.
+
+If Buy stays disabled, read the message below the list. **Refresh** checks the current gear again. A dropped price search can retry once. Purchases never retry automatically. Type `/koboldah why` to see the current item, the lookup stage and the last reason a purchase was blocked.
+
+**Arcane Salvager** is a manual estimate shared by both views and Crafting. It starts off. For greens it increases the maximum dust or essence stack by one, with an assumed gain of 0.5 per such result. Shiny uses the base ranges for that estimate so a logged bonus cannot be applied twice. Shards, rare and epic gear get no bonus. The exact distribution is unverified. Shiny never checks for the buff.
+
+**Profit/hr** assumes continuous casting at the lowest buyout, using your measured cast time (initially 3 seconds) and your gap between casts. It excludes travel, mail, shopping and sale time. The cart has no time limit. With the Salvager estimate on, the summary groups green casts into 15-minute sessions and subtracts the recorded cost of the required Salvagers. If the supply is unknown or too small, profit is shown before setup. The gear budget excludes Salvagers. Select a row in **Cart only** and choose **+ List** in Details to add its quantity and price limit to Shopping. Collect purchased gear from your mailbox and disenchant it yourself.
+
 | page | what it is for |
 |---|---|
-| **Level** | A route from one skill to another for any of the nine professions, yours or not. **Start this plan** freezes it: after that nothing changes it (not prices, scans or skill-ups) until you press Plan again; your skill only marks progress. **Route settings** sets what your time is worth, the most to pay for one skill point and whether to buy for bad luck. The selected step lists other recipes for its range with **Use instead**, and for a craft that does not always give a point, the count that covers bad luck 9 times in 10. A strip of six figures (points covered, crafts, casting, materials, to learn, after sales), the steps as a table, and beside it the selected step: what to learn first and where, what to buy and what to pay up to, its choices. "Whole route" shows everything the route buys, the parts (buy or make), where each product sells, and the recipes to learn. The window's footer on this page says what is wrong with the plan (prices missing, a skill range with no usable recipe and why) beside the scans. |
-| **Craft** | Every recipe of the profession: learn level, source, chance of a point, cost, what it sells for, profit, profit per hour, how many are worth making and the total. A click opens the recipe's details: materials, the three ways of getting its parts, the price steps, a buy list for any number of crafts, and "Add to list". |
-| **Disenchant** | Every piece of gear the nine professions make that can be disenchanted: what it disenchants into, what that is worth, the craft's materials, profit and profit per hour, against what a vendor and the auction house pay. A click shows every outcome with its chance. The outcome table is the original game's (marked `~`, not confirmed for Forever) until 20 of your own disenchants of a band are logged. Kobold never disenchants anything itself. |
+| **Level** | Choose a profession and skill range. **Route settings** compares the cost and casting time of Cheapest, Balanced and Fastest. Select a step to inspect trainers, materials, alternatives and the extra crafts that cover bad luck. Expand **All sources** for locations or **Compare all** for alternatives. Use the arrows to move through the steps, or **Whole route** to review everything together. **Start this plan** saves the steps and switches the first figure to progress. Your character's skill updates automatically. On a manual plan, enter a skill or press **Reached**. **Add remaining** updates Shopping. |
+| **Craft** | **Catalog** searches all professions, including recipes outside the route planner. Search by name, product ID or spell ID. Unverified recipes stay out of routes. The profession list shows learn level, source, chance of a point, cost, what it sells for, profit, profit per hour, how many are worth making and the total. A click opens the recipe's details: materials, the three ways of getting its parts, the price steps, a buy list for any number of crafts, and "Add to list". |
+| **Disenchant** | **Auction house** ranks listed gear by expected profit. Select a row to inspect likely materials, maximum buyout and profitable copies at each price. **Crafting** compares making gear to disenchant with selling it directly. |
 | **Merchant's Favor** | Two tabs. **Crates**: Waylaid Crates: for each of the 30, the Merchant's Favor it gives, the silver it pays back, the cheapest thing to fill it with and what that costs, the crate's own auction price, what one point of Favor costs, and the total with and without buying the crate. A click shows every option (bought or made), the reward and where to hand it in. A reward that is not known shows `?` and gets no per point figure. Kobold never fills or hands in a crate. **Writs**: the 150 Craftsman's Writs: the item each wants, its rank and reputation (175 / 225 / 300), what the item costs bought or made, the writ's own auction price and what one point of reputation costs, with the Forged Delivery Receipt in the same list. A line above the list says how far the next standing is and what the cheapest way there costs. The Coin Pouch's silver is not known and counts as nothing. |
 | **Shopping** | One list of what to buy for the things you added (a route step, a whole route, crafts of a recipe, your favourites, plain items): your bags are taken off, every line says what price to pay up to, parts you make are opened into their materials, and lines can be ticked off. Parts made ahead for later steps are counted once. |
 | **Prices** | The scans (this plan, this route, whole profession, materials and parts, everything, disenchant materials, crate materials, favourites, shopping list), what the last scan found, how complete each profession's prices are, and vendor values the game reports differently from the shipped data. |
@@ -104,7 +133,7 @@ Things that are the same everywhere:
 - **Skip**: a skipped recipe is never used by a route.
 - **Marks**, each with one meaning; the `?` button beside a page's name shows the key: `~` an estimate, `*` your own
   choice, `»` a favourite, `?` not known, `!` (beside Prices on the rail) prices are missing for the plan.
-- **Row size** (Settings): compact, normal or roomy lines in every list. The window is at least 1010 wide with
+- **Row size** in Settings sets Shiny’s main lists to Compact (20), Normal (24) or Roomy (28) even in the expanded window. The window is at least 1010 wide with
   normal rows, 1050 with roomy ones and 920 with compact ones.
 - Right-click a line for its choices; Shift-click links it in chat.
 
@@ -118,13 +147,13 @@ the strip above it and the item tooltips still show your own figures: there you 
 
 ## At the auction house
 
-A **Kobold** button sits under the auction house window (or above its title bar: Settings). A left-click shows the
-Kobold's page inside the auction house: a button for each scan, Stop, the progress, and the items of the running or
-last scan with cheapest price, listed, vendor value and how the price compares with the usual one. A click on an
-item searches it on the Buy page. A right-click on the button is a menu of the same scans. Keep the auction house
-open while a scan runs; closing it stops the scan and keeps what was collected.
+Open the auction house and left-click **Kobold** to return to your last view. Choose **Disenchant** on the scan card for gear, or **Scans** to return to the scan cards. Right-click **Kobold** for a direct shortcut to either a scan or the gear list.
+
+**Scans** shows the running or most recent search. It lists the lowest buyout, quantity, vendor value and comparison with the usual price. Click an item to search for it on Buy. Closing the auction house stops the scan and keeps what was collected.
 
 The Kobold window opened from there sits beside the auction house when there is room for it on the screen.
+
+When the Buy helper can identify a gear listing, the strip under the auction tabs shows the maximum buyout and the expected profit at the current lowest offer. Click it to inspect that item. Opening a complete Buy result updates its price in Shiny. Partial results do not clear other suffixes. Use **Scan AH** to refresh the whole market. Shiny sends no recurring auction searches.
 
 ## In the profession window
 
@@ -156,7 +185,7 @@ what making the item costs and earns, and what a recipe item teaches.
 | `/koboldscan crates` | the 96 things a Waylaid Crate can be filled with and the 30 crates themselves (the Crates page's prices, about 2 minutes) |
 | `/koboldscan writs` | the 150 writs, the sealed envelopes, the items they want and those items' materials (the Writs tab's prices) |
 | `/koboldscan everything` | every item any recipe makes or uses (about 3,800 items, 42 minutes; materials first) |
-| `/koboldscan quick` | Quick scan: the whole auction house in ONE request, a full ladder for every item Kobold knows (about a minute; the game allows it once per 15 minutes). If the server does not answer in 30 seconds it reads gear only |
+| `/koboldscan quick` | **Scan AH** reads buyouts for Shiny's items and eligible dropped gear. The game allows one whole-house request per 15 minutes. If the server does not answer within 30 seconds, Shiny falls back to gear minimums. |
 | `/koboldscan gear` | Gear (quick): one browse of armour and weapons, uncommon and better. Cheapest price and number listed per item, no price steps |
 | `/koboldscan mats`, `parts`, `all`, `<item ids>` | the older fixed lists, or just those items |
 | `/koboldscan status`, `stop` | progress; end the scan |
@@ -164,6 +193,7 @@ what making the item costs and earns, and what a recipe item teaches.
 | `/koboldshop` | the shopping list in chat; `add recipe <spell id> [n]`, `add item <item id> [n]`, `add route [profession]`, `add favs [n]`, `qty <line> <n>`, `remove <line>`, `clear`, `tick <item id>`, `untick <item id>` |
 | `/koboldde` | your logged disenchants: how many, per band whether the rates are measured yet, the cast time; `log` the last lines |
 | `/koboldsales` | your auctions in chat; `<part of a name>`, `auto on`, `auto off` |
+| `/koboldah de`, `/koboldah scans` | opens the Disenchant or Scans view inside the auction house |
 | `/koboldah` | shows or hides the auction house tab's page; `buy on`, `buy off`, `buy floor <n>`, `buy rowph off`, `buy rowx <n>`, `buy where side`, `buy probe` for the buy helper; `follow on`, `follow off`, and `level`, `strata`, `inset`, `reset`, `tabs` to tune where it sits |
 
 ## What it collects by itself

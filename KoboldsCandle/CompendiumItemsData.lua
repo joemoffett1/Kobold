@@ -2,6 +2,1432 @@
 -- Fixed and rolled stat amounts by item ID. An empty roll means its values are unknown.
 local D={fixed={},rolls={},suffixes={"of Agility","of Arcane Protection","of Arcane Resistance","of Arcane Wrath","of Concentration","of Defense","of Eluding","of Fiery Wrath","of Fire Protection","of Fire Resistance","of Frost Protection","of Frost Resistance","of Frozen Wrath","of Healing","of Holy Wrath","of Intellect","of Magic","of Nature Protection","of Nature Resistance","of Nature's Wrath","of Power","of Regeneration","of Shadow Protection","of Shadow Resistance","of Shadow Wrath","of Spirit","of Stamina","of Strength","of the Bandit","of the Bear","of the Beast","of the Boar","of the Champion","of the Channeler","of the Defender","of the Eagle","of the Elder","of the Falcon","of the Gorilla","of the Hierophant","of the Knight","of the Monkey","of the Owl","of the Physician","of the Prophet","of the Sorcerer","of the Tiger","of the Whale","of the Wolf"}}
 KoboldsCandleNS.CompendiumItemsData=D
+D.upgrades={}
+D.setPaths={}
+D.setPaths[226772]={sid=1667,path="Astral",trees={283}}
+D.upgrades[226772]={H={quest=84171,gate=58,npc=230317,bundle=227338,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},A={quest=84163,gate=58,npc=230319,bundle=227338,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},tree=283,bundle=227338}
+D.setPaths[226773]={sid=1667,path="Astral",trees={283}}
+D.upgrades[226773]={A={quest=84195,gate=58,npc=230319,bundle=227384,direct=false,choice=true,needs={16720,16706},amounts={[16720]=1,[16706]=1},cost=0},tree=283,bundle=227384}
+D.setPaths[226774]={sid=1667,path="Astral",trees={283}}
+D.upgrades[226774]={H={quest=84187,gate=58,npc=230317,bundle=227360,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227360,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=283,bundle=227360}
+D.setPaths[226775]={sid=1667,path="Astral",trees={283}}
+D.upgrades[226775]={H={quest=84155,gate=58,npc=230317,bundle=226775,direct=true,choice=true,needs={22381,16714},amounts={[22381]=15,[16714]=1},cost=200000},A={quest=84147,gate=58,npc=230319,bundle=226775,direct=true,choice=true,needs={21928,16714},amounts={[21928]=15,[16714]=1},cost=200000},tree=283,bundle=226775}
+D.setPaths[226776]={sid=1667,path="Astral",trees={283}}
+D.upgrades[226776]={A={quest=84195,gate=58,npc=230319,bundle=227384,direct=false,choice=true,needs={16720,16706},amounts={[16720]=1,[16706]=1},cost=0},tree=283,bundle=227384}
+D.setPaths[226777]={sid=1667,path="Astral",trees={283}}
+D.upgrades[226777]={H={quest=84171,gate=58,npc=230317,bundle=227338,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},A={quest=84163,gate=58,npc=230319,bundle=227338,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},tree=283,bundle=227338}
+D.setPaths[226778]={sid=1667,path="Astral",trees={283}}
+D.upgrades[226778]={H={quest=84187,gate=58,npc=230317,bundle=227360,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227360,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=283,bundle=227360}
+D.setPaths[226779]={sid=1667,path="Astral",trees={283}}
+D.upgrades[226779]={H={quest=84187,gate=58,npc=230317,bundle=227360,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227360,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=283,bundle=227360}
+D.setPaths[226780]={sid=1667,path="Mender",trees={282}}
+D.upgrades[226780]={H={quest=84171,gate=58,npc=230317,bundle=227340,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},A={quest=84163,gate=58,npc=230319,bundle=227340,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},tree=282,bundle=227340}
+D.setPaths[226781]={sid=1667,path="Mender",trees={282}}
+D.upgrades[226781]={H={quest=84187,gate=58,npc=230317,bundle=227365,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227365,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=282,bundle=227365}
+D.setPaths[226782]={sid=1667,path="Mender",trees={282}}
+D.upgrades[226782]={H={quest=84155,gate=58,npc=230317,bundle=226782,direct=true,choice=true,needs={22381,16714},amounts={[22381]=15,[16714]=1},cost=200000},A={quest=84147,gate=58,npc=230319,bundle=226782,direct=true,choice=true,needs={21928,16714},amounts={[21928]=15,[16714]=1},cost=200000},tree=282,bundle=226782}
+D.setPaths[226783]={sid=1667,path="Mender",trees={282}}
+D.upgrades[226783]={A={quest=84195,gate=58,npc=230319,bundle=227387,direct=false,choice=true,needs={16720,16706},amounts={[16720]=1,[16706]=1},cost=0},tree=282,bundle=227387}
+D.setPaths[226784]={sid=1667,path="Mender",trees={282}}
+D.upgrades[226784]={H={quest=84171,gate=58,npc=230317,bundle=227340,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},A={quest=84163,gate=58,npc=230319,bundle=227340,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},tree=282,bundle=227340}
+D.setPaths[226785]={sid=1667,path="Mender",trees={282}}
+D.upgrades[226785]={H={quest=84187,gate=58,npc=230317,bundle=227365,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227365,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=282,bundle=227365}
+D.setPaths[226786]={sid=1667,path="Mender",trees={282}}
+D.upgrades[226786]={A={quest=84195,gate=58,npc=230319,bundle=227387,direct=false,choice=true,needs={16720,16706},amounts={[16720]=1,[16706]=1},cost=0},tree=282,bundle=227387}
+D.setPaths[226787]={sid=1667,path="Mender",trees={282}}
+D.upgrades[226787]={H={quest=84187,gate=58,npc=230317,bundle=227365,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227365,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=282,bundle=227365}
+D.setPaths[226788]={sid=1667,path="Feline",trees={281}}
+D.upgrades[226788]={H={quest=84155,gate=58,npc=230317,bundle=226788,direct=true,choice=true,needs={22381,16714},amounts={[22381]=15,[16714]=1},cost=200000},A={quest=84147,gate=58,npc=230319,bundle=226788,direct=true,choice=true,needs={21928,16714},amounts={[21928]=15,[16714]=1},cost=200000},tree=281,bundle=226788}
+D.setPaths[226789]={sid=1667,path="Feline",trees={281}}
+D.upgrades[226789]={H={quest=84171,gate=58,npc=230317,bundle=227337,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},A={quest=84163,gate=58,npc=230319,bundle=227337,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},tree=281,bundle=227337}
+D.setPaths[226790]={sid=1667,path="Feline",trees={281}}
+D.upgrades[226790]={H={quest=84187,gate=58,npc=230317,bundle=227359,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227359,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=281,bundle=227359}
+D.setPaths[226791]={sid=1667,path="Feline",trees={281}}
+D.upgrades[226791]={H={quest=84187,gate=58,npc=230317,bundle=227359,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227359,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=281,bundle=227359}
+D.setPaths[226792]={sid=1667,path="Feline",trees={281}}
+D.upgrades[226792]={A={quest=84195,gate=58,npc=230319,bundle=227383,direct=false,choice=true,needs={16720,16706},amounts={[16720]=1,[16706]=1},cost=0},tree=281,bundle=227383}
+D.setPaths[226793]={sid=1667,path="Feline",trees={281}}
+D.upgrades[226793]={H={quest=84171,gate=58,npc=230317,bundle=227337,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},A={quest=84163,gate=58,npc=230319,bundle=227337,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},tree=281,bundle=227337}
+D.setPaths[226794]={sid=1667,path="Feline",trees={281}}
+D.upgrades[226794]={H={quest=84187,gate=58,npc=230317,bundle=227359,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227359,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=281,bundle=227359}
+D.setPaths[226795]={sid=1667,path="Feline",trees={281}}
+D.upgrades[226795]={A={quest=84195,gate=58,npc=230319,bundle=227383,direct=false,choice=true,needs={16720,16706},amounts={[16720]=1,[16706]=1},cost=0},tree=281,bundle=227383}
+D.setPaths[226796]={sid=1667,path="Guardian",trees={281}}
+D.upgrades[226796]={H={quest=84155,gate=58,npc=230317,bundle=226796,direct=true,choice=true,needs={22381,16714},amounts={[22381]=15,[16714]=1},cost=200000},A={quest=84147,gate=58,npc=230319,bundle=226796,direct=true,choice=true,needs={21928,16714},amounts={[21928]=15,[16714]=1},cost=200000},tree=281,bundle=226796}
+D.setPaths[226797]={sid=1667,path="Guardian",trees={281}}
+D.upgrades[226797]={H={quest=84171,gate=58,npc=230317,bundle=227339,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},A={quest=84163,gate=58,npc=230319,bundle=227339,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},tree=281,bundle=227339}
+D.setPaths[226798]={sid=1667,path="Guardian",trees={281}}
+D.upgrades[226798]={H={quest=84187,gate=58,npc=230317,bundle=227361,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227361,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=281,bundle=227361}
+D.setPaths[226799]={sid=1667,path="Guardian",trees={281}}
+D.upgrades[226799]={H={quest=84187,gate=58,npc=230317,bundle=227361,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227361,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=281,bundle=227361}
+D.setPaths[226801]={sid=1667,path="Guardian",trees={281}}
+D.upgrades[226801]={A={quest=84195,gate=58,npc=230319,bundle=227385,direct=false,choice=true,needs={16720,16706},amounts={[16720]=1,[16706]=1},cost=0},tree=281,bundle=227385}
+D.setPaths[226802]={sid=1667,path="Guardian",trees={281}}
+D.upgrades[226802]={H={quest=84171,gate=58,npc=230317,bundle=227339,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},A={quest=84163,gate=58,npc=230319,bundle=227339,direct=false,choice=true,needs={16716,16717},amounts={[16716]=1,[16717]=1},cost=0},tree=281,bundle=227339}
+D.setPaths[226803]={sid=1667,path="Guardian",trees={281}}
+D.upgrades[226803]={H={quest=84187,gate=58,npc=230317,bundle=227361,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},A={quest=84179,gate=58,npc=230319,bundle=227361,direct=false,choice=true,needs={16715,16719,16718},amounts={[16715]=1,[16719]=1,[16718]=1},cost=0},tree=281,bundle=227361}
+D.setPaths[226804]={sid=1667,path="Guardian",trees={281}}
+D.upgrades[226804]={A={quest=84195,gate=58,npc=230319,bundle=227385,direct=false,choice=true,needs={16720,16706},amounts={[16720]=1,[16706]=1},cost=0},tree=281,bundle=227385}
+D.setPaths[226881]={sid=1669,path="Pursuer",trees={}}
+D.upgrades[226881]={H={quest=84188,gate=58,npc=230317,bundle=226881,direct=true,choice=false,needs={16675,16678,16679},amounts={[16675]=1,[16678]=1,[16679]=1},cost=0},bundle=227366}
+D.setPaths[226882]={sid=1669,path="Pursuer",trees={}}
+D.upgrades[226882]={H={quest=84188,gate=58,npc=230317,bundle=226882,direct=true,choice=false,needs={16675,16678,16679},amounts={[16675]=1,[16678]=1,[16679]=1},cost=0},bundle=227366}
+D.setPaths[226883]={sid=1669,path="Pursuer",trees={}}
+D.upgrades[226883]={H={quest=84172,gate=58,npc=230317,bundle=226883,direct=true,choice=false,needs={16680,16676},amounts={[16680]=1,[16676]=1},cost=0},A={quest=84164,gate=58,npc=230319,bundle=226883,direct=true,choice=false,needs={16680,16676},amounts={[16680]=1,[16676]=1},cost=0},bundle=227341}
+D.setPaths[226884]={sid=1669,path="Pursuer",trees={}}
+D.upgrades[226884]={H={quest=84188,gate=58,npc=230317,bundle=226884,direct=true,choice=false,needs={16675,16678,16679},amounts={[16675]=1,[16678]=1,[16679]=1},cost=0},bundle=227366}
+D.setPaths[226885]={sid=1669,path="Pursuer",trees={}}
+D.upgrades[226885]={H={quest=84156,gate=58,npc=230317,bundle=226885,direct=true,choice=true,needs={22381,16681},amounts={[22381]=15,[16681]=1},cost=200000},A={quest=84148,gate=58,npc=230319,bundle=226885,direct=true,choice=true,needs={21928,16681},amounts={[21928]=15,[16681]=1},cost=200000},bundle=226885}
+D.setPaths[226886]={sid=1669,path="Pursuer",trees={}}
+D.setPaths[226887]={sid=1669,path="Pursuer",trees={}}
+D.setPaths[226888]={sid=1669,path="Pursuer",trees={}}
+D.upgrades[226888]={H={quest=84172,gate=58,npc=230317,bundle=226888,direct=true,choice=false,needs={16680,16676},amounts={[16680]=1,[16676]=1},cost=0},A={quest=84164,gate=58,npc=230319,bundle=226888,direct=true,choice=false,needs={16680,16676},amounts={[16680]=1,[16676]=1},cost=0},bundle=227341}
+D.setPaths[226929]={sid=1671,path="Sorcerer",trees={}}
+D.upgrades[226929]={H={quest=84157,gate=58,npc=230317,bundle=226929,direct=true,choice=false,needs={22381,16683},amounts={[22381]=15,[16683]=1},cost=200000},A={quest=84149,gate=58,npc=230319,bundle=226929,direct=true,choice=true,needs={21928,16683},amounts={[21928]=15,[16683]=1},cost=200000},bundle=226929}
+D.setPaths[226930]={sid=1671,path="Sorcerer",trees={}}
+D.upgrades[226930]={H={quest=84173,gate=58,npc=230317,bundle=226930,direct=true,choice=false,needs={16685,16684},amounts={[16685]=1,[16684]=1},cost=0},A={quest=84165,gate=58,npc=230319,bundle=226930,direct=true,choice=false,needs={16685,16684},amounts={[16685]=1,[16684]=1},cost=0},bundle=226930}
+D.setPaths[226931]={sid=1671,path="Sorcerer",trees={}}
+D.upgrades[226931]={A={quest=84181,gate=58,npc=230319,bundle=226931,direct=true,choice=false,needs={16682,16687,16689},amounts={[16682]=1,[16687]=1,[16689]=1},cost=0},bundle=226931}
+D.setPaths[226932]={sid=1671,path="Sorcerer",trees={}}
+D.setPaths[226933]={sid=1671,path="Sorcerer",trees={}}
+D.upgrades[226933]={A={quest=84181,gate=58,npc=230319,bundle=226933,direct=true,choice=false,needs={16682,16687,16689},amounts={[16682]=1,[16687]=1,[16689]=1},cost=0},bundle=226933}
+D.setPaths[226934]={sid=1671,path="Sorcerer",trees={}}
+D.upgrades[226934]={H={quest=84173,gate=58,npc=230317,bundle=226934,direct=true,choice=false,needs={16685,16684},amounts={[16685]=1,[16684]=1},cost=0},A={quest=84165,gate=58,npc=230319,bundle=226934,direct=true,choice=false,needs={16685,16684},amounts={[16685]=1,[16684]=1},cost=0},bundle=226934}
+D.setPaths[226935]={sid=1671,path="Sorcerer",trees={}}
+D.setPaths[226936]={sid=1671,path="Sorcerer",trees={}}
+D.upgrades[226936]={A={quest=84181,gate=58,npc=230319,bundle=226936,direct=true,choice=false,needs={16682,16687,16689},amounts={[16682]=1,[16687]=1,[16689]=1},cost=0},bundle=226936}
+D.setPaths[226969]={sid=1673,path="Radiant",trees={381}}
+D.upgrades[226969]={H={quest=97413,gate=58,npc=230317,bundle=227369,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},A={quest=84182,gate=58,npc=230319,bundle=227369,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},tree=381,bundle=227369}
+D.setPaths[226970]={sid=1673,path="Radiant",trees={381}}
+D.upgrades[226970]={H={quest=97411,gate=58,npc=230317,bundle=226970,direct=true,choice=true,needs={22381,16722},amounts={[22381]=15,[16722]=1},cost=200000},A={quest=84150,gate=58,npc=230319,bundle=226970,direct=true,choice=true,needs={21928,16722},amounts={[21928]=15,[16722]=1},cost=200000},tree=381,bundle=226970}
+D.setPaths[226971]={sid=1673,path="Radiant",trees={381}}
+D.upgrades[226971]={H={quest=97412,gate=58,npc=230317,bundle=227344,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},A={quest=84166,gate=58,npc=230319,bundle=227344,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},tree=381,bundle=227344}
+D.setPaths[226972]={sid=1673,path="Radiant",trees={381}}
+D.upgrades[226972]={H={quest=97413,gate=58,npc=230317,bundle=227369,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},A={quest=84182,gate=58,npc=230319,bundle=227369,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},tree=381,bundle=227369}
+D.setPaths[226973]={sid=1673,path="Radiant",trees={381}}
+D.setPaths[226974]={sid=1673,path="Radiant",trees={381}}
+D.upgrades[226974]={H={quest=97413,gate=58,npc=230317,bundle=227369,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},A={quest=84182,gate=58,npc=230319,bundle=227369,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},tree=381,bundle=227369}
+D.setPaths[226975]={sid=1673,path="Radiant",trees={381}}
+D.upgrades[226975]={H={quest=97412,gate=58,npc=230317,bundle=227344,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},A={quest=84166,gate=58,npc=230319,bundle=227344,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},tree=381,bundle=227344}
+D.setPaths[226976]={sid=1673,path="Radiant",trees={381}}
+D.setPaths[226977]={sid=1673,path="Merciful",trees={382}}
+D.upgrades[226977]={H={quest=97411,gate=58,npc=230317,bundle=226977,direct=true,choice=true,needs={22381,16722},amounts={[22381]=15,[16722]=1},cost=200000},A={quest=84150,gate=58,npc=230319,bundle=226977,direct=true,choice=true,needs={21928,16722},amounts={[21928]=15,[16722]=1},cost=200000},tree=382,bundle=226977}
+D.setPaths[226978]={sid=1673,path="Merciful",trees={382}}
+D.upgrades[226978]={H={quest=97412,gate=58,npc=230317,bundle=227343,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},A={quest=84166,gate=58,npc=230319,bundle=227343,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},tree=382,bundle=227343}
+D.setPaths[226979]={sid=1673,path="Merciful",trees={382}}
+D.upgrades[226979]={H={quest=97413,gate=58,npc=230317,bundle=227368,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},A={quest=84182,gate=58,npc=230319,bundle=227368,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},tree=382,bundle=227368}
+D.setPaths[226980]={sid=1673,path="Merciful",trees={382}}
+D.upgrades[226980]={H={quest=97413,gate=58,npc=230317,bundle=227368,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},A={quest=84182,gate=58,npc=230319,bundle=227368,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},tree=382,bundle=227368}
+D.setPaths[226981]={sid=1673,path="Merciful",trees={382}}
+D.setPaths[226982]={sid=1673,path="Merciful",trees={382}}
+D.upgrades[226982]={H={quest=97412,gate=58,npc=230317,bundle=227343,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},A={quest=84166,gate=58,npc=230319,bundle=227343,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},tree=382,bundle=227343}
+D.setPaths[226983]={sid=1673,path="Merciful",trees={382}}
+D.upgrades[226983]={H={quest=97413,gate=58,npc=230317,bundle=227368,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},A={quest=84182,gate=58,npc=230319,bundle=227368,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},tree=382,bundle=227368}
+D.setPaths[226984]={sid=1673,path="Merciful",trees={382}}
+D.setPaths[226985]={sid=1673,path="Divine Will",trees={383}}
+D.upgrades[226985]={H={quest=97411,gate=58,npc=230317,bundle=226985,direct=true,choice=true,needs={22381,16722},amounts={[22381]=15,[16722]=1},cost=200000},A={quest=84150,gate=58,npc=230319,bundle=226985,direct=true,choice=true,needs={21928,16722},amounts={[21928]=15,[16722]=1},cost=200000},tree=383,bundle=226985}
+D.setPaths[226986]={sid=1673,path="Divine Will",trees={383}}
+D.upgrades[226986]={H={quest=97412,gate=58,npc=230317,bundle=227345,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},A={quest=84166,gate=58,npc=230319,bundle=227345,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},tree=383,bundle=227345}
+D.setPaths[226987]={sid=1673,path="Divine Will",trees={383}}
+D.upgrades[226987]={H={quest=97413,gate=58,npc=230317,bundle=227370,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},A={quest=84182,gate=58,npc=230319,bundle=227370,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},tree=383,bundle=227370}
+D.setPaths[226988]={sid=1673,path="Divine Will",trees={383}}
+D.upgrades[226988]={H={quest=97413,gate=58,npc=230317,bundle=227370,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},A={quest=84182,gate=58,npc=230319,bundle=227370,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},tree=383,bundle=227370}
+D.setPaths[226989]={sid=1673,path="Divine Will",trees={383}}
+D.setPaths[226990]={sid=1673,path="Divine Will",trees={383}}
+D.upgrades[226990]={H={quest=97412,gate=58,npc=230317,bundle=227345,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},A={quest=84166,gate=58,npc=230319,bundle=227345,direct=false,choice=true,needs={16723,16724},amounts={[16723]=1,[16724]=1},cost=0},tree=383,bundle=227345}
+D.setPaths[226991]={sid=1673,path="Divine Will",trees={383}}
+D.upgrades[226991]={H={quest=97413,gate=58,npc=230317,bundle=227370,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},A={quest=84182,gate=58,npc=230319,bundle=227370,direct=false,choice=true,needs={16725,16728,16729},amounts={[16725]=1,[16728]=1,[16729]=1},cost=0},tree=383,bundle=227370}
+D.setPaths[226992]={sid=1673,path="Divine Will",trees={383}}
+D.setPaths[226945]={sid=1675,path="Dawn",trees={201,202}}
+D.setPaths[226946]={sid=1675,path="Dawn",trees={201,202}}
+D.upgrades[226946]={A={quest=84183,gate=58,npc=230319,bundle=227371,direct=false,choice=true,needs={16691,16694,16695},amounts={[16691]=1,[16694]=1,[16695]=1},cost=0},bundle=227371}
+D.setPaths[226947]={sid=1675,path="Dawn",trees={201,202}}
+D.setPaths[226948]={sid=1675,path="Dawn",trees={201,202}}
+D.upgrades[226948]={H={quest=84174,gate=58,npc=230317,bundle=227346,direct=false,choice=true,needs={16696,16692},amounts={[16696]=1,[16692]=1},cost=0},A={quest=84167,gate=58,npc=230319,bundle=227346,direct=false,choice=true,needs={16696,16692},amounts={[16696]=1,[16692]=1},cost=0},bundle=227346}
+D.setPaths[226949]={sid=1675,path="Dawn",trees={201,202}}
+D.upgrades[226949]={H={quest=84158,gate=58,npc=230317,bundle=226949,direct=true,choice=true,needs={22381,16697},amounts={[22381]=15,[16697]=1},cost=200000},A={quest=84151,gate=58,npc=230319,bundle=226949,direct=true,choice=true,needs={21928,16697},amounts={[21928]=15,[16697]=1},cost=200000},bundle=226949}
+D.setPaths[226950]={sid=1675,path="Dawn",trees={201,202}}
+D.upgrades[226950]={H={quest=84174,gate=58,npc=230317,bundle=227346,direct=false,choice=true,needs={16696,16692},amounts={[16696]=1,[16692]=1},cost=0},A={quest=84167,gate=58,npc=230319,bundle=227346,direct=false,choice=true,needs={16696,16692},amounts={[16696]=1,[16692]=1},cost=0},bundle=227346}
+D.setPaths[226951]={sid=1675,path="Dawn",trees={201,202}}
+D.upgrades[226951]={A={quest=84183,gate=58,npc=230319,bundle=227371,direct=false,choice=true,needs={16691,16694,16695},amounts={[16691]=1,[16694]=1,[16695]=1},cost=0},bundle=227371}
+D.setPaths[226952]={sid=1675,path="Dawn",trees={201,202}}
+D.upgrades[226952]={A={quest=84183,gate=58,npc=230319,bundle=227371,direct=false,choice=true,needs={16691,16694,16695},amounts={[16691]=1,[16694]=1,[16695]=1},cost=0},bundle=227371}
+D.setPaths[226953]={sid=1675,path="Twilight",trees={203}}
+D.upgrades[226953]={H={quest=84158,gate=58,npc=230317,bundle=226953,direct=true,choice=true,needs={22381,16697},amounts={[22381]=15,[16697]=1},cost=200000},A={quest=84151,gate=58,npc=230319,bundle=226953,direct=true,choice=true,needs={21928,16697},amounts={[21928]=15,[16697]=1},cost=200000},tree=203,bundle=226953}
+D.setPaths[226954]={sid=1675,path="Twilight",trees={203}}
+D.upgrades[226954]={H={quest=84174,gate=58,npc=230317,bundle=227347,direct=false,choice=true,needs={16696,16692},amounts={[16696]=1,[16692]=1},cost=0},A={quest=84167,gate=58,npc=230319,bundle=227347,direct=false,choice=true,needs={16696,16692},amounts={[16696]=1,[16692]=1},cost=0},tree=203,bundle=227347}
+D.setPaths[226955]={sid=1675,path="Twilight",trees={203}}
+D.upgrades[226955]={A={quest=84183,gate=58,npc=230319,bundle=227372,direct=false,choice=true,needs={16691,16694,16695},amounts={[16691]=1,[16694]=1,[16695]=1},cost=0},tree=203,bundle=227372}
+D.setPaths[226956]={sid=1675,path="Twilight",trees={203}}
+D.upgrades[226956]={A={quest=84183,gate=58,npc=230319,bundle=227372,direct=false,choice=true,needs={16691,16694,16695},amounts={[16691]=1,[16694]=1,[16695]=1},cost=0},tree=203,bundle=227372}
+D.setPaths[226957]={sid=1675,path="Twilight",trees={203}}
+D.setPaths[226958]={sid=1675,path="Twilight",trees={203}}
+D.upgrades[226958]={H={quest=84174,gate=58,npc=230317,bundle=227347,direct=false,choice=true,needs={16696,16692},amounts={[16696]=1,[16692]=1},cost=0},A={quest=84167,gate=58,npc=230319,bundle=227347,direct=false,choice=true,needs={16696,16692},amounts={[16696]=1,[16692]=1},cost=0},tree=203,bundle=227347}
+D.setPaths[226959]={sid=1675,path="Twilight",trees={203}}
+D.upgrades[226959]={A={quest=84183,gate=58,npc=230319,bundle=227372,direct=false,choice=true,needs={16691,16694,16695},amounts={[16691]=1,[16694]=1,[16695]=1},cost=0},tree=203,bundle=227372}
+D.setPaths[226960]={sid=1675,path="Twilight",trees={203}}
+D.setPaths[226825]={sid=1676,path="Thrill",trees={}}
+D.setPaths[226826]={sid=1676,path="Thrill",trees={}}
+D.upgrades[226826]={H={quest=84191,gate=58,npc=230317,bundle=226826,direct=true,choice=false,needs={16711,16709,16708},amounts={[16711]=1,[16709]=1,[16708]=1},cost=0},A={quest=84184,gate=58,npc=230319,bundle=226826,direct=true,choice=false,needs={16711,16709,16708},amounts={[16711]=1,[16709]=1,[16708]=1},cost=0},bundle=227373}
+D.setPaths[226827]={sid=1676,path="Thrill",trees={}}
+D.upgrades[226827]={H={quest=84191,gate=58,npc=230317,bundle=226827,direct=true,choice=false,needs={16711,16709,16708},amounts={[16711]=1,[16709]=1,[16708]=1},cost=0},A={quest=84184,gate=58,npc=230319,bundle=226827,direct=true,choice=false,needs={16711,16709,16708},amounts={[16711]=1,[16709]=1,[16708]=1},cost=0},bundle=227373}
+D.setPaths[226828]={sid=1676,path="Thrill",trees={}}
+D.upgrades[226828]={H={quest=84175,gate=58,npc=230317,bundle=226828,direct=true,choice=false,needs={16713,16712},amounts={[16713]=1,[16712]=1},cost=0},A={quest=84168,gate=58,npc=230319,bundle=226828,direct=true,choice=false,needs={16713,16712},amounts={[16713]=1,[16712]=1},cost=0},bundle=227348}
+D.setPaths[226829]={sid=1676,path="Thrill",trees={}}
+D.setPaths[226830]={sid=1676,path="Thrill",trees={}}
+D.upgrades[226830]={H={quest=84159,gate=58,npc=230317,bundle=226830,direct=true,choice=true,needs={22381,16710},amounts={[22381]=15,[16710]=1},cost=200000},A={quest=84152,gate=58,npc=230319,bundle=226830,direct=true,choice=true,needs={21928,16710},amounts={[21928]=15,[16710]=1},cost=200000},bundle=226830}
+D.setPaths[226831]={sid=1676,path="Thrill",trees={}}
+D.upgrades[226831]={H={quest=84191,gate=58,npc=230317,bundle=226831,direct=true,choice=false,needs={16711,16709,16708},amounts={[16711]=1,[16709]=1,[16708]=1},cost=0},A={quest=84184,gate=58,npc=230319,bundle=226831,direct=true,choice=false,needs={16711,16709,16708},amounts={[16711]=1,[16709]=1,[16708]=1},cost=0},bundle=227373}
+D.setPaths[226832]={sid=1676,path="Thrill",trees={}}
+D.upgrades[226832]={H={quest=84175,gate=58,npc=230317,bundle=226832,direct=true,choice=false,needs={16713,16712},amounts={[16713]=1,[16712]=1},cost=0},A={quest=84168,gate=58,npc=230319,bundle=226832,direct=true,choice=false,needs={16713,16712},amounts={[16713]=1,[16712]=1},cost=0},bundle=227348}
+D.setPaths[227001]={sid=1679,path="Eruption",trees={261}}
+D.upgrades[227001]={H={quest=84160,gate=58,npc=230317,bundle=227001,direct=true,choice=true,needs={22381,16671},amounts={[22381]=15,[16671]=1},cost=200000},A={quest=97447,gate=58,npc=230319,bundle=227001,direct=true,choice=true,needs={21928,16671},amounts={[21928]=15,[16671]=1},cost=200000},tree=261,bundle=227001}
+D.setPaths[227002]={sid=1679,path="Eruption",trees={261}}
+D.upgrades[227002]={H={quest=84208,gate=58,npc=230317,bundle=227398,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},A={quest=97450,gate=58,npc=230319,bundle=227398,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},tree=261,bundle=227398}
+D.setPaths[227003]={sid=1679,path="Eruption",trees={261}}
+D.upgrades[227003]={H={quest=84192,gate=58,npc=230317,bundle=227376,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},A={quest=97449,gate=58,npc=230319,bundle=227376,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},tree=261,bundle=227376}
+D.setPaths[227004]={sid=1679,path="Eruption",trees={261}}
+D.upgrades[227004]={H={quest=84208,gate=58,npc=230317,bundle=227398,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},A={quest=97450,gate=58,npc=230319,bundle=227398,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},tree=261,bundle=227398}
+D.setPaths[227005]={sid=1679,path="Eruption",trees={261}}
+D.upgrades[227005]={H={quest=84192,gate=58,npc=230317,bundle=227376,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},A={quest=97449,gate=58,npc=230319,bundle=227376,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},tree=261,bundle=227376}
+D.setPaths[227006]={sid=1679,path="Eruption",trees={261}}
+D.upgrades[227006]={H={quest=84176,gate=58,npc=230317,bundle=227351,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},A={quest=97448,gate=58,npc=230319,bundle=227351,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},tree=261,bundle=227351}
+D.setPaths[227007]={sid=1679,path="Eruption",trees={261}}
+D.upgrades[227007]={H={quest=84192,gate=58,npc=230317,bundle=227376,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},A={quest=97449,gate=58,npc=230319,bundle=227376,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},tree=261,bundle=227376}
+D.setPaths[227008]={sid=1679,path="Eruption",trees={261}}
+D.upgrades[227008]={H={quest=84176,gate=58,npc=230317,bundle=227351,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},A={quest=97448,gate=58,npc=230319,bundle=227351,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},tree=261,bundle=227351}
+D.setPaths[227017]={sid=1679,path="Impact",trees={263}}
+D.upgrades[227017]={H={quest=84160,gate=58,npc=230317,bundle=227017,direct=true,choice=true,needs={22381,16671},amounts={[22381]=15,[16671]=1},cost=200000},A={quest=97447,gate=58,npc=230319,bundle=227017,direct=true,choice=true,needs={21928,16671},amounts={[21928]=15,[16671]=1},cost=200000},tree=263,bundle=227017}
+D.setPaths[227018]={sid=1679,path="Impact",trees={263}}
+D.upgrades[227018]={H={quest=84176,gate=58,npc=230317,bundle=227352,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},A={quest=97448,gate=58,npc=230319,bundle=227352,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},tree=263,bundle=227352}
+D.setPaths[227019]={sid=1679,path="Impact",trees={263}}
+D.upgrades[227019]={H={quest=84192,gate=58,npc=230317,bundle=227377,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},A={quest=97449,gate=58,npc=230319,bundle=227377,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},tree=263,bundle=227377}
+D.setPaths[227020]={sid=1679,path="Impact",trees={263}}
+D.upgrades[227020]={H={quest=84192,gate=58,npc=230317,bundle=227377,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},A={quest=97449,gate=58,npc=230319,bundle=227377,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},tree=263,bundle=227377}
+D.setPaths[227021]={sid=1679,path="Impact",trees={263}}
+D.upgrades[227021]={H={quest=84208,gate=58,npc=230317,bundle=227399,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},A={quest=97450,gate=58,npc=230319,bundle=227399,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},tree=263,bundle=227399}
+D.setPaths[227022]={sid=1679,path="Impact",trees={263}}
+D.upgrades[227022]={H={quest=84176,gate=58,npc=230317,bundle=227352,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},A={quest=97448,gate=58,npc=230319,bundle=227352,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},tree=263,bundle=227352}
+D.setPaths[227023]={sid=1679,path="Impact",trees={263}}
+D.upgrades[227023]={H={quest=84192,gate=58,npc=230317,bundle=227377,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},A={quest=97449,gate=58,npc=230319,bundle=227377,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},tree=263,bundle=227377}
+D.setPaths[227024]={sid=1679,path="Impact",trees={263}}
+D.upgrades[227024]={H={quest=84208,gate=58,npc=230317,bundle=227399,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},A={quest=97450,gate=58,npc=230319,bundle=227399,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},tree=263,bundle=227399}
+D.setPaths[227009]={sid=1679,path="Relief",trees={262}}
+D.upgrades[227009]={H={quest=84160,gate=58,npc=230317,bundle=227009,direct=true,choice=true,needs={22381,16671},amounts={[22381]=15,[16671]=1},cost=200000},A={quest=97447,gate=58,npc=230319,bundle=227009,direct=true,choice=true,needs={21928,16671},amounts={[21928]=15,[16671]=1},cost=200000},tree=262,bundle=227009}
+D.setPaths[227010]={sid=1679,path="Relief",trees={262}}
+D.upgrades[227010]={H={quest=84176,gate=58,npc=230317,bundle=227350,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},A={quest=97448,gate=58,npc=230319,bundle=227350,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},tree=262,bundle=227350}
+D.setPaths[227011]={sid=1679,path="Relief",trees={262}}
+D.upgrades[227011]={H={quest=84192,gate=58,npc=230317,bundle=227375,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},A={quest=97449,gate=58,npc=230319,bundle=227375,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},tree=262,bundle=227375}
+D.setPaths[227012]={sid=1679,path="Relief",trees={262}}
+D.upgrades[227012]={H={quest=84192,gate=58,npc=230317,bundle=227375,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},A={quest=97449,gate=58,npc=230319,bundle=227375,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},tree=262,bundle=227375}
+D.setPaths[227013]={sid=1679,path="Relief",trees={262}}
+D.upgrades[227013]={H={quest=84208,gate=58,npc=230317,bundle=227397,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},A={quest=97450,gate=58,npc=230319,bundle=227397,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},tree=262,bundle=227397}
+D.setPaths[227014]={sid=1679,path="Relief",trees={262}}
+D.upgrades[227014]={H={quest=84176,gate=58,npc=230317,bundle=227350,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},A={quest=97448,gate=58,npc=230319,bundle=227350,direct=false,choice=true,needs={16673,16672},amounts={[16673]=1,[16672]=1},cost=0},tree=262,bundle=227350}
+D.setPaths[227015]={sid=1679,path="Relief",trees={262}}
+D.upgrades[227015]={H={quest=84192,gate=58,npc=230317,bundle=227375,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},A={quest=97449,gate=58,npc=230319,bundle=227375,direct=false,choice=true,needs={16670,16668,16669},amounts={[16670]=1,[16668]=1,[16669]=1},cost=0},tree=262,bundle=227375}
+D.setPaths[227016]={sid=1679,path="Relief",trees={262}}
+D.upgrades[227016]={H={quest=84208,gate=58,npc=230317,bundle=227397,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},A={quest=97450,gate=58,npc=230319,bundle=227397,direct=false,choice=true,needs={16667,16666},amounts={[16667]=1,[16666]=1},cost=0},tree=262,bundle=227397}
+D.setPaths[226905]={sid=1681,path="Corrupted",trees={}}
+D.upgrades[226905]={H={quest=84177,gate=58,npc=230317,bundle=226905,direct=true,choice=false,needs={16702,16705},amounts={[16702]=1,[16705]=1},cost=0},A={quest=84169,gate=58,npc=230319,bundle=226905,direct=true,choice=false,needs={16702,16705},amounts={[16702]=1,[16705]=1},cost=0},bundle=227354}
+D.setPaths[226906]={sid=1681,path="Corrupted",trees={}}
+D.setPaths[226907]={sid=1681,path="Corrupted",trees={}}
+D.upgrades[226907]={H={quest=84161,gate=58,npc=230317,bundle=226907,direct=true,choice=true,needs={22381,16703},amounts={[22381]=15,[16703]=1},cost=200000},A={quest=84153,gate=58,npc=230319,bundle=226907,direct=true,choice=true,needs={21928,16703},amounts={[21928]=15,[16703]=1},cost=200000},bundle=226907}
+D.setPaths[226908]={sid=1681,path="Corrupted",trees={}}
+D.setPaths[226909]={sid=1681,path="Corrupted",trees={}}
+D.setPaths[226910]={sid=1681,path="Corrupted",trees={}}
+D.setPaths[226911]={sid=1681,path="Corrupted",trees={}}
+D.upgrades[226911]={H={quest=84177,gate=58,npc=230317,bundle=226911,direct=true,choice=false,needs={16702,16705},amounts={[16702]=1,[16705]=1},cost=0},A={quest=84169,gate=58,npc=230319,bundle=226911,direct=true,choice=false,needs={16702,16705},amounts={[16702]=1,[16705]=1},cost=0},bundle=227354}
+D.setPaths[226912]={sid=1681,path="Corrupted",trees={}}
+D.setPaths[226857]={sid=1778,path="Unstoppable",trees={161,164}}
+D.upgrades[226857]={H={quest=84194,gate=58,npc=230317,bundle=227382,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},A={quest=84186,gate=58,npc=230319,bundle=227382,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},bundle=227382}
+D.setPaths[226858]={sid=1778,path="Unstoppable",trees={161,164}}
+D.upgrades[226858]={H={quest=84194,gate=58,npc=230317,bundle=227382,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},A={quest=84186,gate=58,npc=230319,bundle=227382,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},bundle=227382}
+D.setPaths[226859]={sid=1778,path="Unstoppable",trees={161,164}}
+D.upgrades[226859]={H={quest=84194,gate=58,npc=230317,bundle=227382,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},A={quest=84186,gate=58,npc=230319,bundle=227382,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},bundle=227382}
+D.setPaths[226860]={sid=1778,path="Unstoppable",trees={161,164}}
+D.upgrades[226860]={H={quest=84210,gate=58,npc=230317,bundle=227404,direct=false,choice=true,needs={16731,16730},amounts={[16731]=1,[16730]=1},cost=0},A={quest=84202,gate=58,npc=230319,bundle=227404,direct=false,choice=true,needs={16731,16730},amounts={[16731]=1,[16730]=1},cost=0},bundle=227404}
+D.setPaths[226861]={sid=1778,path="Unstoppable",trees={161,164}}
+D.upgrades[226861]={H={quest=84178,gate=58,npc=230317,bundle=227357,direct=false,choice=true,needs={16736,16737},amounts={[16736]=1,[16737]=1},cost=0},A={quest=84170,gate=58,npc=230319,bundle=227357,direct=false,choice=true,needs={16736,16737},amounts={[16736]=1,[16737]=1},cost=0},bundle=227357}
+D.setPaths[226862]={sid=1778,path="Unstoppable",trees={161,164}}
+D.upgrades[226862]={H={quest=84210,gate=58,npc=230317,bundle=227404,direct=false,choice=true,needs={16731,16730},amounts={[16731]=1,[16730]=1},cost=0},A={quest=84202,gate=58,npc=230319,bundle=227404,direct=false,choice=true,needs={16731,16730},amounts={[16731]=1,[16730]=1},cost=0},bundle=227404}
+D.setPaths[226863]={sid=1778,path="Unstoppable",trees={161,164}}
+D.upgrades[226863]={H={quest=84162,gate=58,npc=230317,bundle=226863,direct=true,choice=true,needs={22381,16735},amounts={[22381]=15,[16735]=1},cost=200000},A={quest=84154,gate=58,npc=230319,bundle=226863,direct=true,choice=true,needs={21928,16735},amounts={[21928]=15,[16735]=1},cost=200000},bundle=226863}
+D.setPaths[226864]={sid=1778,path="Unstoppable",trees={161,164}}
+D.upgrades[226864]={H={quest=84178,gate=58,npc=230317,bundle=227357,direct=false,choice=true,needs={16736,16737},amounts={[16736]=1,[16737]=1},cost=0},A={quest=84170,gate=58,npc=230319,bundle=227357,direct=false,choice=true,needs={16736,16737},amounts={[16736]=1,[16737]=1},cost=0},bundle=227357}
+D.setPaths[226865]={sid=1778,path="Immoveable",trees={163}}
+D.upgrades[226865]={H={quest=84162,gate=58,npc=230317,bundle=226865,direct=true,choice=true,needs={22381,16735},amounts={[22381]=15,[16735]=1},cost=200000},A={quest=84154,gate=58,npc=230319,bundle=226865,direct=true,choice=true,needs={21928,16735},amounts={[21928]=15,[16735]=1},cost=200000},tree=163,bundle=226865}
+D.setPaths[226866]={sid=1778,path="Immoveable",trees={163}}
+D.upgrades[226866]={H={quest=84178,gate=58,npc=230317,bundle=227356,direct=false,choice=true,needs={16736,16737},amounts={[16736]=1,[16737]=1},cost=0},A={quest=84170,gate=58,npc=230319,bundle=227356,direct=false,choice=true,needs={16736,16737},amounts={[16736]=1,[16737]=1},cost=0},tree=163,bundle=227356}
+D.setPaths[226867]={sid=1778,path="Immoveable",trees={163}}
+D.upgrades[226867]={H={quest=84194,gate=58,npc=230317,bundle=227381,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},A={quest=84186,gate=58,npc=230319,bundle=227381,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},tree=163,bundle=227381}
+D.setPaths[226868]={sid=1778,path="Immoveable",trees={163}}
+D.upgrades[226868]={H={quest=84194,gate=58,npc=230317,bundle=227381,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},A={quest=84186,gate=58,npc=230319,bundle=227381,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},tree=163,bundle=227381}
+D.setPaths[226869]={sid=1778,path="Immoveable",trees={163}}
+D.upgrades[226869]={H={quest=84210,gate=58,npc=230317,bundle=227403,direct=false,choice=true,needs={16731,16730},amounts={[16731]=1,[16730]=1},cost=0},A={quest=84202,gate=58,npc=230319,bundle=227403,direct=false,choice=true,needs={16731,16730},amounts={[16731]=1,[16730]=1},cost=0},tree=163,bundle=227403}
+D.setPaths[226870]={sid=1778,path="Immoveable",trees={163}}
+D.upgrades[226870]={H={quest=84178,gate=58,npc=230317,bundle=227356,direct=false,choice=true,needs={16736,16737},amounts={[16736]=1,[16737]=1},cost=0},A={quest=84170,gate=58,npc=230319,bundle=227356,direct=false,choice=true,needs={16736,16737},amounts={[16736]=1,[16737]=1},cost=0},tree=163,bundle=227356}
+D.setPaths[226871]={sid=1778,path="Immoveable",trees={163}}
+D.upgrades[226871]={H={quest=84194,gate=58,npc=230317,bundle=227381,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},A={quest=84186,gate=58,npc=230319,bundle=227381,direct=false,choice=true,needs={16734,16732,16733},amounts={[16734]=1,[16732]=1,[16733]=1},cost=0},tree=163,bundle=227381}
+D.setPaths[226872]={sid=1778,path="Immoveable",trees={163}}
+D.upgrades[226872]={H={quest=84210,gate=58,npc=230317,bundle=227403,direct=false,choice=true,needs={16731,16730},amounts={[16731]=1,[16730]=1},cost=0},A={quest=84202,gate=58,npc=230319,bundle=227403,direct=false,choice=true,needs={16731,16730},amounts={[16731]=1,[16730]=1},cost=0},tree=163,bundle=227403}
+D.bonuses={
+  [181]={{2,18679,"+8 All Resistances"},{3,9346,"+18 spell damage and healing"},{4,27867,"Hits can freeze the attacker"},{5,450527,"Casts can restore mana"},{6,18378,"Restores 8 mana every 5 sec"}},
+  [182]={{2,18679,"+8 All Resistances"},{3,9346,"+18 spell damage and healing"},{4,27778,"Hits can shield you from damage"},{5,450576,"Casts can restore mana"},{6,18378,"Restores 8 mana every 5 sec"}},
+  [183]={{2,18679,"+8 All Resistances"},{3,9346,"+18 spell damage and healing"},{4,27780,"Hits can make the attacker flee"},{5,450585,"Casts can heal you"},{6,18378,"Restores 8 mana every 5 sec"}},
+  [184]={{2,18679,"+8 All Resistances"},{3,9336,"+30 Attack Power"},{4,1302698,"Hits can remove a snare"},{5,27787,"Melee attacks can restore energy"},{6,21347,"Restores 15 health every 5 sec"}},
+  [185]={{2,18679,"+8 All Resistances"},{3,9336,"+30 Attack Power"},{3,9346,"+18 spell damage and healing"},{4,1302708,"Hits can increase your movement speed"},{5,450608,"Casts and combat can restore mana, energy or rage"},{6,18378,"Restores 8 mana every 5 sec"}},
+  [186]={{2,18679,"+8 All Resistances"},{3,9336,"+30 Attack Power"},{4,1302712,"Hits can remove a root"},{5,450577,"Melee and ranged autoattacks can restore mana"},{6,18378,"Restores 8 mana every 5 sec"}},
+  [187]={{2,18679,"+8 All Resistances"},{3,9346,"+18 spell damage and healing"},{4,1302718,"Melee hits can disarm the attacker"},{5,450626,"Melee hits and casts can boost damage and healing"},{6,18378,"Restores 8 mana every 5 sec"}},
+  [188]={{2,18679,"+8 All Resistances"},{3,9346,"+18 spell damage and healing"},{4,1302716,"Harmful spells can silence their caster"},{5,450625,"Melee hits and casts can boost damage and healing"},{6,18378,"Restores 8 mana every 5 sec"}},
+  [189]={{2,18679,"+8 All Resistances"},{3,13198,"+15 Strength"},{4,1302721,"Hits can remove a disarm"},{5,450587,"Melee attacks can heal you and generate rage"},{6,21347,"Restores 15 health every 5 sec"}},
+  [221]={{6,7597,"+1% melee critical strike"}},
+  [281]={{2,14049,"+40 Attack Power"},{4,22738,"Intercept cooldown -5 sec"},{6,14467,"+20 Stamina"}},
+  [282]={{2,14049,"+40 Attack Power"},{4,22738,"Intercept cooldown -5 sec"},{6,14467,"+20 Stamina"}},
+  [301]={{2,14049,"+40 Attack Power"},{4,22804,"+2% critical strike chance with Shock spells"},{6,14467,"+20 Stamina"}},
+  [341]={{2,14047,"+23 spell damage and healing"},{4,23025,"Blink cooldown -1.5 sec"},{6,14462,"+15 Stamina"}},
+  [342]={{2,14047,"+23 spell damage and healing"},{4,23044,"Psychic Scream duration +1 sec"},{6,14462,"+15 Stamina"}},
+  [343]={{2,14047,"+23 spell damage and healing"},{4,23025,"Blink cooldown -1.5 sec"},{6,14467,"+20 Stamina"}},
+  [344]={{2,14047,"+23 spell damage and healing"},{4,23044,"Psychic Scream duration +1 sec"},{6,14467,"+20 Stamina"}},
+  [345]={{2,14047,"+23 spell damage and healing"},{4,23047,"Immolate casting time -0.2 sec"},{6,14467,"+20 Stamina"}},
+  [346]={{2,14047,"+23 spell damage and healing"},{4,23047,"Immolate casting time -0.2 sec"},{6,14467,"+20 Stamina"}},
+  [347]={{2,13665,"+1% parry"},{4,23048,"Gouge cooldown -1 sec"},{6,14462,"+15 Stamina"}},
+  [348]={{2,14049,"+40 Attack Power"},{4,23048,"Gouge cooldown -1 sec"},{6,14467,"+20 Stamina"}},
+  [361]={{2,14384,"+20 Agility"},{4,23158,"Concussive Shot cooldown -1 sec"},{6,14467,"+20 Stamina"}},
+  [362]={{2,14384,"+20 Agility"},{4,23158,"Concussive Shot cooldown -1 sec"},{6,14467,"+20 Stamina"}},
+  [381]={{2,14049,"+40 Attack Power"},{4,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,14467,"+20 Stamina"}},
+  [382]={{2,14049,"+40 Attack Power"},{4,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,14467,"+20 Stamina"}},
+  [383]={{2,14467,"+20 Stamina"},{3,22738,"Intercept cooldown -5 sec"},{6,14049,"+40 Attack Power"}},
+  [384]={{2,14467,"+20 Stamina"},{3,22738,"Intercept cooldown -5 sec"},{6,14049,"+40 Attack Power"}},
+  [386]={{2,14467,"+20 Stamina"},{3,22804,"+2% critical strike chance with Shock spells"},{6,14049,"+40 Attack Power"}},
+  [387]={{2,14467,"+20 Stamina"},{3,23025,"Blink cooldown -1.5 sec"},{6,14047,"+23 spell damage and healing"}},
+  [388]={{2,14467,"+20 Stamina"},{3,23025,"Blink cooldown -1.5 sec"},{6,14047,"+23 spell damage and healing"}},
+  [389]={{2,14467,"+20 Stamina"},{3,23044,"Psychic Scream duration +1 sec"},{6,14047,"+23 spell damage and healing"}},
+  [390]={{2,14467,"+20 Stamina"},{3,23044,"Psychic Scream duration +1 sec"},{6,14047,"+23 spell damage and healing"}},
+  [391]={{2,14467,"+20 Stamina"},{3,23047,"Immolate casting time -0.2 sec"},{6,14047,"+23 spell damage and healing"}},
+  [392]={{2,14467,"+20 Stamina"},{3,23047,"Immolate casting time -0.2 sec"},{6,14047,"+23 spell damage and healing"}},
+  [393]={{2,14467,"+20 Stamina"},{3,23048,"Gouge cooldown -1 sec"},{6,14049,"+40 Attack Power"}},
+  [394]={{2,14467,"+20 Stamina"},{3,23048,"Gouge cooldown -1 sec"},{6,14049,"+40 Attack Power"}},
+  [395]={{2,14467,"+20 Stamina"},{3,23158,"Concussive Shot cooldown -1 sec"},{6,14384,"+20 Agility"}},
+  [396]={{2,14467,"+20 Stamina"},{3,23158,"Concussive Shot cooldown -1 sec"},{6,14384,"+20 Agility"}},
+  [397]={{2,14467,"+20 Stamina"},{3,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,14049,"+40 Attack Power"}},
+  [398]={{2,14467,"+20 Stamina"},{3,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,14049,"+40 Attack Power"}},
+  [401]={{2,467550,"+44 healing and +15 spell damage"},{4,23302,"Hammer of Justice cooldown -10 sec"},{6,14467,"+20 Stamina"}},
+  [402]={{2,14467,"+20 Stamina"},{3,23302,"Hammer of Justice cooldown -10 sec"},{6,467550,"+44 healing and +15 spell damage"}},
+  [511]={{2,18679,"+8 All Resistances"},{4,27419,"Melee attacks can heal you"},{6,14049,"+40 Attack Power"},{8,14803,"+200 Armor"}},
+  [512]={{2,18679,"+8 All Resistances"},{4,27787,"Melee attacks can restore energy"},{6,14049,"+40 Attack Power"},{8,14803,"+200 Armor"}},
+  [513]={{2,18679,"+8 All Resistances"},{4,27781,"Hits can restore mana, rage or energy"},{6,9334,"+26 Attack Power"},{6,9344,"+15 spell damage and healing"},{8,14803,"+200 Armor"}},
+  [514]={{2,18679,"+8 All Resistances"},{4,27778,"Hits can shield you from damage"},{6,14047,"+23 spell damage and healing"},{8,14803,"+200 Armor"}},
+  [515]={{2,18679,"+8 All Resistances"},{4,27785,"Ranged attacks can restore mana"},{6,14049,"+40 Attack Power"},{8,14803,"+200 Armor"}},
+  [516]={{2,18679,"+8 All Resistances"},{4,27498,"Melee attacks can boost spell damage and healing"},{6,14049,"+40 Attack Power"},{8,14803,"+200 Armor"}},
+  [517]={{2,18679,"+8 All Resistances"},{4,27867,"Hits can freeze the attacker"},{6,14047,"+23 spell damage and healing"},{8,14803,"+200 Armor"}},
+  [518]={{2,18679,"+8 All Resistances"},{4,27780,"Hits can make the attacker flee"},{6,14047,"+23 spell damage and healing"},{8,14803,"+200 Armor"}},
+  [519]={{2,18679,"+8 All Resistances"},{4,27774,"Casts can boost spell damage and healing"},{6,14047,"+23 spell damage and healing"},{8,14803,"+200 Armor"}},
+  [520]={{2,14803,"+200 Armor"},{3,26283,"+5 spell penetration"},{4,27733,"Silences and interrupts are 10% less likely to hit"},{5,14047,"+23 spell damage and healing"},{6,1302374,"15% less damage taken while stunned"}},
+  [522]={{2,14049,"+40 Attack Power"},{4,23048,"Gouge cooldown -1 sec"},{6,14467,"+20 Stamina"}},
+  [537]={{2,14049,"+40 Attack Power"},{4,22738,"Intercept cooldown -5 sec"},{6,14467,"+20 Stamina"}},
+  [538]={{2,14049,"+40 Attack Power"},{4,22804,"+2% critical strike chance with Shock spells"},{6,14467,"+20 Stamina"}},
+  [539]={{2,467550,"+44 healing and +15 spell damage"},{4,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,14467,"+20 Stamina"}},
+  [540]={{2,14047,"+23 spell damage and healing"},{4,23044,"Psychic Scream duration +1 sec"},{6,14467,"+20 Stamina"}},
+  [541]={{2,14047,"+23 spell damage and healing"},{4,23047,"Immolate casting time -0.2 sec"},{6,14467,"+20 Stamina"}},
+  [542]={{2,14047,"+23 spell damage and healing"},{4,23025,"Blink cooldown -1.5 sec"},{6,14467,"+20 Stamina"}},
+  [543]={{2,14384,"+20 Agility"},{4,23158,"Concussive Shot cooldown -1 sec"},{6,14467,"+20 Stamina"}},
+  [544]={{2,14047,"+23 spell damage and healing"},{4,23302,"Hammer of Justice cooldown -10 sec"},{6,14467,"+20 Stamina"}},
+  [545]={{2,14049,"+40 Attack Power"},{4,22738,"Intercept cooldown -5 sec"},{6,14467,"+20 Stamina"}},
+  [546]={{2,14047,"+23 spell damage and healing"},{4,23025,"Blink cooldown -1.5 sec"},{6,14467,"+20 Stamina"}},
+  [547]={{2,14047,"+23 spell damage and healing"},{4,23047,"Immolate casting time -0.2 sec"},{6,14467,"+20 Stamina"}},
+  [548]={{2,14049,"+40 Attack Power"},{4,23048,"Gouge cooldown -1 sec"},{6,14467,"+20 Stamina"}},
+  [549]={{2,14047,"+23 spell damage and healing"},{4,23044,"Psychic Scream duration +1 sec"},{6,14467,"+20 Stamina"}},
+  [550]={{2,14384,"+20 Agility"},{4,23158,"Concussive Shot cooldown -1 sec"},{6,14467,"+20 Stamina"}},
+  [551]={{2,467550,"+44 healing and +15 spell damage"},{4,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,14467,"+20 Stamina"}},
+  [1667]={{2,18679,"+8 All Resistances"},{3,18378,"Restores 8 mana every 5 sec"},{4,450608,"Casts and combat can restore mana, energy or rage"},{5,1302708,"Hits can increase your movement speed"},{6,14047,"+23 spell damage and healing"},{6,30772,"+40 Attack Power"}},
+  [1669]={{2,18679,"+8 All Resistances"},{3,18378,"Restores 8 mana every 5 sec"},{4,450577,"Melee and ranged autoattacks can restore mana"},{5,1302712,"Hits can remove a root"},{6,30772,"+40 Attack Power"}},
+  [1671]={{2,18679,"+8 All Resistances"},{3,18378,"Restores 8 mana every 5 sec"},{4,450527,"Casts can restore mana"},{5,27867,"Hits can freeze the attacker"},{6,14047,"+23 spell damage and healing"}},
+  [1673]={{2,18679,"+8 All Resistances"},{3,18378,"Restores 8 mana every 5 sec"},{4,450625,"Melee hits and casts can boost damage and healing"},{5,1302716,"Harmful spells can silence their caster"},{6,14047,"+23 spell damage and healing"}},
+  [1675]={{2,18679,"+8 All Resistances"},{3,18378,"Restores 8 mana every 5 sec"},{4,450576,"Casts can restore mana"},{5,27778,"Hits can shield you from damage"},{6,14047,"+23 spell damage and healing"}},
+  [1676]={{2,18679,"+8 All Resistances"},{3,21347,"Restores 15 health every 5 sec"},{4,27787,"Melee attacks can restore energy"},{5,1302698,"Hits can remove a snare"},{6,30771,"+40 Attack Power"}},
+  [1679]={{2,18679,"+8 All Resistances"},{3,18378,"Restores 8 mana every 5 sec"},{4,450626,"Melee hits and casts can boost damage and healing"},{5,1302718,"Melee hits can disarm the attacker"},{6,14047,"+23 spell damage and healing"}},
+  [1681]={{2,18679,"+8 All Resistances"},{3,18378,"Restores 8 mana every 5 sec"},{4,450585,"Casts can heal you"},{5,27780,"Hits can make the attacker flee"},{6,14047,"+23 spell damage and healing"}},
+  [1778]={{2,18679,"+8 All Resistances"},{3,21347,"Restores 15 health every 5 sec"},{4,450587,"Melee attacks can heal you and generate rage"},{5,1302721,"Hits can remove a disarm"},{6,14492,"+20 Strength"}},
+  [1940]={{2,1226460,"Two-handed attacks can grant Holy Power"},{4,1226462,"Holy Power can amplify Holy spells"},{6,1226463,"Spending Holy Power increases attack power"}},
+  [1941]={{2,1226452,"Lay on Hands grants spell haste and a shorter GCD"},{4,1226454,"Beacon also triggers on healing its target"},{6,1226459,"+25% healing transferred to Beacon of Light"}},
+  [2072]={{2,467550,"+44 healing and +15 spell damage"},{4,23044,"Psychic Scream duration +1 sec"},{6,14467,"+20 Stamina"}},
+  [2073]={{2,14467,"+20 Stamina"},{3,23044,"Psychic Scream duration +1 sec"},{6,467550,"+44 healing and +15 spell damage"}},
+  [2074]={{2,14467,"+20 Stamina"},{3,23044,"Psychic Scream duration +1 sec"},{6,467550,"+44 healing and +15 spell damage"}},
+  [2075]={{2,467550,"+44 healing and +15 spell damage"},{4,23044,"Psychic Scream duration +1 sec"},{6,14467,"+20 Stamina"}},
+  [2076]={{2,14467,"+20 Stamina"},{3,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,467550,"+44 healing and +15 spell damage"}},
+  [2077]={{2,14467,"+20 Stamina"},{3,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,467550,"+44 healing and +15 spell damage"}},
+  [2078]={{2,14467,"+20 Stamina"},{3,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,14047,"+23 spell damage and healing"}},
+  [2079]={{2,14467,"+20 Stamina"},{3,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,14047,"+23 spell damage and healing"}},
+  [2080]={{2,14047,"+23 spell damage and healing"},{4,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,14467,"+20 Stamina"}},
+  [2081]={{2,14047,"+23 spell damage and healing"},{4,23218,"+15% speed outdoors in Bear, Cat or Travel Form"},{6,14467,"+20 Stamina"}},
+  [2082]={{2,467550,"+44 healing and +15 spell damage"},{4,23302,"Hammer of Justice cooldown -10 sec"},{6,14467,"+20 Stamina"}},
+  [2083]={{2,14467,"+20 Stamina"},{3,23302,"Hammer of Justice cooldown -10 sec"},{6,467550,"+44 healing and +15 spell damage"}},
+  [2084]={{2,14047,"+23 spell damage and healing"},{4,23302,"Hammer of Justice cooldown -10 sec"},{6,14467,"+20 Stamina"}},
+  [2085]={{2,14467,"+20 Stamina"},{3,23302,"Hammer of Justice cooldown -10 sec"},{6,14047,"+23 spell damage and healing"}},
+  [2086]={{2,14047,"+23 spell damage and healing"},{4,23302,"Hammer of Justice cooldown -10 sec"},{6,14467,"+20 Stamina"}},
+  [2087]={{2,14467,"+20 Stamina"},{3,23302,"Hammer of Justice cooldown -10 sec"},{6,14047,"+23 spell damage and healing"}},
+  [2088]={{2,14049,"+40 Attack Power"},{4,22804,"+2% critical strike chance with Shock spells"},{6,14467,"+20 Stamina"}},
+  [2089]={{2,14467,"+20 Stamina"},{3,22804,"+2% critical strike chance with Shock spells"},{6,14049,"+40 Attack Power"}},
+  [2090]={{2,467550,"+44 healing and +15 spell damage"},{4,22804,"+2% critical strike chance with Shock spells"},{6,14467,"+20 Stamina"}},
+  [2091]={{2,14467,"+20 Stamina"},{3,22804,"+2% critical strike chance with Shock spells"},{6,467550,"+44 healing and +15 spell damage"}},
+  [2092]={{2,467550,"+44 healing and +15 spell damage"},{4,22804,"+2% critical strike chance with Shock spells"},{6,14467,"+20 Stamina"}},
+  [2093]={{2,14467,"+20 Stamina"},{3,22804,"+2% critical strike chance with Shock spells"},{6,467550,"+44 healing and +15 spell damage"}},
+  [2094]={{2,14047,"+23 spell damage and healing"},{4,22804,"+2% critical strike chance with Shock spells"},{6,14467,"+20 Stamina"}},
+  [2095]={{2,14467,"+20 Stamina"},{3,22804,"+2% critical strike chance with Shock spells"},{6,14047,"+23 spell damage and healing"}},
+  [2096]={{2,14047,"+23 spell damage and healing"},{4,22804,"+2% critical strike chance with Shock spells"},{6,14467,"+20 Stamina"}},
+  [2097]={{2,14467,"+20 Stamina"},{3,22804,"+2% critical strike chance with Shock spells"},{6,14047,"+23 spell damage and healing"}},
+  [2098]={{2,1300947,"+1% hit chance"},{3,1301013,"Counterspell cooldown -5 sec"},{4,1301079,"+21 spell damage vs. Elementals"},{4,1335846,"+14 spell damage and healing"},{5,1301488,"Improves Arcane Power, Combustion and Fingers of Frost"}},
+  [2099]={{2,1300956,"+1% hit chance"},{3,1301047,"Kidney Shot cooldown -3 sec"},{4,1301088,"+36 attack power vs. Humanoids"},{4,1335843,"+24 Attack Power"},{5,1301708,"Eviscerate and Death Mark cost 5 less energy"}},
+  [2100]={{2,1300966,"+1% hit chance"},{3,1301068,"Banish cast time -1.5 sec"},{4,1301094,"+21 spell damage vs. Demons"},{4,1335846,"+14 spell damage and healing"},{5,1301715,"+20% mana from Life Tap"}},
+  [2101]={{2,1300945,"+1% attack and casting speed"},{3,1301012,"Trap cooldown -3 sec"},{4,1301078,"+36 attack power vs. Beasts"},{4,1335843,"+24 Attack Power"},{5,1301252,"Aimed Shot, Multi-Shot, and Strider Kick cooldown -1 sec"}},
+  [2102]={{2,1300968,"+1% attack and casting speed"},{3,1301069,"Intimidating Shout cooldown -30 sec"},{4,1301095,"+36 attack power vs. Humanoids"},{4,1335843,"+24 Attack Power"},{5,1301721,"Bloodrage cooldown -30 sec"}},
+  [2103]={{2,1300970,"+7 Defense"},{3,1301071,"Challenging Shout cooldown -300 sec"},{4,1301096,"Melee attacks are 1.2% harder to dodge or parry"},{5,1301722,"Last Stand cooldown -60 sec"}},
+  [2104]={{2,1300954,"+10 Spirit"},{3,1301041,"Fear Ward cooldown -60 sec"},{4,1301085,"+26 healing and +9 spell damage"},{5,1301703,"Penance and Prayer of Mending cooldown -1 sec"}},
+  [2105]={{2,1300955,"+1% hit chance"},{3,1301045,"Shackle Undead duration +10 sec"},{4,1301087,"+21 spell damage vs. Undead"},{4,1335846,"+14 spell damage and healing"},{5,1301706,"Shadow Word: Death cooldown -3 sec"}},
+  [2106]={{2,1300951,"+1% attack and casting speed"},{3,1301036,"Hammer of Justice cooldown -5 sec"},{4,1301084,"+36 attack power vs. Undead"},{4,1335843,"+24 Attack Power"},{5,1301702,"Judgement cooldown -0.5 sec"}},
+  [2107]={{2,1300948,"+10 Spirit"},{3,1301014,"Blessing of Protection cooldown -30 sec"},{4,1301080,"+26 healing and +9 spell damage"},{5,1301694,"Holy Shock cooldown -1 sec"}},
+  [2108]={{2,1300949,"+7 Defense"},{3,1301015,"Turn Undead cast time -1.5 sec"},{4,1301083,"Melee attacks are 1.2% harder to dodge or parry"},{5,1301697,"Forbearance duration -10 sec"}},
+  [2109]={{2,1300960,"+10 Spirit"},{3,1301059,"+10 yd to beneficial Fire and Water totems"},{4,1301093,"+26 healing and +9 spell damage"},{5,1301713,"Riptide cooldown -1 sec"}},
+  [2110]={{2,1300957,"+1% attack and casting speed"},{3,1301051,"+10 yd to beneficial Air and Earth totems"},{4,1301090,"+36 attack power vs. Elementals"},{4,1335843,"+24 Attack Power"},{5,1301709,"Stormstrike cooldown -0.5 sec"}},
+  [2111]={{2,1300959,"+1% hit chance"},{3,1301053,"Earthbind Totem cooldown -2 sec"},{4,1301092,"+21 spell damage vs. Elementals"},{4,1335846,"+14 spell damage and healing"},{5,1301711,"Lightning Mastery cooldown -30 sec"}},
+  [2112]={{2,1300943,"+10 Spirit"},{3,1301006,"Rebirth gains 15 yd and costs 50% less mana"},{4,1301077,"+26 healing and +9 spell damage"},{5,1301250,"Swiftmend cooldown -3 sec"}},
+  [2113]={{2,1300942,"+7 Defense"},{3,1301005,"Challenging Roar cooldown -300 sec"},{4,1301076,"Melee attacks are 1.2% harder to dodge or parry"},{5,1301249,"Barkskin cooldown -20 sec"}},
+  [2114]={{2,1300940,"+1% hit chance"},{3,1300975,"Nature's Grasp cooldown -15 sec"},{4,1301073,"+21 spell damage vs. Demons"},{4,1335846,"+14 spell damage and healing"},{5,1301242,"Insect Swarm duration +4 sec"}},
+  [2115]={{2,1300934,"+1% attack and casting speed"},{3,1300999,"Faster Hibernate in Cat Form, with a cooldown"},{4,1301075,"+36 attack power vs. Demons"},{4,1335843,"+24 Attack Power"},{5,1301247,"Shifting Power cooldown -1 sec"}},
+}
+D.effects={
+  [47]={"Sprint (TEST)",""},
+  [56]={"Stun","stuns target for"},
+  [89]={"Cripple","cripples the target reducing movement speed by increasing time between melee attacks and ranged lasts"},
+  [133]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [403]={"Lightning Bolt","casts a bolt of lightning at the target for nature damage"},
+  [437]={"Restore Mana","restores mana"},
+  [468]={"White Stallion","summons and dismisses a rideable white stallion"},
+  [471]={"Palomino Stallion","summons and dismisses a rideable palomino"},
+  [472]={"Pinto Horse","summons and dismisses a rideable pinto"},
+  [547]={"Healing Wave","heals a friendly target for"},
+  [689]={"Drain Life","transfers health every second from the target to caster lasts"},
+  [707]={"Immolate","burns the enemy for fire damage and then an additional over"},
+  [834]={"Lesser Armor","increases armor by for"},
+  [835]={"Tidal Charm","stuns target for naga are stunned and refund of the cooldown"},
+  [905]={"Lightning Shield","the caster is surrounded by balls of lightning when a spell melee or ranged attack hits attacker will be struck for nature damage this expends one ball only fire every few seconds lasts"},
+  [1133]={"Drink","restores mana over must remain seated while drinking"},
+  [1135]={"Drink","restores mana over must remain seated while drinking"},
+  [1139]={"Cold Eye","increases time between target s attacks by and reduces their movement speed for"},
+  [1152]={"Purify","purifies the friendly target removing disease effect and poison"},
+  [1459]={"Arcane Intellect","increases the target s intellect by for"},
+  [2607]={"Shock","instantly throws a bolt of lightning at the target for damage"},
+  [3742]={"Gahz'rilla Fang","deal nature damage increased by per stack of static electricity deals times as much to aquatic enemies"},
+  [4073]={"Mechanical Dragonling","activates your mechanical dragonling to fight for you"},
+  [4079]={"Cloaking","gives invisibility for"},
+  [4954]={"Break Tool","right click near a forge to break"},
+  [4975]={"Cleanse Winterhoof Well","invokes winterhoof spirits of cleansing"},
+  [4977]={"Cleanse Thunderhorn Well","invokes thunderhorn spirits of cleansing"},
+  [4978]={"Cleanse Wildmane Well","invokes wildmane spirits of cleansing"},
+  [5024]={"Flee","increase your run speed by for but deals damage and drains mana every seconds"},
+  [5579]={"Immune Root/Snare/Stun","dispels all immobilizing slowing and stun effects"},
+  [5720]={"Healthstone","instantly restores life"},
+  [5723]={"Greater Healthstone","instantly restores life"},
+  [6251]={"Summon Scarlet Cannon","summons a scarlet cannon that fires at targets dealing holy damage this effect deals times as much to undead enemies"},
+  [6262]={"Minor Healthstone","instantly restores life"},
+  [6263]={"Lesser Healthstone","instantly restores life"},
+  [6298]={"Form of the Moonstalker","transform into a moonstalker and become invisible for"},
+  [7219]={"Immune to Disarm","immune to disarm"},
+  [7363]={"Fire's Glow","increase the spirit of nearby party members by"},
+  [7617]={"Shadow Bolt","when struck in combat has a chance of inflicting shadow damage to the attacker"},
+  [7619]={"Shadow Bolt","when struck in combat has a chance of inflicting shadow damage to the attacker"},
+  [7711]={"Add Fire Dam - Weap 02","adds fire damage to your melee attacks"},
+  [7721]={"Add Fire Dam - Weap 04","adds fire damage to your weapon attack"},
+  [8191]={"Zeal","a burst of energy fills the caster increasing her damage by and armor for"},
+  [8299]={"Perm. Illusion Slime",""},
+  [8313]={"Poison","poisons target for nature damage every sec"},
+  [8315]={"Perm. Illusion Succubus",""},
+  [8324]={"Perm. Illusion HE Hunter",""},
+  [8342]={"Defibrillate","jumper cables will sometimes be able to shock a dead player back life cannot used when in combat"},
+  [8344]={"Universal Remote","allows control of a mechanical target for short time it may not always work and just root the machine or make very angry gnomish engineering at its finest"},
+  [8348]={"Julie's Blessing","heals wielder of damage over"},
+  [8357]={"Perm. Illusion Shade",""},
+  [8360]={"Perm. Illusion Dreaming Whelp",""},
+  [8397]={"Uther's Light","chance when struck in melee to gain a holy shield absorbing damage for this is doubled wasteland and haunted areas"},
+  [8552]={"Curse of Weakness","damage caused by the target is reduced for"},
+  [8736]={"Conjure Food","conjures food to eat"},
+  [8747]={"Swimming Speed 15","increases swim speed by"},
+  [8892]={"Goblin Rocket Boots","these dangerous looking boots significantly increase your run speed for they are prone to explode however so use with caution"},
+  [8913]={"Sacred Cleansing","removes the protective enchantments around morbent fel"},
+  [9133]={"Lockpicking 5","increases your lockpicking skill slightly"},
+  [9160]={"Sleep","when struck by a melee attacker that has chance of being put to sleep for only affects enemies level and below"},
+  [9163]={"Heal Self","heal yourself for"},
+  [9174]={"Rage","increase rage by"},
+  [9175]={"Running Speed","increases run speed by for"},
+  [9176]={"Holy Sunder","decrease the armor of target by for"},
+  [9233]={"Firebolt","chance of dealing fire damage on a successful melee attack"},
+  [9252]={"Replenish Mana I","restores mana"},
+  [9253]={"Replenish Mana II","restores mana"},
+  [9515]={"Summon Tracking Hound","summons a tracking hound that will protect you for"},
+  [9632]={"Bladestorm","attack all nearby enemies dealing weapon damage plus every sec for and reducing your own movement speed by"},
+  [9774]={"Immune Root","removes existing immobilizing effects and makes you immune to for"},
+  [9778]={"Proc Self Heal 22","when struck in combat has a chance to heal you for"},
+  [9796]={"Blight","diseases a target for nature damage and an additional over"},
+  [9800]={"Holy Shield","protects the caster with a holy shield"},
+  [9806]={"Phantom Strike","decrease the armor of target by for while affected cannot stealth or turn invisible"},
+  [10351]={"Basilisk Skin","defense for"},
+  [10370]={"Lacerations","leave lacerations on the target increasing physical damage taken by for stacks up to times"},
+  [10373]={"Fatal Wound","delivers a fatal wound for physical damage deals increased to targets below health"},
+  [10577]={"Heal","heal friendly target for"},
+  [10578]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [10618]={"Elemental Protection","absorbs magical damage lasts"},
+  [11654]={"Call of Sul'thraze","combines jang thraze and sang to form the mighty sword sul"},
+  [11657]={"Jang'thraze","shields the wielder from physical damage absorbing lasts"},
+  [11789]={"Water Breathing","underwater breath lasts longer than normal"},
+  [11790]={"Poison Cloud","deals nature damage every sec to any enemy in an yard radius around the caster for"},
+  [11826]={"Electromagnetic Gigaflux Reactivator","channels a bolt of lightning and hurls it towards all enemies in front the caster causing nature damage is then surrounded by barrier electricity for"},
+  [11879]={"Disarm","disarm target s weapon for"},
+  [12022]={"Admiral's Hat","gives additional stamina to party members within yards"},
+  [12257]={"Breath of Fire","deals fire damage every sec for to all enemies in front of you times as much plants gets quite drunk too"},
+  [12418]={"Stealth Detection 15","increases your effective stealth detection level by"},
+  [12438]={"Slow Fall","reduces your fall speed for"},
+  [12534]={"Flames of Retribution","use on a sentry brazier"},
+  [12561]={"Fire Protection","absorbs fire damage lasts"},
+  [12686]={"Enrage","increases attack power by and melee speed for"},
+  [12731]={"Strength of Stone","rend earth and stone dealing physical damage deals times as much to elementals golems titan forged"},
+  [12733]={"Fearless","increases all resistances by and grants immunity to fear for"},
+  [12766]={"Cloud of Chained Essence","creates a cloud of poison in yard radius around the caster enemies inside suffer nature damage every sec deals times as much to trolls lasts for"},
+  [12883]={"Longsight","allows you to look far into the distance"},
+  [12938]={"Fel Curse","weakens the servants of razelikh defiler must be within close proximity target to activate"},
+  [13006]={"Shrink Ray","shrinks the target reducing their attack power by thats what it usually does anyway"},
+  [13049]={"Dragon's Call","calls forth an emerald dragon whelp to protect you in battle for a short period of time"},
+  [13120]={"Net-o-Matic","captures the target in a net for has lot of hooks however and sometimes gets caught user s clothing when fired"},
+  [13141]={"Gnomish Rocket Boots","these boots significantly increase your run speed for warning their power supply and gyros do not always function as intended"},
+  [13180]={"Gnomish Mind Control Cap","engage in mental combat with a humanoid target to try and control their mind if all works well you will the of for"},
+  [13183]={"Goblin Dragon Gun","deals fire damage for to all targets in a cone front of the engineer times as much beasts that is unless it explodes"},
+  [13234]={"Harm Prevention Belt","a shield of force protects you from the next damage done over warning field may overload when struck temporarily removing wearer this dimension"},
+  [13237]={"Goblin Mortar","inflicts fire damage and stuns the targets in a yard radius for"},
+  [13278]={"Gnomish Death Ray","the devices charges over time using your life force and then directs a burst of energy at opponent deals times as much damage to gnomes"},
+  [13318]={"Rend","wounds the target causing them to bleed for damage over"},
+  [13438]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [13439]={"Frostbolt","launches a bolt of frost at the enemy causing damage and slowing movement speed by for"},
+  [13440]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [13441]={"Firebolt","blasts a target for fire damage"},
+  [13442]={"Firebolt","blasts a target for fire damage"},
+  [13480]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [13482]={"Lightning Bolt","blasts a target for nature damage"},
+  [13486]={"Wound","wounds the target for physical damage"},
+  [13490]={"Howling Blade","reduces target s attack power by for"},
+  [13491]={"Pummel","pummel the target for damage and interrupt spell being cast"},
+  [13494]={"Haste","increases your attack speed by for"},
+  [13496]={"Dazed","slows the target s movement by for"},
+  [13518]={"Poison","poisons target for nature damage every sec"},
+  [13519]={"Holy Smite","smites an enemy for holy damage"},
+  [13524]={"Curse of Stalvan","lowers the attack power of target by for"},
+  [13526]={"Corrosive Poison","corrosive acid that deals nature damage every sec and lowers target s armor by for"},
+  [13527]={"Lightning Bolt","blasts a target for nature damage"},
+  [13528]={"Decayed Power","reduces target enemy s attack power by for"},
+  [13530]={"Corruption","corrupts the target causing damage over"},
+  [13532]={"Thunder Clap","blasts nearby enemies with thunder increasing the time between their attacks by for and doing nature damage to them will affect up targets"},
+  [13533]={"Haste","increases your attack speed by for"},
+  [13534]={"Disarm","disarm target s weapon for"},
+  [13587]={"Mount Speed","increases mount speed by"},
+  [13744]={"Blazing Emblem","increases fire resistance by and absorbs damage lasts"},
+  [13752]={"Faerie Fire","decrease the armor of target by for while affected cannot stealth or turn invisible"},
+  [13959]={"Electrostatic Charge","when struck in combat has a chance of inflicting nature damage to the attacker"},
+  [14053]={"Heal","heal your target for"},
+  [14106]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [14118]={"Rend","wounds the target causing them to bleed for damage over deals times as much dragonkin"},
+  [14119]={"Lightning Bolt","blasts a target for nature damage"},
+  [14126]={"Wound","wounds the target for damage"},
+  [14134]={"Item - Purify","purifies the friendly target removing disease effects and poison"},
+  [14247]={"Blazerunner Dispel","dispels blazerunner s aura"},
+  [14253]={"Abolish Poison","attempts to cure poison effects on the target and more every seconds for"},
+  [14530]={"Speed","increases run speed by for"},
+  [14537]={"Six Demon Bag","blasts enemies in front of you with the power wind fire all that kind thing"},
+  [15280]={"Cleave Armor","reduces targets armor by for"},
+  [15283]={"Stunning Blow","stuns target for"},
+  [15438]={"Thorns","when struck in combat inflicts arcane damage to the attacker"},
+  [15594]={"Force of Will","when struck in combat has a chance to reduce all damage taken by for"},
+  [15600]={"Hand of Justice","chance on melee hit to gain extra attack attacks against dwarves are times as likely activate this effect"},
+  [15602]={"Lord General's Sword","increases attack power by for"},
+  [15604]={"Second Wind","restores mana every sec for this effect is doubled in mountainous areas"},
+  [15646]={"Burst of Knowledge","reduces the mana cost of all spells by for"},
+  [15662]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [15712]={"Linken's Boomerang","flings a magical boomerang towards target enemy dealing physical damage and has chance to stun for or disarm"},
+  [16197]={"Empty Charm Pouch","empty to create a charm pouch"},
+  [16349]={"Call of Vaelastrasz",""},
+  [16372]={"Chromatic Protection",""},
+  [16400]={"Poison","poisons target for nature damage every sec"},
+  [16401]={"Poison","poisons target for nature damage every sec"},
+  [16403]={"Rend","wounds the target causing them to bleed for damage over"},
+  [16405]={"Wound","wounds the target for damage"},
+  [16406]={"Rend","wounds the target causing them to bleed for damage over"},
+  [16407]={"Frost Blast","blasts a target for frost damage"},
+  [16408]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [16409]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [16413]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [16414]={"Drain Life","steals life from target enemy deals times as much damage to undead"},
+  [16415]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [16433]={"Wound","wounds the target for damage"},
+  [16454]={"Searing Blast","blasts a target for fire damage and increases done to by"},
+  [16470]={"Gift of Stone","increases armor by for but cannot cast spells or attack the duration of spell"},
+  [16528]={"Numbing Pain","inflicts numbing pain that deals nature damage every sec and increases time between target s attacks by for"},
+  [16549]={"Fatal Wound","delivers a fatal wound for physical damage deals increased to targets below health"},
+  [16551]={"Felstriker","all attacks are guaranteed to land and will be critical strikes for the next"},
+  [16559]={"Flame Wrath","shoots a ring of fire dealing damage to all nearby enemies and envelops the caster with shield for"},
+  [16602]={"Shahram","summons the infernal spirit of shahram"},
+  [16603]={"Demonfork","transfers health every seconds from the target to caster for"},
+  [16611]={"Demon Forged Breastplate","when struck has a chance of stealing life from the attacker over"},
+  [16615]={"Add Lightning Dam - Weap 03","adds lightning damage to your melee attacks"},
+  [16620]={"Proc Self Invulnerability","when struck in combat has a chance to make you invulnerable melee damage for this effect can only occur once every sec"},
+  [16784]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [16871]={"Bleakwood Curse","enemy is inflicted with the bleakwood curse that reduces their magic resistances by can be applied up to times"},
+  [16898]={"Blaze","burns the enemy for damage over"},
+  [16908]={"Dispel Magic","dispels a magic effect on the current foe"},
+  [16916]={"Strength of the Champion","heal yourself for and increase your strength by"},
+  [16921]={"Chain Lightning","blasts up to targets for nature damage"},
+  [16927]={"Chilled","slows the target s movement speed by and increases time between their attacks for"},
+  [16928]={"Armor Shatter","reduces an enemy s armor by stacks up to times"},
+  [16982]={"Orb of Fire","grants a chance on striking the enemy for fire damage"},
+  [17148]={"Brain Hacker","wounds the target s head dealing physical damage and increasing casting time of all spells by for"},
+  [17152]={"Destiny","increases strength by for"},
+  [17153]={"Rend","wounds the target causing them to bleed for damage over"},
+  [17196]={"Seeping Willow","deals nature damage every sec to all enemies within an yard radius of the caster for"},
+  [17232]={"Devotion Aura","gives additional armor to nearby party members for players may only have one aura on them per paladin at any time"},
+  [17252]={"Mark of the Dragon Lord","a protective mana shield surrounds the caster absorbing damage while holds increases regeneration by every sec for"},
+  [17275]={"Heart of the Scale","increases fire resistance by and deals damage to anyone who strikes you with a melee attack for"},
+  [17283]={"Smokey's Lighter","flick the lighter dealing fire damage to all enemies in a cone front of you deals times as much plants"},
+  [17308]={"Stun","knocks target silly for orcs and ogres are stunned times as long"},
+  [17315]={"Puncture Armor","punctures target s armor lowering it by can be applied up to times"},
+  [17330]={"Hanging Thread","negates the next knockback effect taken within but prevents jumping while active"},
+  [17331]={"Fang of the Crystal Spider","slows target enemy s casting speed and increases the time between melee ranged attacks by for"},
+  [17350]={"Argent Dawn","has a chance when struck in combat to increase your block by for undead that strike you are times as likely activate this effect"},
+  [17352]={"Argent Avenger","increases attack power by and against undead an additional for"},
+  [17407]={"Wound","wounds the target for damage and deals an additional every sec"},
+  [17447]={"Circle of Flame","channels health into mana every sec for"},
+  [17448]={"Testament of Hope","restores health can only be used at"},
+  [17483]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage and dealing every sec for"},
+  [17484]={"Skullforge Brand","drains target for shadow damage every sec and transfers it to the caster lasts"},
+  [17490]={"Summon Skeleton","summons a skeleton that will protect you for"},
+  [17495]={"Crest of Retribution","deals physical damage every time you block"},
+  [17500]={"Malown's Slam","knocks target silly for and increases strength by"},
+  [17504]={"Rend","wounds the target causing them to bleed for damage over"},
+  [17505]={"Hand of Timmy","steals life from target enemy"},
+  [17506]={"Soul Breaker","target enemy loses health and mana every sec for"},
+  [17510]={"Corruption","corrupts the target causing damage over"},
+  [17511]={"Poison","poisons target for nature damage every sec"},
+  [17567]={"Summon Blood Parrot","right click to summon and dismiss your blood parrot"},
+  [17619]={"Alchemists Stone","increases the effects that healing and mana potions have on wearer by"},
+  [17623]={"Visions of the Past",""},
+  [17625]={"Unholy Aura","increases movement speed by and restores health every"},
+  [17670]={"Argent Dawn Commission",""},
+  [17712]={"Lifestone Healing","restores health increased by for each of your missing"},
+  [17746]={"Stealth 06","increases your effective stealth level by"},
+  [17768]={"Wolfshead Helm","you gain an additional rage from activating enrage and energy shifting power"},
+  [17816]={"Sharp Dresser","impress others with your fashion sense"},
+  [18075]={"Rend","wounds the target causing them to bleed for damage over"},
+  [18077]={"Poison","poisons target for nature damage every sec"},
+  [18078]={"Rend","wounds the target causing them to bleed for damage over"},
+  [18081]={"Lightning Bolt","blasts a target for nature damage"},
+  [18082]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [18084]={"Drain Life","steals life from target enemy"},
+  [18086]={"Firebolt","blasts a target for fire damage"},
+  [18088]={"Corruption","corrupts the target causing damage over"},
+  [18089]={"Lightning Bolt","blasts a target for nature damage"},
+  [18090]={"Wound","wounds the target for damage"},
+  [18091]={"Arcane Blast","blasts a target for arcane damage"},
+  [18092]={"Frost Blast","blasts a target for frost damage"},
+  [18097]={"The Green Tower","when struck in combat has a chance of raising thorny shield that inflicts nature damage to attackers hit and increases resistance by for"},
+  [18104]={"Wrath","blasts a target for nature damage"},
+  [18107]={"Wound","delivers a fatal wound for physical damage deals increased to targets below health"},
+  [18112]={"Firebolt","blasts a target for fire damage"},
+  [18138]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [18197]={"Poison","poisons target for nature damage every sec"},
+  [18199]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [18200]={"Rend","wounds the target causing them to bleed for damage over"},
+  [18202]={"Rend","wounds the target causing them to bleed for damage over"},
+  [18203]={"Poison","poisons target for nature damage every sec"},
+  [18204]={"Frost Blast","blasts a target for frost damage"},
+  [18206]={"Fatal Wound","delivers a fatal wound for physical damage deals increased to targets below health"},
+  [18208]={"Poison","poisons target for nature damage every sec"},
+  [18211]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [18214]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [18217]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [18264]={"Headmaster's Charge","gives additional intellect to party members within yards"},
+  [18276]={"Frost Blast","blasts a target for frost damage"},
+  [18289]={"Creeping Mold","diseases target enemy for nature damage every sec"},
+  [18307]={"Death by Peasant","calls forth servants of the house barov that will fight cook and clean for you"},
+  [18308]={"Death by Peasant","calls forth servants of the house barov that will fight cook and clean for you"},
+  [18364]={"Cloak of Fire","deals fire damage every sec to all nearby enemies for"},
+  [18381]={"Cripple","reduces target enemy s attack power by for"},
+  [18385]={"Replenish Mana","restores mana"},
+  [18386]={"Heal Pet","heal your pet for"},
+  [18388]={"Quick Fade","reduces the cooldown of your fade ability by s sec"},
+  [18398]={"Frost Blast","blasts a target for frost damage"},
+  [18633]={"Weakening Disease","deals shadow damage every sec for and lowers their attack power by"},
+  [18652]={"Siphon Health","deals shadow damage every sec for all done is then transferred to the caster"},
+  [18656]={"Corruption","corrupts the target causing damage over"},
+  [18787]={"Heaven's Blessing","increases attack power by for"},
+  [18796]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [18797]={"Flurry Axe","grants extra attack on your next swing"},
+  [18799]={"Freeze","when struck in combat has a chance of inflicting frost damage to the attacker and freezing them for"},
+  [18803]={"Focus","next spell cast within will instantly"},
+  [18805]={"Recombobulate","dispels polymorph effects on a friendly target also restores health and mana"},
+  [18815]={"Drain Life","when struck in melee combat has a chance of stealing life from target enemy"},
+  [18816]={"Flamestrike","when struck in combat has a chance of dealing fire damage to all targets around you"},
+  [18820]={"Insight","reduces the mana cost of all spells by for"},
+  [18826]={"Savior's Sacrifice","increases armor by for"},
+  [18831]={"Conjure Lily Root","conjures a lily root that restores health and mana when eaten"},
+  [18833]={"Firebolt","blasts a target for fire damage"},
+  [18956]={"Restore Life","restores health every sec for"},
+  [18957]={"Restore Life","restores health every sec for"},
+  [19409]={"Bone Armor","when struck in combat has a chance to encase the caster bone increasing armor by for"},
+  [19634]={"Mana Rejuvenation","restores mana every sec for"},
+  [19638]={"Prismstone","increases all resistances by for"},
+  [19755]={"Frightalon","increase the duration of fear effects applied to target by for"},
+  [19786]={"Resist Silence 07","reduces the hit chance of silence effects against you by"},
+  [19804]={"Arcanite Dragonling","activates your arcanite dragonling to fight for you"},
+  [19874]={"Lightning Bolt","blasts a target for nature damage"},
+  [20586]={"Windreaper","inflicts nature damage every sec for"},
+  [20587]={"Ragged John's Neverending Cup","increases stamina by and reduces physical damage taken for however lowers strength agility magical up to"},
+  [20631]={"Furbolg Medicine Pouch","restores health every sec for"},
+  [20847]={"The Lion Horn of Stormwind","when struck in combat has a chance of increasing all party member s armor by for this is doubled strongholds and cities"},
+  [20869]={"Frost Blast","blasts a target for frost damage"},
+  [21079]={"Echo of Archimonde",""},
+  [21142]={"Immolation","deals fire damage to anyone who strikes you with a melee attack"},
+  [21152]={"Earthshaker","knocks down all nearby enemies for"},
+  [21153]={"Bonereaver's Edge","your attacks ignore of enemies armor for this effect stacks up to times"},
+  [21159]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [21162]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [21179]={"Chain Lightning","blasts up to targets for nature damage each target after the first takes less"},
+  [21181]={"Summon Shadowstrike","transforms thunderstrike into shadowstrike"},
+  [21751]={"Perm. Illusion Skeleton",""},
+  [21919]={"Thrash","grants an extra attack on your next swing"},
+  [21949]={"Rend","wounds the target causing them to bleed for damage over"},
+  [21951]={"Fist of Stone","restores mana restore times as much if attacking an earth elementals golems or titan forged enermy"},
+  [21952]={"Poison","poisons target for nature damage every sec"},
+  [21954]={"Dispel Poison","removes poison effects"},
+  [21956]={"Physical Protection","absorbs physical damage lasts"},
+  [21958]={"Stout Heart","reduces the hit chance of stun and fear effects against you by"},
+  [21961]={"Wound","wounds the target for damage and lowers their armor by"},
+  [21969]={"Mark of the Chosen","has a chance when struck in combat of increasing all stats by for"},
+  [21978]={"Engulfing Shadows","chance on landing a damaging spell to deal shadow damage and restore mana you"},
+  [21991]={"Talisman of Binding","when struck in combat inflicts nature damage to the attacker"},
+  [21992]={"Thunderfury","blasts your enemy with lightning dealing nature damage and then jumping to additional nearby enemies each jump reduces that victim s resistance by affects targets primary target is also consumed a cyclone slowing its attack speed for"},
+  [22563]={"Recall","returns you to the sanctuary of frostwolf keep"},
+  [22564]={"Recall","returns you to the sanctuary of dun baldar"},
+  [22586]={"5% speed bonus",""},
+  [22587]={"8% speed bonus",""},
+  [22588]={"10% speed bonus",""},
+  [22589]={"13% speed bonus",""},
+  [22590]={"15% speed bonus",""},
+  [22618]={"Force Reactive Disk","when the shield blocks it releases an electrical charge that damages all nearby enemies this also has a chance of damaging"},
+  [22620]={"Force Reactive Disk",""},
+  [22639]={"Eskhandar's Rake","slows enemy s movement by and causes them to bleed for damage over"},
+  [22640]={"Eskhandar's Rage","increases your attack speed by for"},
+  [22641]={"Reckless Charge","charge an enemy knocking it silly for seconds also knocks you down stunning a short period of time any damage caused will revive the target"},
+  [22683]={"Onyxia Scale Cloak","protects the wearer from being fully engulfed by shadow flame"},
+  [22778]={"Hamstring Rage Reduction","hamstring rage cost reduced by s"},
+  [22801]={"Ghost Wolf Speed","increases the speed of your ghost wolf ability by"},
+  [22850]={"Sanctuary","grants the wielder defense armor attack power and additional against dragonkin for"},
+  [22854]={"Increased Hunter Pet Damage","increases the damage done by your pets"},
+  [22855]={"Pimgib's Collar","restores mana per sec to your imp"},
+  [22863]={"Speed","increases run speed by for"},
+  [22989]={"The Breaking","detaches the twin blades forming two separate warglaives"},
+  [22990]={"The Forming","connects the twin warglaives of azzinoth forming blades"},
+  [22999]={"Defibrillate","jumper cables will sometimes be able to shock a dead player back life cannot used when in combat"},
+  [23037]={"Mana Shield Absorb Increase","increases the damage absorbed by your mana shield"},
+  [23041]={"Call Anathema","calls forth anathema"},
+  [23042]={"Call Benediction","calls forth benediction"},
+  [23043]={"Mind Blast Cast Pushback Reduction","gives you a chance to avoid interruption caused by damage while casting mind blast"},
+  [23046]={"Searing Pain Cast Pushback Reduction","gives you a chance to avoid interruption caused by damage while casting searing pain"},
+  [23049]={"Sprint Duration Increase","increases the duration of your sprint ability by s sec"},
+  [23064]={"Recombobulate","dispels polymorph effects on a friendly target also restores health and mana"},
+  [23075]={"Mithril Mechanical Dragonling","activates your mithril mechanical dragonling to fight for you"},
+  [23076]={"Mechanical Dragonling",""},
+  [23097]={"Fire Reflector","reflects fire spells back at their caster for"},
+  [23101]={"Eye of Divinity",""},
+  [23131]={"Frost Reflector","reflects frost spells back at their caster for"},
+  [23132]={"Shadow Reflector","reflects shadow spells back at their caster for"},
+  [23133]={"Gnomish Battle Chicken","creates a battle chicken that will fight for you or until it is destroyed"},
+  [23134]={"Goblin Bomb","creates a mobile bomb that charges the nearest enemy and explodes for fire damage"},
+  [23157]={"Arcane Shot Mana Reduction","reduces the mana cost of your arcane shot by"},
+  [23217]={"Stealth Detection 10","increases your effective stealth detection level by"},
+  [23236]={"Benediction","increases the critical effect chance of your holy spells by"},
+  [23266]={"Fiery Aura","when struck in combat inflicts fire damage to the attacker"},
+  [23271]={"Ephemeral Power","increases damage and healing done by magical spells effects up to for"},
+  [23273]={"Immune Charm/Fear/Polymorph","dispels all charm fear and polymorph effects"},
+  [23274]={"Immune Fear/Polymorph/Snare","dispels all fear polymorph and slowing effects"},
+  [23276]={"Immune Fear/Polymorph/Stun","dispels all fear polymorph and stun effects"},
+  [23277]={"Immune Charm/Fear/Stun","dispels all charm fear and stun effects"},
+  [23300]={"Seal of the Crusader Judgement Increase","increases the holy damage bonus of your judgement crusader by"},
+  [23409]={"Soft Landin'","while equipped the wearer suffers less damage from falls"},
+  [23435]={"Increased Holy Criticals","increases the critical effect chance of your holy spells by"},
+  [23442]={"Everlook Transporter","rips the dimensional walls asunder and transports you to everlook in winterspring there are technical problems that sometimes occur but s what goblin engineering is all about"},
+  [23453]={"Gnomish Transporter","safely transport yourself to gadgetzan in tanaris emphasis on safe yup nothing bad could ever happen while using this device"},
+  [23454]={"Stun","stuns target for"},
+  [23506]={"Aura of Protection","absorbs damage lasts"},
+  [23592]={"Lightning Bolt","blasts a target for nature damage"},
+  [23595]={"Luffa","removes bleed effect while in or on water all disease and poison effects"},
+  [23604]={"Reduce Threat","reduce your threat to the current target making them less likely attack you"},
+  [23605]={"Spell Vulnerability","spell damage taken by target increased for"},
+  [23686]={"Lightning Strike","chance to strike your melee target with lightning for nature damage deals times as much aquatic enemies"},
+  [23688]={"Aura of the Blue Dragon","chance on successful spellcast to increase your spirit by for"},
+  [23689]={"Heroism","sometimes heals bearer of damage when damaging an enemy in melee this effect occurs twice as often strongholds and cities"},
+  [23701]={"Twisting Nether","gives the wearer a chance of being able to resurrect with health and mana"},
+  [23720]={"Blessing of the Black Book","empowers your pet increasing damage by and armor for this spell will only affect an imp succubus incubus voidwalker or felhunter"},
+  [23721]={"Arcane Infused","infuses you with arcane energy causing your next shot fired within to detonate at the target detonation will deal damage enemies near"},
+  [23723]={"Mind Quickening","quickens the mind increasing mage s casting speed by for"},
+  [23724]={"Metamorphosis Rune","decreases the mana cost of all druid shapeshifting forms by for"},
+  [23725]={"Gift of Life","heals yourself for of your maximum health and increases by sec"},
+  [23726]={"Venomous Totem","increases the chance to apply rogue poisons your target by for"},
+  [23733]={"Blinding Light","energizes a paladin with light increasing melee attack speed by and spell casting for"},
+  [23734]={"Nature Aligned","aligns the shaman with nature increasing spell damage by improving heal effects and mana cost of spells for"},
+  [23780]={"Aegis of Preservation","increases armor by and heals damage every time you take ranged or melee for"},
+  [23930]={"Seal of the Dawn","attack power against undead allows the acquisition of scourgestones on behalf argent dawn"},
+  [23990]={"Item - Minor Run Speed","run speed increased slightly"},
+  [23991]={"Damage Absorb","absorbs physical damage lasts"},
+  [24090]={"Minor Movement Speed","minor increase to running and swimming speed does not stack with similar effects"},
+  [24188]={"Improved Hammer of Justice","increases the duration of hammer justice by s sec"},
+  [24191]={"Improved Power Word: Shield","increases the amount of damage absorbed by power word shield"},
+  [24198]={"Rune of the Dawn","increases damage done to undead by magical spells and effects up allows the acquisition of scourgestones on behalf argent dawn"},
+  [24347]={"Hook of the Master Angler","transform into a frenzy fish which grants water breathing and increases your swim speed by can only be used while swimming some combat actions may break this effect"},
+  [24351]={"Fear Resistance 4","reduces the hit chance of fear effects against you by"},
+  [24352]={"Devilsaur Glare","your next melee or ranged attack within will root the target for duration of this effect is doubled if was moving only works against beasts"},
+  [24353]={"Devilsaur Tooth","reduces the mana cost of your next revive pet cast within by"},
+  [24354]={"Prayer Beads Blessing","heal your target for usable while silenced"},
+  [24362]={"Increased 1H Fist Weapons","increased fist weapons"},
+  [24389]={"Chaos Fire","refreshes the cooldown of fire ward and causes damage absorbed by it to increase your next blast cast within"},
+  [24392]={"Frosty Zap","your frostbolt spells have a chance to restore mana when cast"},
+  [24428]={"Improved Hamstring","reduces the cost of your hamstring ability by s rage points"},
+  [24429]={"Improved Counterspell","reduces the cooldown of counterspell by s sec"},
+  [24430]={"Improved Rain of Fire/Hellfire","increases the radius of rain fire and hellfire by yard"},
+  [24432]={"Improved Feign Death","decreases the cooldown of feign death by s sec"},
+  [24433]={"Improved Wrath/Starfire","increases the critical hit chance of wrath and starfire by"},
+  [24434]={"Improved Kick","decreases the cooldown of kick by s sec"},
+  [24436]={"Copy of Improved Mana/Health Totems","decreases the mana cost of your healing stream and spring totems by"},
+  [24498]={"Brilliant Light","increases the critical hit chance of spells by for"},
+  [24499]={"Energized Shield","increases the damage dealt by your lightning shield spell for"},
+  [24531]={"Refocus","instantly clears the cooldowns of aimed shot multishot volley and arcane"},
+  [24532]={"Burst of Energy","instantly increases your energy by"},
+  [24542]={"Nimble Healing Touch","reduces the casting time of your healing touch spells by and mana cost for"},
+  [24543]={"Massive Destruction","increases the critical hit chance of your destruction spells by for"},
+  [24544]={"Arcane Potency","increases the critical hit chance of your arcane spells by and damage for"},
+  [24546]={"Rapid Healing","reduces the casting time of your greater heal spells by and mana cost healing for"},
+  [24571]={"Blood Fury","instantly increases your rage by s"},
+  [24574]={"Brittle Armor","increases your armor by and defense skill for every time you take melee or ranged damage this bonus is reduced"},
+  [24658]={"Unstable Power","increases your spell damage by up to and healing for every time you cast a the bonus is reduced"},
+  [24661]={"Restless Strength","increases your melee and ranged damage by for every time you hit a target this bonus is reduced"},
+  [24694]={"Attack Power - Feral (+574)","attack power in cat bear and dire forms only"},
+  [24697]={"Attack Power - Feral (+280)","attack power in cat bear and dire forms only"},
+  [24854]={"Mana Spring Totem","summons a mana spring totem for restoring every sec to party members within yards"},
+  [24865]={"Sanctified Orb","restores mana this effect is doubled in wasteland and haunted areas"},
+  [24884]={"Earthen Sigil","restores mana over"},
+  [24998]={"Healing of the Ages","increases healing done by magical spells and effects up to for"},
+  [25112]={"Summon Voidwalker","casts your summon voidwalker spell with no mana or soul shard requirements"},
+  [25746]={"Damage Absorb","absorbs physical damage lasts"},
+  [25747]={"Damage Absorb","absorbs physical damage lasts"},
+  [25750]={"Damage Absorb","absorbs physical damage lasts"},
+  [25891]={"Earthstrike","increases your melee and ranged attack power by effect lasts for"},
+  [25892]={"Grace of Earth","reduces your threat to enemy targets within yards making them less likely attack you"},
+  [25906]={"Spell Blasting","gives a chance when your harmful spells land to increase the damage of and effects by for"},
+  [26066]={"Defender of the Timbermaw","calls forth a timbermaw ancestor to fight at your side and heal you for"},
+  [26108]={"Glimpse of Madness","disorients the target causing it to wander aimlessly for up"},
+  [26153]={"Attack Power - Feral (+140)","attack power in cat bear and dire forms only"},
+  [26166]={"Obsidian Insight","increases damage done by magical spells and effects up to decreases the resistances of your spell targets for"},
+  [26168]={"Chitinous Spikes","spikes sprout from you causing nature damage to attackers when hit lasts"},
+  [26208]={"Resist Silence 10","reduces the hit chance of silence effects against you by"},
+  [26391]={"Tentacle Call","summons a vanquished tentacle to your aid for"},
+  [26400]={"Arcane Shroud","reduces the threat you generate by for"},
+  [26463]={"Mercurial Shield","increases your spell resistances by for every time a hostile lands on you this bonus is reduced resistance"},
+  [26467]={"Persistent Shield","your magical heals provide the target with a shield that absorbs damage equal to of amount healed for"},
+  [26480]={"Badge of the Swarmguard","gives a chance on melee or ranged attack to apply an armor penetration effect you for lowering the target s physical by your own attacks can be applied up times"},
+  [26789]={"Shard of the Fallen Star","calls down a meteor burning all enemies within the area for total fire damage"},
+  [27037]={"Stealth 08","increases your effective stealth level by"},
+  [27038]={"Increased Pet Health +3%","increases your pet s maximum health by"},
+  [27043]={"Increased Pet Crit +2%","increases your pet s critical strike chance by"},
+  [27206]={"Increased Pet Damage +3%","increases damage dealt by your pet"},
+  [27225]={"Increased Pet Armor +10%","increases your pet s armor by"},
+  [27518]={"Spell Damage Reduction","spell damage received is reduced by"},
+  [27522]={"Mana Drain Trigger","on successful melee or ranged attack gain mana and if possible drain from the target"},
+  [27539]={"Obsidian Armor","when struck by a non periodic damage spell you have chance of getting shield that absorbs school"},
+  [27561]={"Silence Trigger","when struck by a harmful spell the caster of that has chance to be silenced for"},
+  [27571]={"Cascade of Roses","shower a nearby target with cascade of rose petals"},
+  [27656]={"Flame Lash","melee and ranged attacks have a chance to deal fire damage deals times as much orcs"},
+  [27797]={"Reduced Riptide Cost","reduces the mana cost of riptide by"},
+  [27846]={"Faster Healing Touch Cast","reduces the casting time of your healing touch spell by sec"},
+  [27847]={"Cleanse Cost Reduced","reduces the mana cost of your cleanse spell by"},
+  [27848]={"Seal Duration Increase","increases the duration of your seal spells by sec"},
+  [27850]={"Purify and Cleanse Cost Reduced","reduces the mana cost of purify and cleanse by"},
+  [27851]={"Reduced Claw and Rake Cost","reduces the energy cost of claw and rake by"},
+  [27853]={"Increased Regrowth Healing","increases the initial healing of regrowth by when cast on a target affected your rejuvenation"},
+  [27855]={"Increased Lesser Healing Wave","increases healing done by lesser wave up to"},
+  [27859]={"Increased Shock Damage","increases the damage of your shock spells by"},
+  [28142]={"Power of the Guardian","increases the spell critical chance of all party members within yards by"},
+  [28143]={"Power of the Guardian","increases damage and healing done by magical spells effects of all party members within yards up to"},
+  [28144]={"Power of the Guardian","increases healing done by magical spells and effects of all party members within yards up to"},
+  [28145]={"Power of the Guardian","restores mana per seconds to all party members within yards"},
+  [28148]={"Portal: Karazhan","creates a portal teleporting group members that use it to karazhan"},
+  [28154]={"Attack Power - Feral (+420)","attack power in cat bear and dire forms only"},
+  [28200]={"Ascendance","your next damage or healing spells cast within seconds will grant a bonus of up to and stacking times expires after whichever occurs first"},
+  [28539]={"Multi-Shot Damage Increase","increases the damage done by your multi shot"},
+  [28760]={"Mana Infusion","restores mana"},
+  [28773]={"Glyph of Deflection","increases the block value of your shield by for"},
+  [28777]={"Slayer's Crest","increases attack power by for"},
+  [28778]={"Loatheb's Reflection","increases resistances to all schools of magic by for"},
+  [28779]={"Essence of Sapphiron","increases damage and healing done by magical spells effects up to for"},
+  [28780]={"The Eye of the Dead","increases healing done by the next spells up to for"},
+  [28847]={"Healing Touch Refund","gain up to mana each time you cast healing touch"},
+  [28849]={"Lesser Healing Wave","regain up to mana each time you cast lesser healing wave"},
+  [28851]={"Increased Flash of Light Healing","increases healing done by flash of light up to"},
+  [28852]={"Improved Seal of the Crusader","increases the melee attack power bonus of your seal crusader by and holy damage increase judgement"},
+  [28853]={"Libram of Divinity","causes judgement to heal all nearby party members for"},
+  [28854]={"Improved Moonfire","increases the damage of your moonfire spell by up to"},
+  [28855]={"Reduced Maul and Swipe Cost","reduces the rage cost of maul and swipe by s"},
+  [28856]={"Increased Water Shield Charges","increases the maximum number of charges on your water shield by"},
+  [28857]={"Increased Lightning Damage","increases damage done by chain lightning and bolt up to"},
+  [28862]={"The Eye of Diminution","reduces the threat you generate by for"},
+  [28866]={"Kiss of the Spider","increases your attack speed by for"},
+  [29506]={"The Burrower's Shell","absorbs damage lasts"},
+  [29602]={"Jom Gabbar","increases attack power by and an additional every sec lasts"},
+  [29626]={"Shadowbolt","chance to strike your ranged target with a shadowbolt for shadow damage"},
+  [29638]={"Searing Arrow","fires a searing arrow at the target for fire damage"},
+  [29639]={"Flaming Cannonball","fires a flaming cannonball at your target for fire damage"},
+  [29641]={"Shadow Shot","fires a shadow shot at the target for damage"},
+  [29644]={"Fire Blast","strike your ranged target with a fire blast for damage"},
+  [29646]={"Quill Shot","strike your ranged target with a quill shot for nature damage"},
+  [29647]={"Flaming Shell","strike the target with a flaming shell for fire damage"},
+  [29653]={"Venom Shot","venom shot the target for nature damage"},
+  [29655]={"Keeper's Sting","strike your target with keeper s sting for nature damage"},
+  [30161]={"Purple Firework","shoots a firework into the air that bursts thousand purple stars"},
+  [30167]={"Purple Ogre Costume","become a hulking purple ogre for"},
+  [363881]={"CHUG! CHUG! CHUG! CHUG!","restores health over this healing is strongest at first if finished gain strength for"},
+  [370391]={"Failsafe Phylactery","prevents an attack that would otherwise kill you triggering this effect also grants of damage immunity and shatters the phylactery"},
+  [398197]={"Quick Draw","gain the quick draw ability spellicon spelldesc"},
+  [403920]={"Engrave Cloak - Soul Siphon","engrave your cloak with the soul siphon rune spellicon spelldesc"},
+  [408824]={"Learn Relic",""},
+  [408833]={"Libram of Discovery",""},
+  [409920]={"Learn Relic (Judgement)",""},
+  [409930]={"Libram of Judgement",""},
+  [410001]={"Engrave Gloves - Hand of Reckoning","engrave your gloves with the hand of reckoning rune spellicon spelldesc"},
+  [410002]={"Engrave Gloves - Crusader Strike","engrave your gloves with the crusader strike rune spellicon spelldesc"},
+  [410021]={"Engrave Chest - Wild Strikes","engrave your chest or robe with the wild strikes rune spellicon spelldesc"},
+  [410023]={"Engrave Pants - Savage Roar","engrave your pants with the savage roar rune spellicon spelldesc"},
+  [410025]={"Engrave Gloves - Mangle","engrave your gloves with the mangle rune spellicon spelldesc"},
+  [410061]={"Engrave Chest - Fury of Stormrage","engrave your chest or robe with the fury of stormrage rune spellicon spelldesc"},
+  [410093]={"Engrave Belt - Fire Nova","engrave your belt with the fire nova rune spellicon spelldesc"},
+  [410094]={"Engrave Chest - Overload","engrave your chest or robe with the overload rune spellicon spelldesc"},
+  [410095]={"Engrave Gloves - Lava Burst","engrave your gloves with the lava burst rune spellicon spelldesc"},
+  [410097]={"Engrave Gloves - Water Shield","engrave your gloves with the water shield rune spellicon spelldesc"},
+  [410098]={"Engrave Chest - Shield Mastery","engrave your chest or robe with the shield mastery rune spellicon spelldesc"},
+  [410101]={"Engrave Pants - Earth Shield","engrave your pants with the earth shield rune spellicon spelldesc"},
+  [410105]={"Engrave Bracers - Riptide","engrave your bracers with the riptide rune spellicon spelldesc"},
+  [410107]={"Engrave Pants - Way of Earth","engrave your pants with the way of earth rune spellicon spelldesc"},
+  [413338]={"Bulwark Icon",""},
+  [413429]={"Dyadic Icon",""},
+  [413432]={"Lithic Icon",""},
+  [413839]={"Kajaric Icon",""},
+  [414825]={"Learn Idol (Ursine Rage)",""},
+  [414826]={"Idol of Ursine Rage",""},
+  [415012]={"Clastic Icon",""},
+  [415015]={"Galvanic Icon",""},
+  [416028]={"Engrave Boots - Sacred Shield","engrave your boots with the sacred shield rune spellicon spelldesc"},
+  [416037]={"Engrave Pants - Aura Mastery","engrave your pants with the aura mastery rune spellicon spelldesc"},
+  [418509]={"Primal Bloodthirst","on landing a killing blow that grants experience or honor your next attack will critically strike"},
+  [419288]={"Lunar Idol",""},
+  [420493]={"Ferocious  Idol",""},
+  [420799]={"Tempest Icon",""},
+  [421508]={"Learn Relic",""},
+  [421510]={"Libram of Blessings",""},
+  [421535]={"Libram of Justice",""},
+  [423186]={"Unbalanced Idol Moon",""},
+  [423187]={"Balance","balance the powers of moon emerald dream and wild to learn a new ability"},
+  [424336]={"Unbalanced Idol Wild",""},
+  [424339]={"Unbalanced Idol Dream",""},
+  [424760]={"Engrave Belt - Berserk","engrave your belt with the berserk rune spellicon spelldesc"},
+  [425344]={"Engrave Gloves - Molten Blast","engrave your gloves with the molten blast rune spellicon spelldesc"},
+  [425618]={"Engrave Chest - Hallowed Ground","engrave your chest with the hallowed ground rune spellicon spelldesc"},
+  [426072]={"Idol of the Wild",""},
+  [426257]={"Sulfurous Icon",""},
+  [429578]={"Libram of Banishment",""},
+  [431449]={"Engrave Helm - Improved Barkskin","engrave your helm with the improved barkskin rune spellicon spelldesc"},
+  [434488]={"Spicy!","melee attacks deal an additional fire damage for"},
+  [435097]={"Idol of the Heckler",""},
+  [435962]={"Libram of Deliverance",""},
+  [438273]={"PvP Trinket","removes all movement impairing effects and which cause loss of control your character"},
+  [439765]={"Engrave Cloak - Improved Swipe","engrave your cloak with the improved swipe rune spellicon spelldesc"},
+  [440634]={"Engrave Cloak - Storm, Earth, and Fire","engrave your cloak with the storm earth and fire rune spellicon spelldesc"},
+  [440841]={"Ward of the Dead","reveals the grave which hides an offering"},
+  [443265]={"Infernal Lasso","deals fire damage over demons and beasts are rooted in place for"},
+  [443278]={"Seed of Renewal","chance to embed a seed into enemy humanoids beasts or dragonkin hit by your abilities spells if the creature is slain within seconds of being embedded healing blossom will grow from its corpse"},
+  [443632]={"Filcher's Cowl","increases your effective stealth level by"},
+  [446095]={"Idol of the Raging Shambler",""},
+  [446212]={"Improved Rip","increases the duration of rip by sec"},
+  [446398]={"Perceive","focus"},
+  [449980]={"Libram of Holy Alacrity","causes holy shock to reduce the cast time of your next light within by sec"},
+  [456223]={"Voltaic  Icon",""},
+  [459217]={"Desert Sonar","detect large objects beneath the sand"},
+  [459221]={"Desert Sonar","emit a high pitched sonar frequency"},
+  [461295]={"Totem of Thunder","increases the critical strike chance of lightning bolt by"},
+  [461640]={"[DNT] Idol of the Huntress",""},
+  [461644]={"[DNT] Idol of the Huntress Setup",""},
+  [1225982]={"Tinker: Nitro Boosts","spelldesc"},
+  [1226001]={"Tinker: Magnetic Displacement","spelldesc"},
+  [1248751]={"Increased Spirit","increases spirit by"},
+  [1248756]={"Meditation","allows of your mana regeneration to continue while casting"},
+  [1248996]={"Improved Wrath","causes wrath to have a chance restore mana"},
+  [1249005]={"Seal Cost Reduction","reduces the mana cost of your seal spells by"},
+  [1249011]={"Totem of Ancestral Protection","reduces the cooldown of grounding totem by sec"},
+  [1249110]={"Chthonic Power","increases frost and shadow spell damage done by up to for this effect is doubled in snowy areas"},
+  [1249113]={"Molten Fury","increases attack power by for this effect is doubled in volcanic areas"},
+  [1249118]={"Eternal Power","your casts of s greater heal healing touch wave holy light or in combat grant up to increased and damage for"},
+  [1265220]={"Fishing Hat Lure","attach a lure to your equipped fishing pole increasing by for min"},
+  [1265304]={"Deep-Sea Waders","lets you walk on water for"},
+  [1269268]={"EZ-Thro Bronze Mortar","inflicts fire damage and stuns targets in a yd radius for any will break the effect"},
+  [1269339]={"Mount Hyjal Transporter","rips the dimensional walls asunder and transports you to kaylaena s workshop on mount hyjal technical problems have a high chance occur with this mad combination of goblin gnomish engineering"},
+  [1270470]={"Clever Shapeshifter","reduces the mana cost of shapeshifting spells by"},
+  [1270478]={"Flame Charged","reduces the mana cost of flame shock and lightning bolt by"},
+  [1270490]={"Thicker Hide","increases your armor contribution from items by"},
+  [1270492]={"Totem Affinity","reduces the mana cost of your totems by"},
+  [1270941]={"Poultryizer","turns the target into a chicken for well that is assuming transmogrification polarity has not been reversed"},
+  [1282482]={"Searing Wound","sear certain enchanted targets with blazing light causing them to take additional damage from holy attacks and spells"},
+  [1282503]={"Blazewind Blast","sear the target with a vortex of blazing wind dealing holystorm damage deals times as much to wolves and worgen"},
+  [1284734]={"Mod Speed 05","increases running and swimming speed by"},
+  [1287561]={"Stolen Power","increases damage and healing done by magical spells effects up to this effect is tripled in forest grassland areas"},
+  [1287571]={"Monkey Business","increases all attributes by for effect and duration are doubled in forest grassland areas"},
+  [1287704]={"Authority",""},
+  [1287840]={"Eye of the Beast","increases your spell hit chance by for"},
+  [1287842]={"Bastion of Tyranny","increases maximum health by for this effect is doubled in strongholds and cities"},
+  [1289404]={"(DNT) Linken' Boots of Iron",""},
+  [1290950]={"Brain Damage","wounds the target for damage and increases casting time of all spells by"},
+  [1291059]={"Shifting Power Cooldown Reduction","reduces the cooldown of your shifting power ability by sec"},
+  [1291060]={"Increased Enrage Rage","your enrage ability generates an additional rage over its duration"},
+  [1291061]={"Increased Insect Swarm Duration","increases the duration of your insect swarm ability by sec"},
+  [1291075]={"Swiftmend Cooldown Reduction","each of your heal over time effects on the target reduces remaining cooldown swiftmend by sec when you cast it"},
+  [1291076]={"Reduced Healing Wave Cost","reduces the mana cost of your healing wave ability by"},
+  [1291077]={"Increased Flame Shock Duration","increases the duration of your flame shock ability by sec"},
+  [1291078]={"Lightning Bolt Can Activate Maelstrom Weapon","your lightning bolt ability can now also trigger the maelstrom weapon talent but with a reduced chance"},
+  [1291083]={"Swift Judgement Cooldown Reduction","reduces the cooldown of your swift judgement talent by sec"},
+  [1291086]={"Judgement Increased Damage","increases the damage of your judgement ability by"},
+  [1291089]={"Holy Light Mana Cost Reduction","reduces the mana cost of your holy light ability by"},
+  [1291097]={"Damage Sigmoid","absorbs damage for if this shield expires before nature will be dealt to all enemies in melee range"},
+  [1291101]={"Analyzing Weaknesses","increases your critical strike chance with all spells and attacks by for or until you deal a non periodic effect"},
+  [1291103]={"Serenity","increases spirit by for"},
+  [1291105]={"Stabilized","increases your block chance by for this effect is doubled in strongholds and cities"},
+  [1291551]={"Wound","wounds the target for physical damage"},
+  [1291568]={"Sear","harmful spell casts sear the target for fire damage"},
+  [1291663]={"Poison","poisons target for nature damage every sec"},
+  [1291686]={"Firebelch","chance on hit to blast the target for fire damage"},
+  [1291698]={"Toxic Sporidium","when struck in combat inflicts nature damage to the attacker"},
+  [1291748]={"-25% Movement Speed","movement speed reduced by"},
+  [1291749]={"Swimming Speed 33%","swim speed increased by"},
+  [1291758]={"Escape Root","escape all immobilizing effects"},
+  [1291782]={"Skum's Bucket","restores mana over must remain seated while drinking"},
+  [1291896]={"Slicing","slice open and gather from a target copper tin silver or iron vein does not require mining"},
+  [1291906]={"Gold-plated","after entering combat reduce the next instance of physical damage taken within by"},
+  [1291915]={"Improved Smelting 01","reduces the crafting time of smelt copper tin bronze and silver by"},
+  [1291987]={"Improved Pick Pocket and Distract 01","increases the chance your pick pocket and distract abilities are successful by"},
+  [1292008]={"Tenderized","tenderize the target increasing physical damage taken by for"},
+  [1292011]={"Staff of Westfall","movement speed increased by in elwynn forest westfall redridge mountains and the deadmines"},
+  [1292039]={"Spikes","deals physical damage every time you block"},
+  [1292121]={"Lord of Shadowfang Keep","increases movement speed by in tirisfal glades silverpine forest and shadowfang keep"},
+  [1292142]={"Benevolence","cause party members within yds to regenerate health every sec"},
+  [1292149]={"Stealth Detection 05","increases your effective stealth detection level by"},
+  [1292150]={"Safe Fall 05","reduces damage from falling"},
+  [1292152]={"Firebolt","blasts a target for fire damage"},
+  [1292155]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [1292158]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [1292160]={"Gloomshroud","when struck in combat inflicts shadow damage to the attacker"},
+  [1292222]={"Resist Silence 04","reduces the hit chance of silence effects against you by"},
+  [1292252]={"Worgenbane","stuns target worgen for"},
+  [1292268]={"Resist Disorient 07","reduces the hit chance of disorient effects against you by"},
+  [1292546]={"Reduce Mechanic Duration - Snare/Root 10","reduces the duration of all movement impairing effects on you by"},
+  [1292560]={"Dig","dig up a grave usable at raven hill cemetery and scarlet monastery graveyard"},
+  [1292573]={"Wound","wounds the target for physical damage"},
+  [1292574]={"Resist Fear 04","reduces the hit chance of fear effects against you by"},
+  [1292575]={"Nightskulker","increases movement speed by in duskwood"},
+  [1292581]={"Lockpicking 04","lockpicking"},
+  [1292594]={"Debt Collection","grants health and mana every sec for when one of your spells is resisted"},
+  [1292647]={"Pierce Heart","wounds the target for damage naga are stunned"},
+  [1292652]={"Resist Sleep 05","reduces the hit chance of sleep effects against you by"},
+  [1292657]={"Corrosive Poison","inflict fire and frost damage slow the target by for reduce armor nature every sec"},
+  [1292670]={"Spiked Shell","when struck in combat inflicts nature damage to the attacker"},
+  [1292674]={"Cursed Murloc Eye","spells and attacks deal shadow damage deals times as much to murlocs"},
+  [1292679]={"Lightning Bolt","blasts a target for nature damage"},
+  [1292683]={"Increase Threat All 01","increases all threat generated by"},
+  [1292684]={"Increase Threat All 02","increases all threat generated by"},
+  [1292692]={"Spell Damage Reduction 05","spell damage received is reduced by"},
+  [1292706]={"Mana Drain","when struck in combat drain mana from the attacker"},
+  [1292749]={"Martyrdom","dying inflicts holy damage to all enemies within yds"},
+  [1292765]={"Fade","when damaged has a chance to reduce threat level on all enemies by small amount for"},
+  [1292851]={"Lightning Bolt","blasts a target for nature damage mechanical targets take"},
+  [1292880]={"Electrostatic Charge","when struck in combat has a chance of inflicting nature damage to the attacker"},
+  [1292997]={"Archmagister's Wisdom","increase experience gained from slaying undead by for"},
+  [1293003]={"Petrolspill","fire damage taken increased by"},
+  [1293005]={"Puncture Armor","punctures target s armor lowering it by"},
+  [1293068]={"Stealth 05","increases your effective stealth level by"},
+  [1293069]={"Stealth 10","increases your effective stealth level by"},
+  [1293183]={"Thornspike","hurl spikes at the target dealing physical damage and jumping to additional nearby enemy each jump reduces by"},
+  [1293199]={"Agamaggan's Clutch","increases movement speed by in the barrens thousand needles razorfen kraul and downs"},
+  [1293306]={"Grim Fetish","raise the severed head of roogug horrifying and silencing all swine within yds for"},
+  [1293331]={"Thorncurse - Add Nature Dam - Weap 02","your melee weapon attacks deal nature damage to both you and target"},
+  [1293342]={"Guardian's Durability","when damaged has a chance to grant you armor for"},
+  [1293407]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [1293433]={"Torture","melee attacks with this weapon torture the target dealing fire damage and increasing your dealt to that effect by stacking up times"},
+  [1293482]={"Tough Love","discipline the target dealing physical damage canines and hyenas are stunned sit for"},
+  [1293501]={"Summon Tracking Hound",""},
+  [1293518]={"Grass Killer","assault the target with a dangerous toxin dealing nature damage deals times as much to plants"},
+  [1293539]={"Scarlet Retribution","deals holy damage every time you block"},
+  [1293540]={"Improved Revival","reduces the cast time of spells and effects that revive targets by"},
+  [1293542]={"Flash Heal Cast Pushback Reduction","gives you a chance to avoid interruption caused by damage while casting flash heal"},
+  [1293544]={"Increased Flash of Light Crit Chance","increases the critical strike chance of your flash light by"},
+  [1293568]={"Grass Killer","assault the target with a dangerous toxin dealing nature damage deals times as much to plants"},
+  [1293653]={"Frost Blast","blasts a target for frost damage"},
+  [1293654]={"Silence","silences an enemy preventing it from casting spells for"},
+  [1293701]={"Painwalker Buckler","chance when struck in combat to gain mana per sec for"},
+  [1293714]={"Spellsever","launch a magic severing bolt at the target dealing physical damage and interrupting spell being cast for"},
+  [1293783]={"Swine Fists","spells and attacks against swine deal nature damage"},
+  [1293787]={"Holy Cleaver","unleash a mighty swing dealing holy damage deals times as much to undead and swine"},
+  [1293790]={"Frostbolt","launches a bolt of frost at the enemy causing damage and slowing movement speed by for"},
+  [1293819]={"Reduce Mechanic Duration - Snare/Root 07","reduces the duration of all movement impairing effects on you by"},
+  [1293820]={"Toy Soldier","increases your chance to dodge by for this effect is doubled in strongholds and cities"},
+  [1293881]={"Pendulum of Doom","each swing alternates your attack speed between faster and slower"},
+  [1293980]={"Firebolt","chance on harmful spell cast to blast a target for fire damage"},
+  [1294025]={"Energize","restores mana"},
+  [1294055]={"White Obsidian","chance on hit to reduce the mana cost of your next spell cast within by"},
+  [1294063]={"Defender of the Barkskin","calls forth a barkskin ancestor to fight at your side and heal you for"},
+  [1294064]={"Rock Sentinel","while in combat your healing spells have a chance to grant an ally armor for"},
+  [1294226]={"Wound","wounds the target for damage"},
+  [1294234]={"Aspects of Doom","combines axe of lingering dread and inevitable ruin to reconstruct the pendulum doom"},
+  [1294243]={"Deflecting","increases your chance to parry attacks by for"},
+  [1294255]={"Ward of Zum'rah","chance on harmful spell cast to summon a zombie troll of zum rah for"},
+  [1294339]={"Farraki Enforcement","deal physical damage and stun for trolls take times as much duration"},
+  [1294426]={"Rend","wounds the target causing them to bleed for damage over"},
+  [1294430]={"Rage of Sul'thraze","lash the enemy with rage of sul thraze reducing their attack power by for and dealing shadow damage after target suffers an additional this deals times as much to trolls"},
+  [1294477]={"Static Electricity","movement can generate static electricity"},
+  [1294530]={"Incinerator","chance on hit to light the target ablaze dealing fire damage over"},
+  [1294617]={"Theka's Last Breath","transform all enemies within yds into scarabs slowing movement speed by for qiraji and silithid targets are stunned"},
+  [1294644]={"Blood Sacrifice","chance on harmful spell cast to afflict the target with a draining ritual leeching health every sec for"},
+  [1294646]={"The Desert Rose","increases mount speed by in desert areas"},
+  [1294668]={"Proc Self Energize 88","when struck in combat has a chance to energize you for mana this effect cannot occur more than once every sec"},
+  [1294769]={"Increased Hit Chance - Ranged - 01","improves your chance to hit with ranged weapons by"},
+  [1294777]={"Reduce Dispel Type Duration - Poison 10","reduces the duration of all poison effects applied to you by"},
+  [1294786]={"Resist Charm 05","reduces the hit chance of charm effects against you by"},
+  [1294794]={"Fist of Stone","chance on hit to restore mana restores times as much if attacking an earth elemental golem or titan forged enemy"},
+  [1294939]={"Dreadfrost Saber","adds frost damage to your melee attacks"},
+  [1295039]={"Serpentbane","inflict fire damage to your current target and an additional over inflicts times as much beast serpentine targets"},
+  [1295064]={"Maw of Min'loth","when struck in melee combat has a chance of stealing life from the target enemy"},
+  [1295233]={"Heart of the Primeval","increases damage and healing done by magical spells effects up to for"},
+  [1295267]={"Soggy Boots",""},
+  [1295270]={"Prototype Pathcarver","deal physical damage split between up to nearby enemies deals times as much plants"},
+  [1295271]={"Everlook Delivery Bot","marks a target for delivery after landing to spells or attacks deal fire damage number of is halved in snowy areas"},
+  [1295272]={"Parachute-Priest Pager","page everlook emergency services for a parachute priest that will assist in healing allies"},
+  [1295736]={"Bolder'ok Boulder","launch a boulder dealing physical damage"},
+  [1295744]={"Rot","diseases target for nature damage every sec deals times as much to aquatic enemies"},
+  [1296564]={"Lichbane","stuns target undead for"},
+  [1296664]={"Irresistible Scent","charm target furbolg for only works on targets not in combat"},
+  [1296730]={"Blunderflame","blunderflame the target for fire damage"},
+  [1297085]={"Eye of Influence","chance on harmful spell cast to reduce target s attack power by for"},
+  [1297357]={"Reforged Spear","heals the wielder for damage over"},
+  [1297370]={"Ritual Cleansing","your healing spells have a chance to remove poison effect from the target"},
+  [1297378]={"Brambles","when struck in combat inflicts nature damage to the attacker"},
+  [1297442]={"Increased Fist Weapons 01","increased fist weapons"},
+  [1297448]={"Field Agent Beverage","increases your effective stealth detection level by for then reduces"},
+  [1297455]={"Resist Charm 06","reduces the hit chance of charm effects against you by"},
+  [1297762]={"Propellerstorm","perform a propellerstorm reducing your fall speed for and dealing weapon damage to nearby enemies when you land"},
+  [1297910]={"Bristlecone","when struck in combat inflicts nature damage to the attacker"},
+  [1297921]={"Cremate","cremate the target for fire damage"},
+  [1298230]={"Stoneform Shoulders","after entering combat reduce the next instance of physical damage taken within by"},
+  [1298413]={"Iceblade Hacker","melee attacks with this weapon deal frost damage"},
+  [1298416]={"Frostbolt","deal an additional frost damage and slow movement speed by for"},
+  [1298497]={"Restore Essence","releases the spirit from an undead corpse within yds laying it to rest and restoring health"},
+  [1298500]={"Warblade of Caer Darrow","melee attacks with this weapon deal frost damage"},
+  [1298501]={"Decrease Threat All 01","decreases all threat generated by"},
+  [1298502]={"Decrease Threat All 02","decreases all threat generated by"},
+  [1298505]={"Decrease Threat All 04","decreases all threat generated by"},
+  [1298508]={"Barov Peasant Caller",""},
+  [1298517]={"Book of the Dead",""},
+  [1299351]={"Water Walking","gain the ability to walk on water for attacking or taking damage will cancel this effect"},
+  [1299440]={"Demonbane","fear all demons within yds for"},
+  [1299443]={"Ramstein's Lightning Bolts","harness the power of lightning to strike target stunning them for stuns players in water times as long"},
+  [1299631]={"Smite","smites a target for holy damage deals times as much to undead"},
+  [1299850]={"Fireball","hurls a fiery ball that causes fire damage and an additional over"},
+  [1299869]={"Corpse Eater","steals life from the target enemy deals times as much damage to undead"},
+  [1299948]={"Blood Siphon","harmful spell casts have a chance to steal life from the target enemy over"},
+  [1300001]={"Resist Sleep 03","reduces the hit chance of sleep effects against you by"},
+  [1300128]={"Frostburn","melee attacks deal additional fire damage against frozen targets"},
+  [1300141]={"Wit's End","melee attacks have a chance to grant clearcasting state reducing the mana cost of your next damage spell by"},
+  [1300180]={"Stealth","stealth to sneak around but reduce your movement speed by can only be used when out of combat lasts"},
+  [1300185]={"Fatal Wound","delivers a fatal wound for physical damage deals increased to targets below health"},
+  [1300209]={"Bludgeon","bludgeon the target dealing physical damage canines and hyaenidae are stunned sit for"},
+  [1300356]={"Lifeforce","heals wielder of damage"},
+  [1300364]={"Guarded","reduces the range enemies detect you by yds for"},
+  [1300435]={"Moonshadow","harmful spell casts have a chance to deal arcane or shadow damage"},
+  [1300663]={"Safe Fall 08","reduces damage from falling"},
+  [1300667]={"Mana Spring Totem",""},
+  [1300668]={"Summon Scarlet Cannon",""},
+  [1300680]={"Razorsteel","when struck in combat inflicts physical damage to the attacker"},
+  [1300739]={"Signal Jurgens","turn the gizmo on and send signal to jurgens"},
+  [1300740]={"Signal Jurgens",""},
+  [1300752]={"Heart of the Mountain","increases armor by for"},
+  [1300753]={"Firebolt","blasts a target for fire damage"},
+  [1300754]={"Enthralled Sphere","charm a targeted dark iron dwarf for"},
+  [1300755]={"Resist Bleed 10","reduces the hit chance of bleed effects against you by"},
+  [1300763]={"Skinning","skin a humanoid target"},
+  [1300781]={"Ignition","harmful spell casts have a chance to deal fire damage deals times as much plants"},
+  [1300783]={"Slaughter","deal physical damage trolls and orcs take times as much are horrified for"},
+  [1300787]={"Rend","wounds the target causing them to bleed for damage over deals times as much if applied while behind"},
+  [1300890]={"Grace of the Seven","dying heals all party members within yds for"},
+  [1300925]={"Resist Charm 10","reduces the hit chance of charm effects against you by"},
+  [1301046]={"Fury of Forgewright","attacks have a chance to grant extra on your next swing against orcs are times as likely activate this effect"},
+  [1301126]={"Resist Fear 08","reduces the hit chance of fear effects against you by"},
+  [1301127]={"Increased Hit Chance - Ranged - 03","improves your chance to hit with ranged weapons by"},
+  [1301167]={"Transformative Cocoon","absorb up to damage and stun yourself for when the expires gain increased movement speed"},
+  [1301625]={"Flame Walker","ignore all damage taken from standing or swimming in lava for"},
+  [1301707]={"Briarwood Reed","unable to be tracked"},
+  [1302108]={"Necromancy","killing a non trivial enemy has chance to raise skeleton from their corpse for"},
+  [1302166]={"Waveslicer","slice the target dealing nature damage deals times as much to aquatic enemies"},
+  [1302190]={"Demonic Energy","chance on landing a damaging spell to restore mana you"},
+  [1302193]={"Razor Gauntlets","when struck in combat inflicts nature damage to the attacker"},
+  [1302205]={"Mindtap","tap your mind restoring mana over but reducing intellect by for"},
+  [1302229]={"Eat","restores health"},
+  [1302248]={"Add Arcane Dam - Weap 02","adds arcane damage to your melee attacks"},
+  [1302264]={"Vigilant","increases your chance to dodge by for or until you attacks"},
+  [1302279]={"Stoneshatter","shatter the target dealing physical damage deals times as much to earth elementals golems and titan forged"},
+  [1302341]={"Carve Mind","chance on landing a damaging spell to assault the target s mind increasing casting time of all spells by for stacks up times"},
+  [1302343]={"Xorothian Fire","deal fire damage over"},
+  [1302344]={"Hedgecutter","slice the target with magically enhanced precision dealing arcane damage deals times as much to plants"},
+  [1302345]={"Improved Pick Pocket and Distract 02","increases the chance your pick pocket and distract abilities are successful by"},
+  [1302346]={"Resist Fear 10","reduces the hit chance of fear effects against you by"},
+  [1302348]={"Mana Channeling","chance on hit to restore mana"},
+  [1302354]={"Treant Slayer","deal fire damage deals times as much to plants"},
+  [1302356]={"Magnetize","energize the lodestone for heightening its magnetic pull and drawing in weapon of next melee attacker that strikes you disarming them"},
+  [1302359]={"Forbidden Magic","dispel beneficial magic effect from the target enemy and additional every sec for"},
+  [1302362]={"Eidolon Ward","absorbs shadow damage for"},
+  [1302545]={"Increased Damage Undead 01","increases your damage against undead by"},
+  [1302833]={"Mirage Mirror","increases movement speed by for while out of combat in desert areas gain an additional and become invisible"},
+  [1302874]={"Mysticbloom Seed","stuns and heals you for over in forest grassland areas gain stamina"},
+  [1302968]={"Wastewanderer Rations","your well fed buffs metabolize slower this effect is increased by an additional in wasteland areas"},
+  [1305394]={"Fatal Wound","delivers a fatal wound for physical damage deals increased to targets below health"},
+  [1305398]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [1305400]={"Key to the Kingdom","open a difficult lock"},
+  [1305405]={"Ancient Cornerstone Grimoire",""},
+  [1305416]={"Deceit","deceive enemies with a look alike causing nearby creatures to attack it for"},
+  [1305424]={"Shard of the Scale","restores mana when you kill a dragonkin that gives experience this effect cannot occur more than once every sec"},
+  [1305732]={"Matron's Call","healing spells have a chance to call forth an onyxia whelpling protect you in battle for"},
+  [1306076]={"Grovewalker","movement speed increased by in forest and grassland areas"},
+  [1306158]={"Moonwoven","increases healing done by up to and damage for all magical spells effects this effect is doubled at night"},
+  [1306362]={"Resist Snare/Root 15","reduces the hit chance of root and snare effects against you by"},
+  [1306429]={"Holy Shock Critical Chance Increase","increases the critical strike chance of your holy shock spell by"},
+  [1306433]={"Holy Shield Block Value Increase","increases the block value of your shield by while holy is active"},
+  [1306448]={"Lesser Healing Wave Crit Chance","increases the critical strike chance of your lesser healing wave spell by"},
+  [1306483]={"Lacerate Mangle Reset Chance","your lacerate hits have a chance to reset the cooldown on primal bite"},
+  [1306488]={"Swiftmend Cooldown Reduction","reduces the cooldown of your swiftmend spell by sec"},
+  [1306607]={"Reduce Dispel Type Duration - Disease 15","reduces the duration of all disease effects applied to you by"},
+  [1306622]={"Rotcleaver","deal nature damage to the target and their nearest ally deals times as much plants undead"},
+  [1306632]={"Fallen Grove Walker","restores mana per sec in wasteland areas"},
+  [1306650]={"Efficiency - Mana 01","reduces the mana cost of spells by"},
+  [1306672]={"Sporebloom","restores health per sec in swamp areas"},
+  [1306676]={"Bulwark of Lost Seasons","deals damage whenever you block range and school change with the season"},
+  [1306680]={"Resist Fear 05","reduces the hit chance of fear effects against you by"},
+  [1306681]={"Increased Off Hand Hit 02","improves your chance to hit with off hand attacks by"},
+  [1306682]={"Rumination","misses with rumination have a chance to strike again"},
+  [1306686]={"Greathelm of the Colossus","increases melee attack range by yds"},
+  [1306687]={"Greathelm of the Colossus",""},
+  [1306699]={"Living Granite","increases healing done by up to and damage for all magical spells effects while in mountainous areas"},
+  [1306759]={"Skywarden Pedant","reduces ranged damage taken by"},
+  [1306765]={"Storm Shot","strike your ranged target with a storm shot for nature damage"},
+  [1306786]={"Libram of the Wild Sky","judgement casts against beasts reduce the remaining cooldown on holy strike by sec"},
+  [1306816]={"Bigger Rock to the Face",""},
+  [1306900]={"Mod Crit Chance At Target Health 06%","improves your chance to get a critical strike or heal by against targets below health"},
+  [1306905]={"Fang of the Forlorn","increases healing done by up to and damage for all magical spells effects while in snowy areas"},
+  [1306908]={"Froststrider","movement speed increased by in snowy areas"},
+  [1306933]={"Yjn'raathma, Sword of the Still Wind","blasts a target for frost damage in snowy areas also deals an additional fire"},
+  [1307014]={"Old Gloomlurker Eye","increases your effective stealth detection level by for"},
+  [1307199]={"Loop of Lingering Echoes",""},
+  [1307208]={"Totem of The Undergrove","shock casts against undead reduce the remaining cooldown on stormstrike by sec"},
+  [1307315]={"Soulrip","chance on harmful spell cast to deal shadow damage the target and drain mana deals times as much undead"},
+  [1307334]={"Phantomspeaker Mask","increases healing done by up to and damage for all magical spells effects while in haunted areas"},
+  [1307400]={"Idol of the Wild Court","wrath critical strikes extend the duration of your insect swarm on target by sec against beasts this is extended an additional"},
+  [1307508]={"Bramble Root","when struck in combat you inflict nature and arcane damage to the attacker"},
+  [1307509]={"Blazing Star",""},
+  [1307519]={"Rootbinder's Will","call upon nature s protection for the first enemy to strike you with a melee attack becomes rooted"},
+  [1307696]={"Skyshatter","deal nature damage to the target deals times as much dragonkin and winged enemies"},
+  [1307760]={"Warplate of Burden","increases strength by while carrying a full inventory"},
+  [1307792]={"Bark of the Scale","restores health when you kill a dragonkin that gives experience this effect cannot occur more than once every sec"},
+  [1307940]={"Light in the Dark","deal holy damage to the target deals times as much undead and demons"},
+  [1307943]={"Improved Pick Pocket and Distract 03","increases the chance your pick pocket and distract abilities are successful by"},
+  [1308020]={"Nightsaber Leggings","increases your effective stealth level by this effect is doubled at night"},
+  [1308022]={"Foreststalker","increases your effective stealth level by in forest and grassland areas"},
+  [1308023]={"Dawnbloom","increases healing done by up to and damage for all magical spells effects this effect is doubled during the day"},
+  [1308118]={"Seed of Eternity","increases healing received by up to for"},
+  [1308128]={"Prism of Duality","chance on harmful spellcast to deal nature or arcane damage deals times as much elves"},
+  [1308351]={"Snowrunners","increases damage and healing done by up to for all magical spells effects this effect is doubled in snowy areas"},
+  [1308352]={"Snowrunners",""},
+  [1308463]={"Split","split the target in two inflicting shadow damage over deals times as much if applied while front of"},
+  [1308511]={"Bitter Cold",""},
+  [1308516]={"Bitter Cold","improves your chance to get a critical strike by this effect is doubled in snowy areas"},
+  [1308520]={"Guidance of Ursoc","movement speed increased by in forest and grassland areas"},
+  [1308531]={"Wisdom of Ursol","restores mana per sec in forest and grassland areas"},
+  [1308764]={"Pauldrons of Shattered Summits","strength increased by in mountainous areas"},
+  [1308769]={"Talusguard","increases your chance to block attacks with a shield by this effect is doubled in mountainous areas"},
+  [1308770]={"Talusguard",""},
+  [1308777]={"Shield Spike","deals physical damage every time you block"},
+  [1308816]={"Stillwater Striders","improves your chance to get a critical strike by this effect is doubled while in or on water"},
+  [1308843]={"Hexcalibur","increases damage and healing done by magical spells effects up to for"},
+  [1308911]={"Venomclasp Cleansing","your healing spells have a chance to remove poison effect from the target"},
+  [1308917]={"Mother's Watch","remove disarm effect from target ally"},
+  [1308939]={"Totem of Elders","fire nova damage extends the duration of your flame shock on target by sec against beasts this is extended an additional"},
+  [1309005]={"Buriza-Do Spike","deal frost damage and slow movement speed by for strikes up to additional nearby enemies may strike the original target multiple times"},
+  [1309062]={"Idol of Primal Attraction","shred damage extends the duration of your rake on target by sec against demons this is extended an additional"},
+  [1309191]={"Riftbite","deal arcane damage to the target deals times as much if is casting"},
+  [1309230]={"Resist Snare/Root 10","reduces the hit chance of root and snare effects against you by"},
+  [1309241]={"Legwraps of Gathering Flame","increases healing done by up to and damage for all magical spells effects when you have not moved sec this effect is doubled"},
+  [1309283]={"!deepS","increases movement speed while walking backwards by for"},
+  [1309315]={"Poison","poisons target for nature damage every sec"},
+  [1309318]={"Avatar of Vengeance","increases attack power by for this effect is doubled against demons"},
+  [1309320]={"Left Tusk of Umbrinoth","harmful spell casts against demons have a chance to deal shadowflame damage"},
+  [1309369]={"Forsaken Weapons","increases movement speed by in silverpine forest and hillsbrad foothills"},
+  [1309422]={"Rage of Earth","increases the damage dealt by your stormstrike ability"},
+  [1309442]={"Storm's Grasp","increases the critical strike chance of your lightning bolt spell by"},
+  [1309539]={"Tidebringer's Claw","increases the critical strike chance of your healing wave and lesser spells by"},
+  [1309550]={"Claymore of Two Moons","your attacks have a chance to wax dealing arcane damage or wane granting strength for"},
+  [1309551]={"Scalding Flamehoof","increases fire damage taken by and movement speed for"},
+  [1309685]={"Satchel of Potions","reach into the bag and hope for best"},
+  [1309967]={"Rock to the Face","bash the target in face causing physical damage every sec for"},
+  [1311505]={"Grounded Electroshocks",""},
+  [1311895]={"Hyjal Speed","increases movement speed by in mount hyjal"},
+  [1312176]={"Forge Blast","blast the target with fires of a forge inflicting fire damage"},
+  [1312438]={"Shadow Bolt","sends a shadowy bolt at the enemy causing shadow damage"},
+  [1312955]={"Thorns","when struck in combat inflicts fire damage to the attacker"},
+  [1314011]={"Wound","smash the target for damage"},
+  [1314040]={"Burning Shell","strike the target with a flaming shell inflicting fire damage every sec for"},
+  [1314065]={"Mount Speed","increases movement speed while mounted by this effect does not stack with similar effects"},
+  [1314069]={"Fire Blast","blast the enemy inflicting fire damage"},
+  [1314143]={"Ancestor's Vengeance","spelldesc"},
+  [1314274]={"Shadow Bolt Volley","unleash a shadow bolt volley at all nearby targets inflicting damage to each enemy struck"},
+  [1314305]={"Puncture","puncture the target inflicting physical damage"},
+  [1314412]={"Renewing Flame","absorbs fire damage healing for all absorbed"},
+  [1314784]={"Fingerbreaker Stamp","increases strength by while affected a bleed"},
+  [1314888]={"Poison Sting","strike your target with a poisonous sting inflicting damage every sec for"},
+  [1315190]={"Zarla's Snack Pouch","calls forth a black dragon whelp to protect you in battle for short period of time"},
+  [1315226]={"Update Interactions",""},
+  [1315339]={"Moon's Touch","increases intellect by at night"},
+  [1315557]={"Charm","charms the target preventing all actions for up to any damage caused will remove effect only works against humanoids"},
+  [1315778]={"Mount Speed","increases movement speed while mounted by in winterspring"},
+  [1315844]={"Lucky Shovelnose Snout","increases your chance to dodge by for"},
+  [1315849]={"Behemoth Bone","crack open the bone healing yourself for and your nearest ally"},
+  [1315878]={"Flamebreak Talisman","increase your agility by for if there is an elemental nearby gain additional"},
+  [1315969]={"Rune of Perfection","your spells pierce magical resistances gain an additional spell piercing in forest and grassland areas"},
+  [1315971]={"Rune of Perfection",""},
+  [1315972]={"Slammed","stuns target and yourself for ogres are stunned refund of the cooldown"},
+  [1315989]={"Rune of Duty","increases all resistances by gain an additional to in forest and grassland areas"},
+  [1315990]={"Rune of Duty",""},
+  [1316039]={"Fire Blast","sear your target s flesh dealing fire damage"},
+  [1316049]={"Transformative Cocoon",""},
+  [1316051]={"Raider's Seal","increases all resistances by gain an additional to in forest and grassland areas"},
+  [1316052]={"Raider's Seal",""},
+  [1316053]={"Enriched Seal","restores mana per sec an additional in forest and grassland areas"},
+  [1316054]={"Enriched Seal",""},
+  [1316055]={"Darkspear Voodoo Seal","restores mana per sec an additional in forest and grassland areas"},
+  [1316056]={"Darkspear Voodoo Seal",""},
+  [1316057]={"Volunteer's Lucky Seal","increases all resistances by gain an additional to in forest and grassland areas"},
+  [1316058]={"Volunteer's Lucky Seal",""},
+  [1316101]={"Repentance Duration Increase","increases the duration of your repentance by sec"},
+  [1316319]={"Hurricane","all ranged auto attacks conjure an icy bolt to blast your current target inflicting frost damage"},
+  [1316346]={"Sliced Ankle","slice the target s ankle slowing movement speed by for"},
+  [1316865]={"Immolate","burns the target for fire damage every sec"},
+  [1316928]={"Underwater Breathing","underwater breath lasts longer than normal"},
+  [1317283]={"Mysticbloom Seed",""},
+  [1317285]={"Arena Master","reduces your damage taken by in the battle ring and maul"},
+  [1317286]={"Gnomish Shrink Ray",""},
+  [1317424]={"Heal","heal your target for"},
+  [1317432]={"Forging Strike","deal fire damage deals times as much to earth elementals and mountain giants"},
+  [1317441]={"Rune of Duty","increases all resistances by gain an additional to in forest and grassland areas"},
+  [1317442]={"Rune of Duty",""},
+  [1317443]={"Rune of Perfection","your spells pierce magical resistances gain an additional spell piercing in forest and grassland areas"},
+  [1317444]={"Rune of Perfection",""},
+  [1317446]={"Ooze Covered Miner","you have a small chance to find additional ore when mining ooze covered thorium veins"},
+  [1317479]={"Gnomish Battle Chicken",""},
+  [1317480]={"Battle Squawk",""},
+  [1317483]={"Goblin Bomb Dispenser",""},
+  [1317486]={"Swamp Speed","increases movement speed by in dustwallow marsh and swamp of sorrows"},
+  [1317583]={"Poison","your attacks have a high chance to poison the target for nature damage every sec"},
+  [1317740]={"Smotts' Compass","finds the nearest treasure chest if one is nearby only outdoors"},
+  [1317985]={"Mithril Mechanical Dragonling",""},
+  [1317999]={"Authority",""},
+  [1318000]={"Authority","attack power this effect is tripled in forest and grassland areas"},
+  [1318001]={"Authority","attack power this effect is tripled in forest and grassland areas"},
+  [1318002]={"Stolen Power",""},
+  [1318003]={"Stolen Power",""},
+  [1318004]={"Stolen Power","increases damage and healing done by magical spells effects up to this effect is tripled in forest grassland areas"},
+  [1318034]={"Small Satchel of Bombs","thrown attacks explode on impact causing fire damage to nearby enemies"},
+  [1318062]={"Satchel of Bombs","thrown attacks explode on impact causing fire damage to nearby enemies"},
+  [1318069]={"Large Satchel of Bombs","thrown attacks explode on impact causing fire damage to nearby enemies"},
+  [1318073]={"Diamond Flask",""},
+  [1318102]={"Volunteer's Lucky Seal","increases all resistances by gain an additional to in forest and grassland areas"},
+  [1318103]={"Volunteer's Lucky Seal",""},
+  [1318104]={"Zarla's Snack Pouch",""},
+  [1318108]={"Dragon's Call",""},
+  [1318123]={"Huge Bombs","thrown attacks explode on impact causing fire damage to nearby enemies"},
+  [1318124]={"Darkspear Voodoo Seal","restores mana per sec an additional in forest and grassland areas"},
+  [1318125]={"Darkspear Voodoo Seal",""},
+  [1318129]={"Relentless Raider's Seal","increases all resistances by gain an additional to in forest and grassland areas"},
+  [1318130]={"Relentless Raider's Seal",""},
+  [1318131]={"Enriched Seal","restores mana per sec an additional in forest and grassland areas"},
+  [1318132]={"Enriched Seal",""},
+  [1318159]={"Ancient Power","chance on hit to deal arcane damage deals times as much naga and satyrs"},
+  [1318163]={"Concussed","concuss the target slowing movement speed by for"},
+  [1318178]={"Cracked Skull","stun the target for"},
+  [1318250]={"Puncture","puncture the target inflicting physical damage"},
+  [1318317]={"Parachute-Priest Pager",""},
+  [1318318]={"Arena Grand Master","reduces your damage taken by in the battle ring and maul"},
+  [1318323]={"Scented Runewood Brooch","harmful spell casts and attacks against furbolg have a chance to deal nature damage"},
+  [1318325]={"Arcanite Dragonling",""},
+  [1318326]={"Briarwood Reed","increases damage and healing done by magical spells effects up to this effect is doubled in marsh swamp areas"},
+  [1318327]={"Briarwood Reed",""},
+  [1318328]={"Loop of Lingering Echoes","attack power in haunted areas gain an additional"},
+  [1318470]={"Defender of the Timbermaw",""},
+  [1318476]={"Royal Seal of Eldre'Thalas","increases spell damage and healing by up to grants an additional against demons"},
+  [1318477]={"Royal Seal of Eldre'Thalas","restores mana per sec in haunted areas"},
+  [1318478]={"Royal Seal of Eldre'Thalas","increases spirit by in forest and grassland areas"},
+  [1318479]={"Royal Seal of Eldre'Thalas","increases spell damage and healing by up to grants an additional against demons"},
+  [1318480]={"Royal Seal of Eldre'Thalas","increases spirit by in cavernous or underground areas"},
+  [1318514]={"Defender of the Barkskin",""},
+  [1318931]={"Draconic Infused Emblem","chance on harmful spellcast to increase your spell damage and healing by up for this is doubled against dragonkin"},
+  [1318938]={"Counterattack Lodestone","attack power doubled against mechanical units"},
+  [1318944]={"Blackhand's Breadth","marks your target increasing critical strike chance against them by for this effect is doubled orcs and ogres"},
+  [1318945]={"Blackhand's Breadth",""},
+  [1318954]={"Increased Critical 1 - Melee and Ranged","improves your chance to get a critical strike with melee and ranged attacks by"},
+  [1318956]={"Increased Critical 1 - Spell","improves your chance to get a critical strike with spells by"},
+  [1319047]={"Graverobber's Shovel","attack power doubled against undead targets"},
+  [1320269]={"Toofbreak","bash the target causing physical damage deals times as much if is facing you"},
+  [1320330]={"Black Horn Necklace","increases healing done by up to and damage for all magical spells effects this effect is doubled in strongholds cities"},
+  [1320332]={"Black Horn Necklace",""},
+  [1320498]={"Thunderstomp","thunderstomp nearby enemies inflicting nature damage"},
+  [1320579]={"Desert Winds","slows nearby enemies by for increased to in desert areas"},
+  [1320643]={"Water Breathing","water breathing lasts longer than normal"},
+  [1320726]={"Increased Feral Combat","increased feral combat"},
+  [1320808]={"Wound","wounds the target for damage"},
+  [1320824]={"Rend","wounds the target causing them to bleed for damage over"},
+  [1320925]={"Ablaze","burns the target for fire damage every sec"},
+  [1321504]={"Shen'dorei Spirit","invoke the will of shen dorei increasing spirit by and allowing total health regeneration to work during combat for"},
+  [1322218]={"Holy Forgefire","ignite the target in flames of great forge dealing holyfire damage deals times as much to fire elementals and earth"},
+  [1322295]={"Firebolt","blasts a target for fire damage"},
+  [1322303]={"Corpse Chopper","chop nearby humanoid or undead corpse in two restoring health mana and rage"},
+  [1322312]={"Cookie's Stirring Rod","increases your cooking speed by"},
+  [1324578]={"Resist Fear 02","reduces the hit chance of fear effects against you by"},
+  [1324686]={"Unearthed Barrier","deals nature damage every time you block is doubled in swamps"},
+  [1324687]={"Dismember","dismember the target inflicting physical damage"},
+  [1324752]={"Water Breathing","underwater breath lasts longer than normal"},
+  [1324981]={"Disenchanter","reduces the cast time of disenchant by"},
+  [1325180]={"Sift Soil","sift through an un goro dirt pile"},
+  [1325228]={"The Green Tower","when struck in combat inflicts physical damage to the attacker"},
+  [1325535]={"Improving Form","each melee hit grants you a stack of improving form at stacks perfect your inflicting physical damage to current target and increasing all stats by for"},
+  [1326019]={"Holy Smite","smite your target with the power of holy spring inflicting damage"},
+  [1327991]={"Call Anathema","calls forth anathema"},
+  [1327993]={"Call Benediction","calls forth benediction"},
+  [1330855]={"Gloves of Holy Might","has a chance when landing harmful spell or attack to smite the target for holy damage is tripled against undead"},
+  [1330916]={"Howler's Cry","reduces the target enemy s attack power by for"},
+}
+D.perPoint={[13]=12.0,[14]=15.0,[15]=5.0,[31]=10.0,[32]=14.0,[36]=10.0}
 -- Seconds per swing, indexed by weapon ID. Missing speeds stay unknown.
 D.speed={
   [25]=1.9,
@@ -2885,7 +4311,7 @@ D.fixed[763]={[3]=1}
 D.fixed[776]={[3]=7}
 D.fixed[791]={[6]=15,[7]=6}
 D.fixed[809]={[38]=20}
-D.fixed[812]={[5]=29,[6]=9,[7]=15,[55]=15}
+D.fixed[812]={[5]=29,[6]=9,[7]=15,[41]=150,[42]=50,[55]=15}
 D.fixed[816]={[3]=1}
 D.fixed[820]={[3]=2}
 D.fixed[821]={[3]=1,[7]=2}
@@ -2895,10 +4321,10 @@ D.fixed[832]={[4]=2,[7]=2}
 D.fixed[833]={[46]=15}
 D.fixed[862]={[45]=7}
 D.fixed[867]={[32]=14,[38]=10}
-D.fixed[868]={[12]=5}
+D.fixed[868]={[12]=5,[50]=100}
 D.fixed[870]={[4]=15}
 D.fixed[872]={[4]=7,[55]=7}
-D.fixed[873]={[5]=20,[6]=10,[31]=15}
+D.fixed[873]={[5]=20,[6]=10,[31]=15,[45]=60}
 D.fixed[885]={[4]=2,[7]=2}
 D.fixed[886]={[54]=4}
 D.fixed[888]={[4]=4,[7]=4,[41]=15,[42]=5}
@@ -2912,17 +4338,17 @@ D.fixed[935]={[7]=4}
 D.fixed[936]={[54]=10}
 D.fixed[940]={[5]=24,[41]=33,[42]=11}
 D.fixed[942]={[87]=13}
-D.fixed[943]={[7]=11,[12]=10}
+D.fixed[943]={[7]=11,[12]=10,[50]=260}
 D.fixed[944]={[5]=26,[47]=8,[51]=10,[52]=10,[85]=100,[87]=100}
 D.fixed[1009]={[7]=1}
 D.fixed[1076]={[3]=4,[7]=6}
 D.fixed[1077]={[5]=4,[6]=3}
 D.fixed[1116]={[6]=6,[7]=1}
 D.fixed[1121]={[3]=8,[4]=3}
-D.fixed[1155]={[6]=11}
+D.fixed[1155]={[6]=11,[45]=32}
 D.fixed[1156]={[3]=2,[5]=6}
 D.fixed[1168]={[51]=10,[54]=10}
-D.fixed[1169]={[7]=5,[37]=10,[46]=15}
+D.fixed[1169]={[7]=5,[37]=10,[46]=15,[50]=100}
 D.fixed[1172]={[6]=4}
 D.fixed[1189]={[4]=3}
 D.fixed[1190]={[7]=3}
@@ -2955,7 +4381,7 @@ D.fixed[1306]={[3]=2,[7]=2}
 D.fixed[1310]={[3]=4,[4]=4}
 D.fixed[1314]={[3]=3,[4]=3}
 D.fixed[1315]={[6]=15,[7]=10}
-D.fixed[1317]={[4]=1,[6]=9}
+D.fixed[1317]={[4]=1,[6]=9,[45]=20}
 D.fixed[1319]={[6]=2,[7]=4}
 D.fixed[1351]={[5]=5,[7]=2}
 D.fixed[1355]={[3]=3}
@@ -2984,7 +4410,7 @@ D.fixed[1473]={[6]=6}
 D.fixed[1480]={[4]=2}
 D.fixed[1483]={[4]=3,[7]=3}
 D.fixed[1484]={[5]=5,[7]=6,[54]=8,[88]=27}
-D.fixed[1486]={[45]=13}
+D.fixed[1486]={[45]=13,[50]=60}
 D.fixed[1488]={[4]=15,[7]=6}
 D.fixed[1489]={[4]=5,[6]=8,[7]=8}
 D.fixed[1490]={[7]=9}
@@ -3013,7 +4439,7 @@ D.fixed[1713]={[6]=12}
 D.fixed[1714]={[5]=7,[6]=7,[7]=8}
 D.fixed[1715]={[4]=9,[6]=17,[7]=10}
 D.fixed[1716]={[5]=6,[6]=5,[45]=22}
-D.fixed[1717]={[12]=9}
+D.fixed[1717]={[12]=9,[50]=60}
 D.fixed[1718]={[3]=21,[6]=3,[7]=8}
 D.fixed[1720]={[4]=9,[6]=18,[86]=14}
 D.fixed[1721]={[4]=5,[7]=11}
@@ -3025,7 +4451,7 @@ D.fixed[1917]={[7]=1}
 D.fixed[1925]={[3]=2}
 D.fixed[1926]={[4]=1}
 D.fixed[1927]={[6]=1}
-D.fixed[1928]={[5]=4}
+D.fixed[1928]={[5]=4,[45]=8}
 D.fixed[1929]={[3]=5,[45]=7}
 D.fixed[1930]={[7]=3}
 D.fixed[1934]={[3]=7,[6]=7}
@@ -3072,7 +4498,7 @@ D.fixed[2037]={[6]=2,[7]=3}
 D.fixed[2039]={[5]=3,[7]=8}
 D.fixed[2040]={[7]=10,[15]=10}
 D.fixed[2041]={[3]=11,[7]=5}
-D.fixed[2042]={[5]=5,[6]=6}
+D.fixed[2042]={[5]=5,[6]=6,[41]=48,[42]=16}
 D.fixed[2043]={[7]=2,[45]=8}
 D.fixed[2044]={[6]=6}
 D.fixed[2046]={[4]=3}
@@ -3090,7 +4516,7 @@ D.fixed[2163]={[3]=5,[31]=10}
 D.fixed[2166]={[3]=3,[6]=3,[7]=3}
 D.fixed[2167]={[4]=5}
 D.fixed[2168]={[5]=2,[7]=4}
-D.fixed[2169]={[134]=9}
+D.fixed[2169]={[45]=22,[134]=9}
 D.fixed[2175]={[4]=6,[7]=3}
 D.fixed[2194]={[4]=3,[7]=4}
 D.fixed[2203]={[4]=6}
@@ -3106,7 +4532,7 @@ D.fixed[2234]={[4]=9,[7]=4}
 D.fixed[2235]={[3]=2,[4]=2}
 D.fixed[2236]={[6]=2,[54]=5}
 D.fixed[2241]={[7]=4}
-D.fixed[2243]={[5]=13,[6]=10}
+D.fixed[2243]={[5]=13,[6]=10,[45]=90}
 D.fixed[2244]={[4]=7,[7]=5,[32]=14}
 D.fixed[2245]={[3]=18,[7]=32,[38]=22}
 D.fixed[2246]={[3]=7,[4]=11,[7]=17}
@@ -3116,12 +4542,12 @@ D.fixed[2264]={[3]=10,[6]=3,[7]=4}
 D.fixed[2265]={[4]=1}
 D.fixed[2266]={[3]=1}
 D.fixed[2267]={[7]=1}
-D.fixed[2271]={[6]=10,[7]=9}
+D.fixed[2271]={[6]=10,[7]=9,[45]=28}
 D.fixed[2274]={[3]=2,[4]=3}
 D.fixed[2276]={[3]=13,[7]=6}
 D.fixed[2277]={[5]=11,[7]=12,[88]=10}
 D.fixed[2278]={[3]=11,[4]=5}
-D.fixed[2280]={[3]=10,[5]=3}
+D.fixed[2280]={[3]=10,[5]=3,[45]=32}
 D.fixed[2281]={[6]=1}
 D.fixed[2283]={[6]=2,[7]=2}
 D.fixed[2284]={[7]=3}
@@ -3144,7 +4570,7 @@ D.fixed[2549]={[7]=15,[88]=37}
 D.fixed[2564]={[5]=5,[6]=9,[86]=21}
 D.fixed[2565]={[51]=6,[85]=13}
 D.fixed[2566]={[6]=8,[7]=3}
-D.fixed[2567]={[5]=2,[6]=5}
+D.fixed[2567]={[5]=2,[6]=5,[45]=28}
 D.fixed[2569]={[7]=2}
 D.fixed[2572]={[5]=1}
 D.fixed[2578]={[7]=2,[45]=2}
@@ -3208,7 +4634,7 @@ D.fixed[2941]={[3]=6,[7]=2}
 D.fixed[2943]={[41]=13,[42]=4}
 D.fixed[2944]={[7]=-3,[88]=10}
 D.fixed[2949]={[3]=1,[7]=6}
-D.fixed[2950]={[5]=4,[87]=10}
+D.fixed[2950]={[5]=4,[45]=18,[87]=10}
 D.fixed[2951]={[3]=10,[4]=2,[7]=3}
 D.fixed[2953]={[7]=7}
 D.fixed[2954]={[5]=8,[7]=9}
@@ -3292,10 +4718,10 @@ D.fixed[3217]={[6]=2,[7]=2}
 D.fixed[3223]={[7]=1}
 D.fixed[3224]={[7]=1}
 D.fixed[3225]={[3]=1}
-D.fixed[3227]={[54]=8}
+D.fixed[3227]={[45]=18,[54]=8}
 D.fixed[3228]={[4]=3,[7]=8}
 D.fixed[3229]={[5]=5,[6]=2}
-D.fixed[3230]={[7]=7,[38]=4}
+D.fixed[3230]={[7]=7,[38]=4,[50]=20}
 D.fixed[3231]={[4]=5,[7]=5}
 D.fixed[3235]={[6]=-3,[7]=4}
 D.fixed[3282]={[4]=1,[7]=1}
@@ -3325,18 +4751,18 @@ D.fixed[3345]={[5]=10,[6]=9}
 D.fixed[3392]={[6]=8,[7]=9}
 D.fixed[3400]={[6]=3,[7]=3}
 D.fixed[3413]={[4]=3,[7]=3}
-D.fixed[3414]={[5]=2,[7]=6}
-D.fixed[3415]={[5]=3,[6]=12,[7]=4}
+D.fixed[3414]={[5]=2,[7]=6,[45]=32}
+D.fixed[3415]={[5]=3,[6]=12,[7]=4,[41]=52,[42]=17}
 D.fixed[3416]={[4]=9,[7]=9}
 D.fixed[3417]={[4]=10,[6]=6,[7]=5}
 D.fixed[3429]={[3]=4,[7]=4}
 D.fixed[3431]={[3]=1,[4]=6,[7]=5}
 D.fixed[3440]={[4]=3}
-D.fixed[3446]={[7]=3}
+D.fixed[3446]={[7]=3,[45]=6}
 D.fixed[3449]={[45]=2}
 D.fixed[3450]={[4]=2}
 D.fixed[3451]={[6]=3}
-D.fixed[3452]={[7]=7}
+D.fixed[3452]={[7]=7,[45]=14}
 D.fixed[3456]={[54]=5}
 D.fixed[3457]={[5]=3,[6]=3}
 D.fixed[3458]={[4]=3,[7]=1}
@@ -3420,20 +4846,20 @@ D.fixed[3840]={[4]=4,[7]=7}
 D.fixed[3841]={[4]=7,[7]=6}
 D.fixed[3842]={[4]=8,[7]=8}
 D.fixed[3843]={[4]=11,[7]=5}
-D.fixed[3844]={[4]=7,[7]=11}
+D.fixed[3844]={[4]=7,[7]=11,[50]=120}
 D.fixed[3845]={[4]=14,[7]=6}
 D.fixed[3846]={[7]=11}
 D.fixed[3847]={[4]=8,[7]=8}
 D.fixed[3848]={[7]=3}
 D.fixed[3849]={[7]=5}
 D.fixed[3850]={[3]=4,[38]=4}
-D.fixed[3851]={[7]=12}
+D.fixed[3851]={[7]=12,[45]=24}
 D.fixed[3852]={[4]=11,[45]=4}
 D.fixed[3853]={[4]=4,[45]=12}
 D.fixed[3854]={[32]=14}
 D.fixed[3855]={[4]=11,[7]=7}
 D.fixed[3856]={[4]=11,[45]=10}
-D.fixed[3902]={[6]=5,[7]=2}
+D.fixed[3902]={[6]=5,[7]=2,[41]=22,[42]=7}
 D.fixed[3985]={[5]=10,[7]=5}
 D.fixed[4035]={[5]=11,[6]=4}
 D.fixed[4036]={[5]=5,[7]=2}
@@ -3468,7 +4894,7 @@ D.fixed[4066]={[6]=7,[7]=3}
 D.fixed[4067]={[6]=7,[7]=4}
 D.fixed[4068]={[7]=9}
 D.fixed[4069]={[6]=10,[7]=3}
-D.fixed[4070]={[7]=9}
+D.fixed[4070]={[7]=9,[50]=50}
 D.fixed[4071]={[4]=3,[7]=11}
 D.fixed[4072]={[3]=3,[4]=7}
 D.fixed[4073]={[4]=6,[7]=6}
@@ -3496,7 +4922,7 @@ D.fixed[4118]={[7]=12}
 D.fixed[4119]={[3]=3,[4]=4,[7]=16}
 D.fixed[4120]={[5]=10,[6]=9,[7]=8}
 D.fixed[4121]={[3]=5,[5]=6,[6]=5}
-D.fixed[4122]={[5]=6}
+D.fixed[4122]={[5]=6,[45]=30}
 D.fixed[4123]={[7]=11}
 D.fixed[4124]={[6]=10,[7]=11}
 D.fixed[4125]={[6]=9,[7]=4}
@@ -3508,7 +4934,7 @@ D.fixed[4130]={[13]=12}
 D.fixed[4131]={[5]=9,[7]=9}
 D.fixed[4132]={[4]=7,[7]=2}
 D.fixed[4133]={[5]=7,[7]=3}
-D.fixed[4134]={[5]=8,[6]=15}
+D.fixed[4134]={[5]=8,[6]=15,[45]=38}
 D.fixed[4135]={[6]=2,[7]=7}
 D.fixed[4136]={[4]=9,[6]=8}
 D.fixed[4137]={[5]=3,[6]=3,[7]=7}
@@ -3539,7 +4965,7 @@ D.fixed[4261]={[4]=1}
 D.fixed[4262]={[7]=8,[38]=6}
 D.fixed[4264]={[4]=11}
 D.fixed[4290]={[4]=2,[6]=2}
-D.fixed[4302]={[7]=1}
+D.fixed[4302]={[7]=1,[45]=4}
 D.fixed[4303]={[4]=1}
 D.fixed[4307]={[45]=1}
 D.fixed[4308]={[6]=1}
@@ -3753,13 +5179,13 @@ D.fixed[5187]={[7]=8,[45]=8}
 D.fixed[5191]={[38]=12}
 D.fixed[5192]={[3]=4}
 D.fixed[5193]={[3]=5,[7]=3}
-D.fixed[5194]={[6]=8,[7]=8}
+D.fixed[5194]={[6]=8,[7]=8,[41]=45,[42]=15}
 D.fixed[5195]={[4]=7,[51]=5}
 D.fixed[5196]={[4]=3,[6]=3}
 D.fixed[5197]={[6]=4}
 D.fixed[5199]={[6]=5,[7]=7}
 D.fixed[5200]={[3]=9,[5]=5}
-D.fixed[5201]={[7]=8,[51]=8}
+D.fixed[5201]={[7]=8,[45]=24,[51]=8}
 D.fixed[5202]={[6]=8,[7]=5,[41]=11,[42]=3}
 D.fixed[5207]={[84]=3}
 D.fixed[5212]={[85]=1}
@@ -3777,7 +5203,7 @@ D.fixed[5249]={[45]=6}
 D.fixed[5250]={[5]=2,[45]=2}
 D.fixed[5252]={[5]=2}
 D.fixed[5253]={[5]=4,[6]=3}
-D.fixed[5254]={[51]=2,[52]=2,[54]=2,[55]=2,[56]=2}
+D.fixed[5254]={[50]=20,[51]=2,[52]=2,[54]=2,[55]=2,[56]=2}
 D.fixed[5256]={[3]=5,[4]=2}
 D.fixed[5257]={[3]=10,[4]=4}
 D.fixed[5266]={[5]=6,[6]=12,[7]=5}
@@ -3787,7 +5213,7 @@ D.fixed[5275]={[5]=3}
 D.fixed[5279]={[3]=3}
 D.fixed[5299]={[3]=3,[7]=3}
 D.fixed[5302]={[7]=3}
-D.fixed[5306]={[6]=6}
+D.fixed[5306]={[6]=6,[45]=12}
 D.fixed[5309]={[3]=2}
 D.fixed[5310]={[4]=4,[6]=4}
 D.fixed[5311]={[5]=2,[7]=4,[45]=1}
@@ -3808,7 +5234,7 @@ D.fixed[5326]={[5]=2}
 D.fixed[5327]={[3]=3,[4]=3}
 D.fixed[5328]={[4]=2,[7]=2}
 D.fixed[5337]={[6]=3}
-D.fixed[5340]={[7]=4}
+D.fixed[5340]={[7]=4,[45]=8}
 D.fixed[5341]={[6]=3,[7]=1}
 D.fixed[5343]={[7]=3}
 D.fixed[5344]={[3]=1}
@@ -3826,16 +5252,17 @@ D.fixed[5423]={[4]=10,[6]=4}
 D.fixed[5425]={[4]=5}
 D.fixed[5443]={[3]=2,[7]=5}
 D.fixed[5444]={[7]=5,[38]=4,[113]=2,[126]=6}
+D.fixed[5459]={[50]=10}
 D.fixed[5540]={[3]=2,[7]=2}
 D.fixed[5541]={[4]=3,[7]=3}
 D.fixed[5542]={[5]=3,[45]=2}
-D.fixed[5587]={[7]=1}
+D.fixed[5587]={[7]=1,[45]=6}
 D.fixed[5604]={[5]=1}
 D.fixed[5608]={[7]=12,[45]=13}
 D.fixed[5609]={[4]=4,[7]=3}
 D.fixed[5610]={[7]=2}
 D.fixed[5611]={[5]=5,[6]=-3}
-D.fixed[5613]={[6]=8}
+D.fixed[5613]={[6]=8,[45]=16}
 D.fixed[5614]={[4]=3,[6]=10}
 D.fixed[5615]={[3]=2,[7]=5}
 D.fixed[5617]={[3]=1,[4]=2}
@@ -3928,7 +5355,7 @@ D.fixed[6264]={[5]=2,[6]=7,[45]=1}
 D.fixed[6282]={[4]=3,[5]=5,[6]=9}
 D.fixed[6314]={[7]=3,[38]=10,[131]=9}
 D.fixed[6315]={[3]=3}
-D.fixed[6318]={[6]=12,[7]=5}
+D.fixed[6318]={[6]=12,[7]=5,[41]=52,[42]=17}
 D.fixed[6319]={[7]=5,[45]=7}
 D.fixed[6320]={[4]=5,[7]=3,[46]=4}
 D.fixed[6321]={[4]=5,[7]=2}
@@ -3937,7 +5364,7 @@ D.fixed[6324]={[6]=6,[7]=5,[41]=18,[42]=6,[54]=8}
 D.fixed[6327]={[4]=20,[7]=8}
 D.fixed[6331]={[3]=4}
 D.fixed[6333]={[3]=2,[7]=2}
-D.fixed[6335]={[7]=7}
+D.fixed[6335]={[7]=7,[50]=20}
 D.fixed[6340]={[3]=4,[7]=6}
 D.fixed[6341]={[7]=4,[54]=4}
 D.fixed[6350]={[4]=2,[7]=3}
@@ -3994,7 +5421,7 @@ D.fixed[6431]={[3]=11,[4]=5}
 D.fixed[6432]={[3]=8,[7]=3}
 D.fixed[6433]={[5]=12,[6]=11}
 D.fixed[6440]={[5]=10,[6]=5,[7]=-10,[45]=11}
-D.fixed[6447]={[43]=2}
+D.fixed[6447]={[43]=2,[50]=40}
 D.fixed[6448]={[3]=3,[4]=3}
 D.fixed[6449]={[3]=6,[55]=2}
 D.fixed[6459]={[7]=7,[46]=6}
@@ -4014,7 +5441,7 @@ D.fixed[6482]={[5]=1,[6]=5,[45]=2}
 D.fixed[6502]={[6]=1,[7]=6}
 D.fixed[6503]={[5]=2,[6]=6}
 D.fixed[6504]={[3]=5,[7]=2}
-D.fixed[6505]={[3]=7,[5]=7,[7]=7}
+D.fixed[6505]={[3]=7,[5]=7,[7]=7,[45]=26}
 D.fixed[6511]={[5]=2}
 D.fixed[6527]={[5]=2,[7]=1}
 D.fixed[6528]={[5]=2,[6]=4}
@@ -4025,7 +5452,7 @@ D.fixed[6627]={[4]=10,[7]=4}
 D.fixed[6628]={[5]=4,[7]=5}
 D.fixed[6629]={[7]=6}
 D.fixed[6630]={[5]=5,[45]=5}
-D.fixed[6631]={[6]=5,[7]=2,[55]=9}
+D.fixed[6631]={[6]=5,[7]=2,[41]=45,[42]=15,[55]=9}
 D.fixed[6632]={[7]=5,[45]=3}
 D.fixed[6633]={[7]=3,[38]=6}
 D.fixed[6641]={[41]=33,[42]=11}
@@ -4046,12 +5473,12 @@ D.fixed[6678]={[6]=4,[7]=3}
 D.fixed[6679]={[3]=11}
 D.fixed[6682]={[5]=11,[7]=4,[41]=20,[42]=7}
 D.fixed[6685]={[5]=11,[45]=6}
-D.fixed[6686]={[4]=13}
+D.fixed[6686]={[4]=13,[50]=120}
 D.fixed[6687]={[4]=15,[7]=8}
 D.fixed[6688]={[6]=11,[7]=11,[45]=7}
-D.fixed[6689]={[6]=16,[7]=6}
+D.fixed[6689]={[6]=16,[7]=6,[41]=71,[42]=23}
 D.fixed[6690]={[5]=12,[38]=26}
-D.fixed[6691]={[6]=4,[7]=6}
+D.fixed[6691]={[6]=4,[7]=6,[45]=40}
 D.fixed[6692]={[4]=5,[6]=5}
 D.fixed[6693]={[6]=6,[7]=5}
 D.fixed[6694]={[7]=7,[41]=15,[42]=5}
@@ -4069,13 +5496,13 @@ D.fixed[6726]={[5]=12,[7]=1}
 D.fixed[6727]={[3]=8,[7]=9}
 D.fixed[6729]={[5]=3,[45]=4}
 D.fixed[6730]={[7]=4}
-D.fixed[6731]={[4]=3,[7]=3}
+D.fixed[6731]={[4]=3,[7]=3,[50]=30}
 D.fixed[6732]={[4]=8,[5]=7}
-D.fixed[6733]={[38]=12}
+D.fixed[6733]={[38]=12,[50]=50}
 D.fixed[6737]={[6]=9,[7]=9}
 D.fixed[6739]={[3]=2,[5]=2}
 D.fixed[6740]={[5]=7,[7]=3}
-D.fixed[6742]={[4]=6,[7]=5}
+D.fixed[6742]={[4]=6,[7]=5,[50]=100}
 D.fixed[6744]={[4]=7,[5]=6}
 D.fixed[6745]={[3]=6,[7]=2}
 D.fixed[6746]={[5]=8,[7]=2}
@@ -4117,6 +5544,7 @@ D.fixed[6903]={[6]=9,[45]=12}
 D.fixed[6904]={[55]=2}
 D.fixed[6905]={[4]=8,[41]=24,[42]=8}
 D.fixed[6906]={[4]=8,[7]=5,[55]=5}
+D.fixed[6907]={[50]=40}
 D.fixed[6908]={[7]=7,[45]=8}
 D.fixed[6910]={[7]=5,[43]=5,[45]=5,[46]=5}
 D.fixed[6911]={[7]=5,[42]=12}
@@ -4247,12 +5675,12 @@ D.fixed[7709]={[6]=14,[88]=19}
 D.fixed[7710]={[38]=28}
 D.fixed[7711]={[6]=8,[7]=4,[85]=16}
 D.fixed[7712]={[5]=6,[6]=8,[45]=7}
-D.fixed[7713]={[5]=6,[6]=7,[7]=10,[32]=14}
-D.fixed[7714]={[5]=8,[6]=3}
+D.fixed[7713]={[5]=6,[6]=7,[7]=10,[32]=14,[45]=44}
+D.fixed[7714]={[5]=8,[6]=3,[45]=44}
 D.fixed[7718]={[7]=15,[38]=12}
 D.fixed[7719]={[4]=13,[7]=8,[32]=14}
 D.fixed[7720]={[5]=10,[6]=12,[7]=9,[41]=20,[42]=7}
-D.fixed[7721]={[6]=8,[7]=7}
+D.fixed[7721]={[6]=8,[7]=7,[41]=94,[42]=31}
 D.fixed[7722]={[6]=7,[7]=7,[45]=8}
 D.fixed[7723]={[4]=8,[5]=16,[7]=14}
 D.fixed[7724]={[7]=7,[38]=32}
@@ -4268,7 +5696,7 @@ D.fixed[7746]={[6]=9,[7]=9}
 D.fixed[7747]={[4]=6}
 D.fixed[7748]={[6]=9,[7]=3}
 D.fixed[7749]={[43]=3,[45]=9}
-D.fixed[7750]={[5]=8,[45]=3}
+D.fixed[7750]={[5]=8,[45]=3,[50]=33}
 D.fixed[7751]={[3]=7,[6]=7,[7]=3}
 D.fixed[7752]={[4]=7,[6]=3}
 D.fixed[7754]={[4]=2,[6]=3,[7]=11}
@@ -4288,9 +5716,9 @@ D.fixed[7915]={[3]=9,[4]=9}
 D.fixed[7916]={[3]=7,[4]=7}
 D.fixed[7917]={[4]=11}
 D.fixed[7918]={[7]=12}
-D.fixed[7919]={[7]=8}
+D.fixed[7919]={[7]=8,[50]=80}
 D.fixed[7920]={[6]=11,[13]=12}
-D.fixed[7921]={[7]=11}
+D.fixed[7921]={[7]=11,[50]=120}
 D.fixed[7922]={[4]=12,[7]=12}
 D.fixed[7924]={[6]=7,[7]=6}
 D.fixed[7925]={[6]=10,[7]=9}
@@ -4298,11 +5726,11 @@ D.fixed[7926]={[4]=12,[13]=12}
 D.fixed[7927]={[32]=14}
 D.fixed[7928]={[4]=5,[13]=12}
 D.fixed[7929]={[4]=17}
-D.fixed[7930]={[7]=15}
+D.fixed[7930]={[7]=15,[50]=90}
 D.fixed[7931]={[6]=13,[7]=12}
 D.fixed[7932]={[6]=10,[7]=10}
-D.fixed[7933]={[7]=12}
-D.fixed[7934]={[7]=15}
+D.fixed[7933]={[7]=12,[50]=70}
+D.fixed[7934]={[7]=15,[50]=100}
 D.fixed[7935]={[13]=12,[32]=14}
 D.fixed[7936]={[13]=12}
 D.fixed[7937]={[4]=10,[32]=14}
@@ -4485,6 +5913,7 @@ D.fixed[8348]={[3]=17,[7]=10,[51]=5}
 D.fixed[8349]={[5]=10,[6]=24,[45]=19}
 D.fixed[8350]={[3]=1,[4]=1,[5]=1,[6]=1,[7]=1}
 D.fixed[8367]={[7]=10,[51]=13,[52]=13,[54]=13,[55]=13,[56]=13}
+D.fixed[8663]={[50]=50}
 D.fixed[9243]={[4]=-5,[6]=-5,[7]=13}
 D.fixed[9359]={[3]=9,[7]=4}
 D.fixed[9362]={[6]=4,[7]=4}
@@ -4495,7 +5924,7 @@ D.fixed[9381]={[41]=9,[42]=3,[55]=5}
 D.fixed[9382]={[4]=9,[7]=8}
 D.fixed[9383]={[3]=5,[4]=6,[7]=19}
 D.fixed[9384]={[3]=7,[7]=3}
-D.fixed[9385]={[12]=10}
+D.fixed[9385]={[12]=10,[50]=100}
 D.fixed[9391]={[7]=15,[38]=20,[126]=15}
 D.fixed[9392]={[4]=6,[7]=6}
 D.fixed[9393]={[6]=4,[41]=22,[42]=8}
@@ -4513,6 +5942,7 @@ D.fixed[9405]={[4]=12,[12]=3}
 D.fixed[9406]={[4]=7,[5]=12,[7]=11}
 D.fixed[9407]={[5]=8,[6]=12,[7]=9,[41]=20,[42]=7}
 D.fixed[9408]={[4]=8,[7]=20}
+D.fixed[9409]={[50]=50}
 D.fixed[9410]={[12]=5}
 D.fixed[9411]={[4]=3,[5]=13,[6]=6,[45]=12}
 D.fixed[9413]={[4]=5,[32]=28}
@@ -4526,7 +5956,7 @@ D.fixed[9424]={[3]=8,[4]=4}
 D.fixed[9426]={[3]=3,[4]=6}
 D.fixed[9427]={[3]=4,[4]=8}
 D.fixed[9428]={[38]=8}
-D.fixed[9429]={[5]=17,[7]=7,[45]=12}
+D.fixed[9429]={[5]=17,[7]=7,[45]=12,[50]=40}
 D.fixed[9430]={[7]=10,[45]=12,[46]=15}
 D.fixed[9431]={[5]=17,[6]=9,[41]=22,[42]=8}
 D.fixed[9432]={[4]=5,[6]=5,[7]=9}
@@ -4538,11 +5968,11 @@ D.fixed[9447]={[6]=7,[7]=4,[41]=9,[42]=3}
 D.fixed[9448]={[43]=3,[45]=9}
 D.fixed[9449]={[3]=5,[4]=16}
 D.fixed[9450]={[7]=12,[41]=11,[42]=4}
-D.fixed[9452]={[52]=15}
+D.fixed[9452]={[45]=36,[52]=15}
 D.fixed[9454]={[5]=8,[6]=4,[45]=5,[55]=5}
 D.fixed[9455]={[56]=6}
 D.fixed[9456]={[38]=12}
-D.fixed[9457]={[6]=7,[7]=3}
+D.fixed[9457]={[6]=7,[7]=3,[41]=75,[42]=25}
 D.fixed[9458]={[6]=3}
 D.fixed[9459]={[4]=17,[5]=4,[7]=5}
 D.fixed[9461]={[55]=5,[56]=5}
@@ -4555,7 +5985,7 @@ D.fixed[9476]={[4]=12,[7]=12,[46]=12}
 D.fixed[9478]={[38]=10}
 D.fixed[9479]={[4]=8,[6]=5,[7]=16,[38]=32}
 D.fixed[9480]={[3]=23,[4]=10}
-D.fixed[9481]={[4]=8,[7]=24}
+D.fixed[9481]={[4]=8,[7]=24,[50]=50}
 D.fixed[9482]={[6]=18,[55]=18,[86]=66}
 D.fixed[9483]={[51]=6}
 D.fixed[9484]={[5]=10,[7]=9,[45]=23}
@@ -4567,19 +5997,19 @@ D.fixed[9491]={[3]=4,[5]=8,[6]=5,[7]=5}
 D.fixed[9492]={[5]=8,[6]=9,[45]=8}
 D.fixed[9508]={[5]=12,[7]=5,[45]=8,[56]=5}
 D.fixed[9509]={[3]=14,[7]=6}
-D.fixed[9510]={[4]=4,[7]=10}
+D.fixed[9510]={[4]=4,[7]=10,[50]=40}
 D.fixed[9512]={[3]=12,[7]=5}
-D.fixed[9513]={[5]=1,[6]=1}
-D.fixed[9514]={[5]=1,[6]=1}
+D.fixed[9513]={[5]=1,[6]=1,[45]=2}
+D.fixed[9514]={[5]=1,[6]=1,[45]=2}
 D.fixed[9515]={[5]=9,[7]=6}
 D.fixed[9516]={[5]=9,[7]=6}
-D.fixed[9517]={[5]=8}
+D.fixed[9517]={[5]=8,[45]=46}
 D.fixed[9518]={[4]=11}
 D.fixed[9519]={[4]=4,[6]=9}
 D.fixed[9520]={[3]=7}
 D.fixed[9521]={[4]=15,[7]=4}
-D.fixed[9522]={[7]=4,[41]=10,[42]=3}
-D.fixed[9527]={[5]=17,[7]=6}
+D.fixed[9522]={[7]=4,[41]=10,[42]=3,[50]=40}
+D.fixed[9527]={[5]=17,[7]=6,[45]=40}
 D.fixed[9531]={[4]=5,[5]=8,[7]=10}
 D.fixed[9533]={[3]=14,[7]=5}
 D.fixed[9534]={[6]=22,[41]=29,[42]=10}
@@ -4590,16 +6020,16 @@ D.fixed[9588]={[7]=10,[12]=3}
 D.fixed[9598]={[7]=1}
 D.fixed[9599]={[7]=1}
 D.fixed[9602]={[7]=1}
-D.fixed[9603]={[7]=1}
+D.fixed[9603]={[7]=1,[45]=2}
 D.fixed[9604]={[5]=12}
 D.fixed[9605]={[5]=3,[6]=5,[41]=6,[42]=2}
 D.fixed[9607]={[12]=3}
 D.fixed[9608]={[6]=4}
-D.fixed[9609]={[6]=6,[45]=5}
+D.fixed[9609]={[6]=6,[45]=5,[50]=40}
 D.fixed[9622]={[7]=3,[45]=7}
 D.fixed[9623]={[6]=12,[7]=7,[41]=26,[42]=9}
 D.fixed[9624]={[3]=18,[4]=3,[7]=6}
-D.fixed[9625]={[4]=12,[12]=5}
+D.fixed[9625]={[4]=12,[12]=5,[50]=120}
 D.fixed[9626]={[4]=12,[7]=11}
 D.fixed[9627]={[7]=7,[41]=14,[42]=5}
 D.fixed[9630]={[3]=11,[7]=6}
@@ -4613,6 +6043,7 @@ D.fixed[9637]={[3]=9,[4]=10}
 D.fixed[9638]={[5]=10,[7]=4}
 D.fixed[9640]={[38]=14}
 D.fixed[9641]={[7]=14,[46]=8}
+D.fixed[9642]={[50]=120}
 D.fixed[9643]={[4]=5,[15]=10}
 D.fixed[9644]={[3]=3,[6]=11}
 D.fixed[9645]={[5]=2,[6]=11,[7]=7}
@@ -4639,7 +6070,7 @@ D.fixed[9678]={[7]=18}
 D.fixed[9679]={[4]=15,[7]=6}
 D.fixed[9680]={[3]=6,[7]=3}
 D.fixed[9682]={[5]=12,[7]=3}
-D.fixed[9683]={[5]=18,[7]=7}
+D.fixed[9683]={[5]=18,[7]=7,[45]=42}
 D.fixed[9684]={[3]=9}
 D.fixed[9685]={[4]=15,[7]=14}
 D.fixed[9686]={[7]=9}
@@ -4710,6 +6141,7 @@ D.fixed[10410]={[3]=9,[4]=5,[7]=4}
 D.fixed[10411]={[3]=6,[7]=6}
 D.fixed[10412]={[3]=3,[7]=5}
 D.fixed[10413]={[3]=6,[4]=4}
+D.fixed[10418]={[50]=100}
 D.fixed[10421]={[7]=1}
 D.fixed[10423]={[4]=7,[6]=6,[7]=6}
 D.fixed[10461]={[5]=8,[6]=4,[88]=4}
@@ -4809,6 +6241,7 @@ D.fixed[10779]={[12]=4,[46]=11,[54]=15}
 D.fixed[10780]={[4]=6,[7]=9}
 D.fixed[10781]={[3]=4,[7]=17,[12]=7}
 D.fixed[10782]={[7]=15,[45]=17}
+D.fixed[10783]={[50]=80}
 D.fixed[10784]={[38]=22}
 D.fixed[10787]={[133]=14}
 D.fixed[10795]={[12]=4}
@@ -4827,7 +6260,7 @@ D.fixed[10820]={[5]=3}
 D.fixed[10821]={[6]=2}
 D.fixed[10823]={[38]=22}
 D.fixed[10824]={[3]=1,[6]=10,[7]=7}
-D.fixed[10826]={[5]=5,[6]=18}
+D.fixed[10826]={[5]=5,[6]=18,[45]=40}
 D.fixed[10827]={[4]=11,[6]=15}
 D.fixed[10828]={[54]=5}
 D.fixed[10829]={[6]=15,[41]=13,[42]=4}
@@ -4838,10 +6271,11 @@ D.fixed[10837]={[4]=6,[31]=10}
 D.fixed[10838]={[6]=3,[7]=11,[31]=5}
 D.fixed[10842]={[6]=20,[7]=10,[31]=10,[45]=8}
 D.fixed[10843]={[6]=15,[7]=4,[41]=9,[42]=3}
-D.fixed[10844]={[6]=16,[7]=16}
+D.fixed[10844]={[6]=16,[7]=16,[45]=62}
 D.fixed[10845]={[3]=6,[7]=14,[12]=8,[13]=18}
 D.fixed[10846]={[3]=6,[4]=5,[5]=13,[7]=14}
 D.fixed[10919]={[45]=4,[112]=2}
+D.fixed[11118]={[50]=50}
 D.fixed[11120]={[4]=10}
 D.fixed[11123]={[6]=26,[7]=7,[41]=18,[42]=6}
 D.fixed[11124]={[3]=11,[5]=18,[6]=17}
@@ -4867,9 +6301,9 @@ D.fixed[11310]={[6]=10,[85]=14}
 D.fixed[11311]={[7]=14,[51]=4}
 D.fixed[11469]={[5]=9,[6]=3,[45]=5}
 D.fixed[11502]={[4]=10,[6]=9}
-D.fixed[11604]={[7]=12,[51]=19}
-D.fixed[11605]={[7]=10,[51]=10}
-D.fixed[11606]={[7]=13,[51]=12}
+D.fixed[11604]={[7]=12,[50]=200,[51]=19}
+D.fixed[11605]={[7]=10,[50]=100,[51]=10}
+D.fixed[11606]={[7]=13,[50]=130,[51]=12}
 D.fixed[11623]={[5]=6,[6]=6,[7]=5,[45]=14}
 D.fixed[11624]={[5]=13,[6]=6,[7]=6,[45]=14}
 D.fixed[11625]={[5]=9,[6]=3,[45]=6}
@@ -4877,21 +6311,21 @@ D.fixed[11626]={[3]=14,[4]=6,[6]=4}
 D.fixed[11627]={[3]=19,[5]=6,[7]=6}
 D.fixed[11628]={[4]=3,[38]=12,[131]=12}
 D.fixed[11629]={[3]=3,[38]=12,[131]=12}
-D.fixed[11631]={[4]=7,[7]=9}
+D.fixed[11631]={[4]=7,[7]=9,[50]=100}
 D.fixed[11632]={[4]=13,[5]=8,[7]=8,[45]=11}
 D.fixed[11633]={[4]=14,[5]=13,[7]=14,[45]=13}
 D.fixed[11634]={[5]=13,[7]=14,[41]=11,[42]=4,[43]=3}
 D.fixed[11662]={[5]=10,[7]=10,[31]=10,[45]=12}
 D.fixed[11665]={[5]=10,[6]=10,[7]=9,[45]=13}
-D.fixed[11669]={[7]=10,[12]=5}
+D.fixed[11669]={[7]=10,[12]=5,[50]=60}
 D.fixed[11675]={[3]=11,[4]=10,[7]=13,[54]=7}
-D.fixed[11677]={[6]=5,[7]=15}
+D.fixed[11677]={[6]=5,[7]=15,[50]=40}
 D.fixed[11678]={[3]=11,[4]=11,[7]=22,[54]=5}
 D.fixed[11679]={[3]=8,[5]=3,[7]=14}
 D.fixed[11685]={[4]=11,[5]=10,[7]=10,[45]=9}
 D.fixed[11686]={[4]=8,[7]=10,[12]=6,[38]=30}
 D.fixed[11702]={[3]=6,[4]=8,[7]=6}
-D.fixed[11703]={[4]=6,[7]=12,[12]=4}
+D.fixed[11703]={[4]=6,[7]=12,[12]=4,[50]=160}
 D.fixed[11722]={[4]=8,[5]=17,[6]=9,[7]=6}
 D.fixed[11726]={[3]=14,[4]=16,[7]=18,[32]=21}
 D.fixed[11728]={[3]=18,[4]=12,[7]=19,[46]=6}
@@ -4905,7 +6339,7 @@ D.fixed[11746]={[4]=18,[7]=18,[12]=8}
 D.fixed[11747]={[5]=4,[6]=16,[7]=5,[45]=20,[51]=10}
 D.fixed[11748]={[6]=3,[85]=13}
 D.fixed[11749]={[3]=13,[5]=13,[6]=6,[7]=13,[51]=10}
-D.fixed[11750]={[5]=12,[7]=10,[32]=14,[51]=10}
+D.fixed[11750]={[5]=12,[7]=10,[32]=14,[45]=60,[51]=10}
 D.fixed[11755]={[4]=6,[7]=7,[12]=3,[13]=12}
 D.fixed[11764]={[51]=10}
 D.fixed[11765]={[51]=10}
@@ -4913,13 +6347,13 @@ D.fixed[11766]={[51]=10}
 D.fixed[11767]={[51]=10}
 D.fixed[11782]={[5]=8,[7]=5,[87]=27}
 D.fixed[11783]={[5]=16,[6]=7,[41]=18,[42]=6,[52]=10}
-D.fixed[11784]={[5]=5,[7]=8,[31]=7}
+D.fixed[11784]={[5]=5,[7]=8,[31]=7,[45]=60}
 D.fixed[11785]={[7]=10,[55]=10,[56]=10}
-D.fixed[11786]={[7]=28}
-D.fixed[11787]={[7]=10,[13]=18}
+D.fixed[11786]={[7]=28,[50]=120}
+D.fixed[11787]={[7]=10,[13]=18,[50]=100}
 D.fixed[11802]={[4]=27,[6]=5,[7]=12}
 D.fixed[11803]={[4]=14}
-D.fixed[11805]={[4]=5}
+D.fixed[11805]={[4]=5,[50]=120}
 D.fixed[11807]={[5]=10,[6]=10,[7]=10,[85]=14}
 D.fixed[11808]={[7]=20,[51]=15}
 D.fixed[11809]={[4]=10,[7]=17}
@@ -4943,7 +6377,7 @@ D.fixed[11853]={[3]=3,[7]=1}
 D.fixed[11854]={[6]=6}
 D.fixed[11855]={[4]=2,[5]=2}
 D.fixed[11856]={[3]=6,[7]=3}
-D.fixed[11857]={[6]=17,[7]=4}
+D.fixed[11857]={[6]=17,[7]=4,[45]=38}
 D.fixed[11858]={[7]=8,[38]=10}
 D.fixed[11859]={[5]=4,[6]=8,[7]=3}
 D.fixed[11860]={[5]=4,[45]=5}
@@ -4980,17 +6414,17 @@ D.fixed[11916]={[4]=6,[6]=12,[7]=6}
 D.fixed[11917]={[5]=12,[6]=3,[7]=3}
 D.fixed[11918]={[3]=12,[5]=12}
 D.fixed[11919]={[4]=12,[7]=12}
-D.fixed[11921]={[7]=18,[31]=10,[32]=21}
-D.fixed[11922]={[7]=12,[46]=8}
+D.fixed[11921]={[7]=18,[31]=10,[32]=21,[50]=30}
+D.fixed[11922]={[7]=12,[45]=66,[46]=8}
 D.fixed[11924]={[5]=12,[6]=10,[7]=19,[45]=18,[47]=2}
 D.fixed[11925]={[3]=19,[4]=10,[7]=18,[54]=5}
 D.fixed[11926]={[4]=8,[7]=11,[32]=21}
-D.fixed[11927]={[12]=15,[15]=10}
+D.fixed[11927]={[12]=15,[15]=10,[50]=160}
 D.fixed[11928]={[5]=6,[6]=10,[7]=7,[41]=22,[42]=7}
 D.fixed[11929]={[5]=12,[6]=26,[88]=11}
 D.fixed[11930]={[3]=8,[7]=16}
 D.fixed[11931]={[7]=8,[14]=15,[32]=14,[38]=42}
-D.fixed[11932]={[6]=10,[7]=11,[43]=6,[52]=20}
+D.fixed[11932]={[6]=10,[7]=11,[41]=127,[42]=42,[43]=6,[52]=20}
 D.fixed[11933]={[7]=8,[38]=32}
 D.fixed[11934]={[52]=6,[56]=6}
 D.fixed[11935]={[7]=7,[41]=9,[42]=3,[51]=15}
@@ -5024,7 +6458,7 @@ D.fixed[12102]={[6]=6,[7]=10}
 D.fixed[12103]={[5]=7,[6]=7,[7]=7,[31]=13}
 D.fixed[12104]={[7]=22,[38]=20}
 D.fixed[12105]={[6]=13,[86]=29}
-D.fixed[12106]={[4]=13}
+D.fixed[12106]={[4]=13,[50]=200}
 D.fixed[12107]={[6]=20,[45]=15}
 D.fixed[12108]={[4]=8,[6]=12,[7]=10,[45]=14}
 D.fixed[12109]={[5]=15,[45]=9}
@@ -5039,7 +6473,7 @@ D.fixed[12247]={[7]=5}
 D.fixed[12248]={[3]=5}
 D.fixed[12249]={[4]=12}
 D.fixed[12251]={[4]=15}
-D.fixed[12252]={[124]=6}
+D.fixed[12252]={[50]=100,[124]=6}
 D.fixed[12253]={[7]=9}
 D.fixed[12254]={[7]=10}
 D.fixed[12255]={[5]=13,[6]=12}
@@ -5080,24 +6514,24 @@ D.fixed[12470]={[3]=17,[4]=6,[6]=3}
 D.fixed[12471]={[5]=7,[7]=8,[41]=20,[42]=7}
 D.fixed[12522]={[3]=2,[5]=2}
 D.fixed[12527]={[38]=10}
-D.fixed[12532]={[5]=17,[7]=20}
+D.fixed[12532]={[5]=17,[7]=20,[45]=64}
 D.fixed[12535]={[4]=10,[38]=14}
 D.fixed[12542]={[5]=13,[7]=13,[41]=26,[42]=9,[51]=10}
 D.fixed[12543]={[5]=7,[45]=18,[47]=2}
-D.fixed[12544]={[4]=6,[7]=7}
+D.fixed[12544]={[4]=6,[7]=7,[50]=150}
 D.fixed[12545]={[5]=7,[45]=18,[47]=2}
 D.fixed[12546]={[5]=15,[41]=11,[42]=4}
 D.fixed[12547]={[5]=10,[6]=8,[7]=12,[41]=22,[42]=7}
 D.fixed[12548]={[4]=7,[7]=8,[32]=14}
 D.fixed[12549]={[5]=20,[6]=9,[7]=5,[31]=10}
 D.fixed[12550]={[4]=14,[12]=5}
-D.fixed[12551]={[7]=6}
+D.fixed[12551]={[7]=6,[50]=150}
 D.fixed[12552]={[3]=15,[7]=3,[54]=6}
 D.fixed[12553]={[3]=21,[4]=5,[7]=8}
 D.fixed[12554]={[5]=13,[6]=12,[41]=31,[42]=10}
 D.fixed[12555]={[3]=13,[4]=14,[7]=8}
 D.fixed[12556]={[6]=7,[7]=10}
-D.fixed[12557]={[3]=9,[4]=8,[7]=16}
+D.fixed[12557]={[3]=9,[4]=8,[7]=16,[50]=90}
 D.fixed[12584]={[7]=7,[32]=14,[38]=28}
 D.fixed[12587]={[4]=15,[7]=17,[31]=5,[32]=21}
 D.fixed[12589]={[5]=17,[7]=10,[45]=9,[47]=3}
@@ -5125,7 +6559,7 @@ D.fixed[12626]={[5]=14,[41]=18,[42]=6,[54]=7}
 D.fixed[12628]={[7]=12}
 D.fixed[12631]={[51]=10}
 D.fixed[12632]={[7]=7,[31]=10,[45]=18}
-D.fixed[12633]={[5]=15,[6]=15,[41]=35,[42]=12}
+D.fixed[12633]={[5]=15,[6]=15,[41]=35,[42]=12,[50]=120}
 D.fixed[12634]={[6]=6,[7]=6,[38]=44}
 D.fixed[12636]={[6]=12,[41]=30,[42]=15}
 D.fixed[12637]={[4]=9,[5]=9,[7]=15,[12]=7}
@@ -5158,7 +6592,7 @@ D.fixed[12927]={[7]=10,[31]=15,[38]=24}
 D.fixed[12929]={[7]=8,[32]=14,[45]=6,[51]=7}
 D.fixed[12935]={[4]=13,[7]=16,[13]=24,[14]=6}
 D.fixed[12936]={[6]=7,[31]=10,[32]=14}
-D.fixed[12939]={[12]=7}
+D.fixed[12939]={[12]=7,[50]=100}
 D.fixed[12940]={[4]=4,[32]=14}
 D.fixed[12952]={[7]=20,[12]=9}
 D.fixed[12953]={[7]=17,[38]=38}
@@ -5169,7 +6603,7 @@ D.fixed[12965]={[5]=16,[6]=16,[7]=13,[45]=19}
 D.fixed[12966]={[4]=5,[7]=13,[31]=10,[54]=7}
 D.fixed[12967]={[7]=17,[12]=3,[56]=5}
 D.fixed[12968]={[5]=13,[52]=10,[87]=13}
-D.fixed[12970]={[7]=30}
+D.fixed[12970]={[7]=30,[50]=140}
 D.fixed[12975]={[4]=7,[7]=8}
 D.fixed[12976]={[4]=4,[7]=2}
 D.fixed[12977]={[5]=5,[6]=4,[7]=3}
@@ -5180,7 +6614,7 @@ D.fixed[12983]={[4]=4,[6]=5,[7]=8}
 D.fixed[12984]={[89]=6}
 D.fixed[12987]={[5]=7,[6]=6,[7]=4}
 D.fixed[12988]={[6]=10,[7]=4}
-D.fixed[12989]={[4]=10}
+D.fixed[12989]={[4]=10,[50]=60}
 D.fixed[12990]={[4]=4,[6]=2}
 D.fixed[12994]={[4]=8,[7]=3}
 D.fixed[12996]={[6]=6,[7]=2}
@@ -5202,7 +6636,7 @@ D.fixed[13011]={[5]=9,[6]=4}
 D.fixed[13012]={[3]=3,[4]=6,[7]=3}
 D.fixed[13013]={[5]=20,[45]=11}
 D.fixed[13014]={[3]=5,[7]=11}
-D.fixed[13015]={[4]=9}
+D.fixed[13015]={[4]=9,[50]=100}
 D.fixed[13017]={[38]=34,[128]=33}
 D.fixed[13018]={[4]=23,[31]=10}
 D.fixed[13019]={[5]=4,[125]=12}
@@ -5225,7 +6659,7 @@ D.fixed[13037]={[3]=4,[5]=4}
 D.fixed[13038]={[3]=7}
 D.fixed[13039]={[4]=3,[38]=14}
 D.fixed[13040]={[3]=9,[7]=4}
-D.fixed[13041]={[12]=9}
+D.fixed[13041]={[12]=9,[50]=40}
 D.fixed[13042]={[4]=8,[6]=10,[7]=15}
 D.fixed[13043]={[4]=10,[7]=24}
 D.fixed[13044]={[38]=52,[127]=48}
@@ -5254,7 +6688,7 @@ D.fixed[13074]={[4]=22,[12]=6}
 D.fixed[13075]={[3]=15,[4]=15,[6]=16,[7]=16}
 D.fixed[13076]={[3]=5,[4]=10,[7]=6}
 D.fixed[13077]={[3]=9,[4]=9,[5]=9,[6]=10,[7]=10}
-D.fixed[13079]={[4]=7}
+D.fixed[13079]={[4]=7,[50]=50}
 D.fixed[13080]={[5]=24,[6]=15,[7]=10,[56]=13}
 D.fixed[13081]={[3]=4,[4]=8,[7]=5}
 D.fixed[13082]={[5]=5,[6]=12}
@@ -5317,7 +6751,7 @@ D.fixed[13141]={[5]=11,[7]=7,[41]=15,[42]=5,[43]=3}
 D.fixed[13142]={[4]=14,[7]=18,[31]=10}
 D.fixed[13144]={[5]=17,[7]=7}
 D.fixed[13145]={[4]=12,[6]=5,[7]=5}
-D.fixed[13161]={[5]=25,[7]=12,[43]=6}
+D.fixed[13161]={[5]=25,[7]=12,[43]=6,[45]=70}
 D.fixed[13162]={[4]=11,[7]=15,[32]=14}
 D.fixed[13163]={[3]=9,[4]=20,[7]=11,[14]=15,[37]=10}
 D.fixed[13166]={[7]=21,[31]=5,[38]=20}
@@ -5350,11 +6784,12 @@ D.fixed[13243]={[7]=11}
 D.fixed[13244]={[5]=10,[7]=14,[41]=22,[42]=7,[43]=4}
 D.fixed[13245]={[12]=5}
 D.fixed[13246]={[38]=14,[128]=12}
-D.fixed[13249]={[5]=30,[6]=10,[7]=6,[136]=11}
-D.fixed[13252]={[3]=14,[4]=13}
+D.fixed[13249]={[5]=30,[6]=10,[7]=6,[41]=135,[42]=45,[136]=11}
+D.fixed[13252]={[3]=14,[4]=13,[50]=120}
 D.fixed[13253]={[5]=9,[6]=8,[45]=23}
 D.fixed[13255]={[83]=1}
 D.fixed[13257]={[4]=12,[5]=14,[7]=12}
+D.fixed[13258]={[50]=100}
 D.fixed[13259]={[3]=10,[4]=10,[7]=19}
 D.fixed[13260]={[3]=12,[6]=16,[13]=12}
 D.fixed[13261]={[5]=11,[7]=5,[54]=4,[88]=14}
@@ -5371,12 +6806,12 @@ D.fixed[13349]={[7]=5,[54]=13,[88]=88}
 D.fixed[13353]={[5]=15,[6]=10,[7]=8,[88]=16}
 D.fixed[13358]={[3]=23,[7]=10}
 D.fixed[13359]={[6]=-10,[7]=25,[32]=14,[38]=40}
-D.fixed[13360]={[5]=10,[6]=7,[7]=6}
+D.fixed[13360]={[5]=10,[6]=7,[7]=6,[41]=135,[42]=45}
 D.fixed[13368]={[38]=30}
 D.fixed[13369]={[6]=5,[51]=13,[85]=29}
 D.fixed[13371]={[51]=10}
 D.fixed[13372]={[4]=29,[7]=12}
-D.fixed[13373]={[3]=3,[4]=6,[7]=16}
+D.fixed[13373]={[3]=3,[4]=6,[7]=16,[50]=40}
 D.fixed[13374]={[5]=22,[31]=10}
 D.fixed[13375]={[4]=14,[15]=6}
 D.fixed[13376]={[5]=16,[7]=5,[45]=5}
@@ -5397,7 +6832,7 @@ D.fixed[13392]={[5]=3,[6]=12,[7]=6,[45]=13}
 D.fixed[13394]={[4]=19,[7]=20,[12]=6,[52]=10}
 D.fixed[13395]={[5]=5,[7]=10,[38]=42}
 D.fixed[13396]={[54]=3,[88]=14}
-D.fixed[13397]={[3]=8,[4]=7,[7]=14}
+D.fixed[13397]={[3]=8,[4]=7,[7]=14,[50]=50}
 D.fixed[13398]={[5]=10,[7]=10,[45]=12,[47]=2,[54]=10}
 D.fixed[13400]={[4]=7,[7]=8,[32]=14}
 D.fixed[13402]={[3]=18,[5]=10,[7]=11}
@@ -5409,7 +6844,7 @@ D.fixed[13473]={[54]=13}
 D.fixed[13474]={[7]=8}
 D.fixed[13475]={[7]=13}
 D.fixed[13498]={[4]=25,[7]=12,[37]=10}
-D.fixed[13502]={[3]=10,[4]=11,[7]=10}
+D.fixed[13502]={[3]=10,[4]=11,[7]=10,[50]=150}
 D.fixed[13503]={[6]=4}
 D.fixed[13524]={[31]=10,[51]=10,[54]=10}
 D.fixed[13525]={[5]=12,[41]=18,[42]=6,[54]=20}
@@ -5442,12 +6877,12 @@ D.fixed[13869]={[5]=11,[87]=24}
 D.fixed[13870]={[5]=6,[87]=21}
 D.fixed[13871]={[6]=12,[87]=26}
 D.fixed[13936]={[5]=20,[6]=13,[45]=23}
-D.fixed[13937]={[6]=20,[7]=30}
+D.fixed[13937]={[6]=20,[7]=30,[45]=90}
 D.fixed[13938]={[5]=5,[45]=11}
 D.fixed[13944]={[4]=12,[7]=12,[32]=28}
 D.fixed[13951]={[3]=7,[7]=17,[31]=3}
 D.fixed[13954]={[41]=38,[42]=12,[43]=5,[136]=21}
-D.fixed[13955]={[12]=7}
+D.fixed[13955]={[12]=7,[50]=180}
 D.fixed[13956]={[5]=19,[7]=10,[31]=10}
 D.fixed[13957]={[4]=10,[7]=12,[32]=14,[128]=18}
 D.fixed[13958]={[6]=15,[41]=20,[42]=7}
@@ -5456,7 +6891,7 @@ D.fixed[13960]={[6]=10,[7]=10,[41]=22,[42]=7}
 D.fixed[13961]={[5]=19,[45]=15,[56]=5}
 D.fixed[13962]={[7]=6,[12]=6,[13]=12,[32]=14}
 D.fixed[13963]={[3]=9,[7]=15,[31]=15}
-D.fixed[13964]={[5]=8,[47]=4}
+D.fixed[13964]={[5]=8,[45]=72,[47]=4}
 D.fixed[13966]={[13]=12}
 D.fixed[13967]={[3]=20,[5]=4,[31]=10}
 D.fixed[13969]={[5]=7,[7]=6,[41]=29,[42]=10,[43]=3}
@@ -5672,8 +7107,8 @@ D.fixed[14633]={[5]=11,[6]=9,[7]=17,[45]=9}
 D.fixed[14636]={[7]=12,[13]=6,[38]=40}
 D.fixed[14637]={[7]=10,[13]=6,[38]=60}
 D.fixed[14638]={[7]=18,[13]=6,[38]=52}
-D.fixed[14640]={[7]=9,[38]=44}
-D.fixed[14641]={[7]=20,[38]=24}
+D.fixed[14640]={[7]=9,[38]=44,[50]=30}
+D.fixed[14641]={[7]=20,[38]=24,[50]=40}
 D.fixed[14652]={[3]=10,[4]=4,[7]=7}
 D.fixed[14653]={[3]=13,[7]=3}
 D.fixed[14654]={[3]=6,[5]=1,[7]=7}
@@ -5895,7 +7330,7 @@ D.fixed[15108]={[5]=5,[88]=14}
 D.fixed[15109]={[7]=14,[85]=34,[88]=34}
 D.fixed[15119]={[3]=9,[5]=15,[6]=10}
 D.fixed[15138]={[7]=7,[51]=16}
-D.fixed[15141]={[3]=15,[4]=15,[5]=14,[6]=14,[7]=15,[32]=14,[51]=9}
+D.fixed[15141]={[3]=15,[4]=15,[5]=14,[6]=14,[7]=15,[32]=14,[50]=150,[51]=9}
 D.fixed[15200]={[6]=4,[7]=9}
 D.fixed[15202]={[3]=4,[6]=2,[7]=1}
 D.fixed[15203]={[4]=3,[6]=1,[7]=3}
@@ -5909,7 +7344,7 @@ D.fixed[15286]={[7]=4}
 D.fixed[15322]={[6]=5}
 D.fixed[15335]={[7]=1}
 D.fixed[15396]={[7]=1}
-D.fixed[15397]={[5]=2,[7]=2}
+D.fixed[15397]={[5]=2,[7]=2,[45]=6}
 D.fixed[15399]={[5]=2}
 D.fixed[15401]={[5]=2}
 D.fixed[15402]={[4]=2}
@@ -5918,11 +7353,11 @@ D.fixed[15404]={[3]=2,[7]=3}
 D.fixed[15405]={[5]=2,[7]=2}
 D.fixed[15406]={[7]=3}
 D.fixed[15411]={[32]=14,[38]=26}
-D.fixed[15413]={[4]=9,[7]=22,[12]=10}
+D.fixed[15413]={[4]=9,[7]=22,[12]=10,[50]=150}
 D.fixed[15421]={[5]=10,[6]=7,[7]=7,[45]=12}
 D.fixed[15424]={[6]=6,[7]=6}
-D.fixed[15443]={[7]=4}
-D.fixed[15444]={[3]=6,[5]=6}
+D.fixed[15443]={[7]=4,[41]=33,[42]=11}
+D.fixed[15444]={[3]=6,[5]=6,[45]=18}
 D.fixed[15445]={[4]=3,[6]=3}
 D.fixed[15449]={[5]=3,[7]=3}
 D.fixed[15450]={[6]=3,[7]=3}
@@ -5976,7 +7411,7 @@ D.fixed[15796]={[5]=4,[7]=12}
 D.fixed[15797]={[4]=2,[7]=13}
 D.fixed[15799]={[6]=5,[7]=12}
 D.fixed[15800]={[7]=11}
-D.fixed[15801]={[5]=11}
+D.fixed[15801]={[5]=11,[45]=50}
 D.fixed[15802]={[5]=14,[6]=13,[41]=24,[42]=8}
 D.fixed[15804]={[3]=6,[5]=6,[6]=6,[7]=7}
 D.fixed[15805]={[5]=11,[6]=10,[41]=22,[42]=7}
@@ -5989,8 +7424,8 @@ D.fixed[15823]={[4]=18}
 D.fixed[15824]={[5]=20,[6]=10,[45]=10}
 D.fixed[15825]={[3]=18,[4]=4,[6]=15}
 D.fixed[15827]={[7]=23,[41]=15,[42]=5}
-D.fixed[15854]={[5]=12,[6]=29}
-D.fixed[15855]={[7]=9}
+D.fixed[15854]={[5]=12,[6]=29,[45]=68}
+D.fixed[15855]={[7]=9,[50]=150}
 D.fixed[15856]={[5]=10,[7]=8,[45]=12}
 D.fixed[15857]={[51]=10,[52]=10,[56]=10}
 D.fixed[15858]={[6]=14,[41]=20,[42]=7,[43]=2}
@@ -5998,7 +7433,7 @@ D.fixed[15859]={[6]=13,[7]=8,[45]=9}
 D.fixed[15860]={[4]=4,[32]=7,[96]=1}
 D.fixed[15861]={[3]=14,[4]=4,[7]=12}
 D.fixed[15862]={[38]=20}
-D.fixed[15863]={[5]=8,[6]=5}
+D.fixed[15863]={[5]=8,[6]=5,[45]=46}
 D.fixed[15864]={[7]=6,[45]=7}
 D.fixed[15865]={[5]=6,[45]=5}
 D.fixed[15866]={[5]=1,[6]=1}
@@ -6047,8 +7482,8 @@ D.fixed[16315]={[3]=4,[4]=4,[5]=4,[6]=4,[7]=4}
 D.fixed[16335]={[6]=7,[7]=17}
 D.fixed[16336]={[3]=6,[4]=6,[5]=6,[6]=6,[7]=6}
 D.fixed[16337]={[3]=8,[4]=8,[5]=8,[6]=8,[7]=8}
-D.fixed[16341]={[7]=14}
-D.fixed[16342]={[7]=17}
+D.fixed[16341]={[7]=14,[50]=60}
+D.fixed[16342]={[7]=17,[50]=70}
 D.fixed[16345]={[7]=7,[32]=14,[38]=28}
 D.fixed[16367]={[5]=17,[6]=10,[7]=10}
 D.fixed[16369]={[5]=15,[7]=16,[45]=12}
@@ -6098,38 +7533,38 @@ D.fixed[16433]={[3]=8,[4]=9,[7]=25,[32]=14}
 D.fixed[16434]={[3]=8,[4]=9,[7]=31}
 D.fixed[16435]={[4]=7,[7]=13,[32]=28}
 D.fixed[16436]={[3]=12,[4]=12,[5]=7,[6]=5,[7]=12}
-D.fixed[16437]={[5]=14,[6]=6,[7]=23,[31]=10,[45]=21}
+D.fixed[16437]={[5]=14,[6]=6,[7]=23,[31]=10,[45]=21,[50]=40}
 D.fixed[16438]={[5]=19,[6]=10,[7]=10}
 D.fixed[16439]={[5]=23,[6]=15,[7]=15}
-D.fixed[16440]={[5]=12,[6]=5,[7]=22,[45]=27}
-D.fixed[16441]={[5]=17,[6]=6,[7]=28,[32]=14,[45]=33}
-D.fixed[16442]={[5]=20,[6]=10,[7]=26,[32]=14,[45]=30}
-D.fixed[16443]={[5]=17,[6]=6,[7]=28,[32]=14,[45]=33}
-D.fixed[16444]={[5]=15,[6]=5,[7]=21,[45]=25,[47]=3}
+D.fixed[16440]={[5]=12,[6]=5,[7]=22,[45]=27,[50]=40}
+D.fixed[16441]={[5]=17,[6]=6,[7]=28,[32]=14,[45]=33,[50]=70}
+D.fixed[16442]={[5]=20,[6]=10,[7]=26,[32]=14,[45]=30,[50]=60}
+D.fixed[16443]={[5]=17,[6]=6,[7]=28,[32]=14,[45]=33,[50]=70}
+D.fixed[16444]={[5]=15,[6]=5,[7]=21,[45]=25,[47]=3,[50]=50}
 D.fixed[16445]={[5]=19,[6]=10,[7]=10}
-D.fixed[16446]={[3]=22,[7]=25}
+D.fixed[16446]={[3]=22,[7]=25,[50]=40}
 D.fixed[16447]={[5]=25,[6]=10,[7]=18}
-D.fixed[16448]={[3]=19,[4]=20,[7]=15,[45]=12}
-D.fixed[16449]={[3]=14,[4]=14,[5]=11,[6]=11,[7]=13,[45]=18}
-D.fixed[16450]={[3]=18,[4]=24,[5]=15,[6]=13,[7]=18,[32]=14}
-D.fixed[16451]={[3]=19,[4]=20,[5]=15,[6]=7,[7]=19,[32]=14,[45]=18}
-D.fixed[16452]={[3]=14,[4]=25,[5]=13,[7]=19,[32]=14,[45]=21}
-D.fixed[16453]={[3]=26,[7]=31,[31]=10,[32]=14}
-D.fixed[16454]={[3]=20,[7]=23,[32]=14}
-D.fixed[16455]={[3]=27,[7]=31,[31]=10,[32]=14}
-D.fixed[16456]={[3]=27,[7]=27,[31]=20,[32]=14}
-D.fixed[16457]={[3]=21,[7]=27,[31]=10}
+D.fixed[16448]={[3]=19,[4]=20,[7]=15,[45]=12,[50]=40}
+D.fixed[16449]={[3]=14,[4]=14,[5]=11,[6]=11,[7]=13,[45]=18,[50]=50}
+D.fixed[16450]={[3]=18,[4]=24,[5]=15,[6]=13,[7]=18,[32]=14,[50]=30}
+D.fixed[16451]={[3]=19,[4]=20,[5]=15,[6]=7,[7]=19,[32]=14,[45]=18,[50]=30}
+D.fixed[16452]={[3]=14,[4]=25,[5]=13,[7]=19,[32]=14,[45]=21,[50]=40}
+D.fixed[16453]={[3]=26,[7]=31,[31]=10,[32]=14,[50]=40}
+D.fixed[16454]={[3]=20,[7]=23,[32]=14,[50]=60}
+D.fixed[16455]={[3]=27,[7]=31,[31]=10,[32]=14,[50]=50}
+D.fixed[16456]={[3]=27,[7]=27,[31]=20,[32]=14,[50]=50}
+D.fixed[16457]={[3]=21,[7]=27,[31]=10,[50]=50}
 D.fixed[16458]={[3]=15,[4]=26,[7]=11}
-D.fixed[16459]={[3]=11,[4]=18,[5]=10,[6]=10,[7]=14,[45]=16}
+D.fixed[16459]={[3]=11,[4]=18,[5]=10,[6]=10,[7]=14,[45]=16,[50]=30}
 D.fixed[16460]={[3]=19,[4]=10,[7]=10}
 D.fixed[16461]={[3]=20,[5]=7,[7]=10}
-D.fixed[16462]={[3]=26,[5]=9,[7]=20,[31]=10}
-D.fixed[16463]={[3]=21,[5]=4,[7]=20,[32]=14}
+D.fixed[16462]={[3]=26,[5]=9,[7]=20,[31]=10,[50]=50}
+D.fixed[16463]={[3]=21,[5]=4,[7]=20,[32]=14,[50]=40}
 D.fixed[16464]={[3]=18,[4]=5,[5]=18,[7]=18}
-D.fixed[16465]={[3]=34,[5]=12,[7]=28,[32]=14}
-D.fixed[16466]={[3]=34,[5]=12,[7]=28,[32]=14}
-D.fixed[16467]={[3]=34,[5]=12,[7]=27,[32]=14}
-D.fixed[16468]={[3]=26,[5]=10,[7]=21,[31]=10}
+D.fixed[16465]={[3]=34,[5]=12,[7]=28,[32]=14,[50]=50}
+D.fixed[16466]={[3]=34,[5]=12,[7]=28,[32]=14,[50]=50}
+D.fixed[16467]={[3]=34,[5]=12,[7]=27,[32]=14,[50]=50}
+D.fixed[16468]={[3]=26,[5]=10,[7]=21,[31]=10,[50]=50}
 D.fixed[16469]={[4]=14,[5]=4,[7]=19}
 D.fixed[16470]={[3]=8,[4]=8,[5]=16,[6]=16,[7]=16}
 D.fixed[16471]={[4]=18,[5]=16,[7]=17,[32]=14}
@@ -6138,14 +7573,14 @@ D.fixed[16473]={[4]=21,[5]=20,[7]=21,[32]=14,[43]=5,[45]=25}
 D.fixed[16474]={[4]=21,[5]=20,[7]=21,[32]=14,[43]=5,[45]=25}
 D.fixed[16475]={[4]=20,[5]=17,[7]=20,[32]=14,[45]=27}
 D.fixed[16476]={[4]=16,[5]=15,[7]=16,[43]=6,[45]=19}
-D.fixed[16477]={[3]=14,[4]=16,[7]=33,[32]=14}
-D.fixed[16478]={[4]=28,[7]=34,[32]=14}
-D.fixed[16479]={[4]=20,[7]=28,[31]=10,[32]=28}
+D.fixed[16477]={[3]=14,[4]=16,[7]=33,[32]=14,[50]=40}
+D.fixed[16478]={[4]=28,[7]=34,[32]=14,[50]=40}
+D.fixed[16479]={[4]=20,[7]=28,[31]=10,[32]=28,[50]=40}
 D.fixed[16480]={[3]=16,[4]=18,[7]=23,[31]=10}
 D.fixed[16481]={[3]=7,[4]=17,[7]=17}
 D.fixed[16482]={[3]=12,[4]=25,[7]=15}
-D.fixed[16483]={[3]=12,[4]=18,[7]=24,[31]=10}
-D.fixed[16484]={[4]=20,[7]=23,[32]=14}
+D.fixed[16483]={[3]=12,[4]=18,[7]=24,[31]=10,[50]=40}
+D.fixed[16484]={[4]=20,[7]=23,[32]=14,[50]=30}
 D.fixed[16485]={[5]=15,[7]=16,[45]=12}
 D.fixed[16486]={[5]=7,[7]=17}
 D.fixed[16487]={[7]=11,[45]=21}
@@ -6193,48 +7628,48 @@ D.fixed[16529]={[3]=14,[5]=9,[7]=15}
 D.fixed[16530]={[3]=11,[7]=18}
 D.fixed[16531]={[3]=10,[7]=17,[13]=12}
 D.fixed[16532]={[5]=7,[7]=17}
-D.fixed[16533]={[5]=17,[6]=6,[7]=28,[32]=14,[45]=33}
-D.fixed[16534]={[5]=20,[6]=10,[7]=26,[32]=14,[45]=30}
-D.fixed[16535]={[5]=17,[6]=6,[7]=28,[32]=14,[45]=33}
-D.fixed[16536]={[5]=15,[6]=5,[7]=21,[45]=25,[47]=3}
+D.fixed[16533]={[5]=17,[6]=6,[7]=28,[32]=14,[45]=33,[50]=70}
+D.fixed[16534]={[5]=20,[6]=10,[7]=26,[32]=14,[45]=30,[50]=60}
+D.fixed[16535]={[5]=17,[6]=6,[7]=28,[32]=14,[45]=33,[50]=70}
+D.fixed[16536]={[5]=15,[6]=5,[7]=21,[45]=25,[47]=3,[50]=50}
 D.fixed[16537]={[5]=23,[6]=15,[7]=15}
 D.fixed[16538]={[5]=19,[6]=10,[7]=10}
-D.fixed[16539]={[5]=14,[6]=6,[7]=23,[31]=10,[45]=21}
-D.fixed[16540]={[5]=12,[6]=5,[7]=22,[45]=27}
-D.fixed[16541]={[3]=14,[4]=16,[7]=33,[32]=14}
-D.fixed[16542]={[4]=28,[7]=34,[32]=14}
-D.fixed[16543]={[4]=20,[7]=28,[31]=10,[32]=28}
+D.fixed[16539]={[5]=14,[6]=6,[7]=23,[31]=10,[45]=21,[50]=40}
+D.fixed[16540]={[5]=12,[6]=5,[7]=22,[45]=27,[50]=40}
+D.fixed[16541]={[3]=14,[4]=16,[7]=33,[32]=14,[50]=40}
+D.fixed[16542]={[4]=28,[7]=34,[32]=14,[50]=40}
+D.fixed[16543]={[4]=20,[7]=28,[31]=10,[32]=28,[50]=40}
 D.fixed[16544]={[3]=16,[4]=18,[7]=23,[31]=10}
-D.fixed[16545]={[3]=12,[4]=18,[7]=24,[31]=10}
+D.fixed[16545]={[3]=12,[4]=18,[7]=24,[31]=10,[50]=40}
 D.fixed[16546]={[3]=7,[4]=17,[7]=17}
 D.fixed[16547]={[3]=12,[4]=25,[7]=15}
-D.fixed[16548]={[4]=20,[7]=23,[32]=14}
-D.fixed[16549]={[3]=14,[4]=25,[5]=13,[7]=19,[32]=14,[45]=21}
-D.fixed[16550]={[3]=19,[4]=20,[5]=15,[6]=7,[7]=19,[32]=14,[45]=18}
-D.fixed[16551]={[3]=14,[4]=14,[5]=11,[6]=11,[7]=13,[45]=18}
-D.fixed[16552]={[3]=18,[4]=24,[5]=15,[6]=13,[7]=18,[32]=14}
+D.fixed[16548]={[4]=20,[7]=23,[32]=14,[50]=30}
+D.fixed[16549]={[3]=14,[4]=25,[5]=13,[7]=19,[32]=14,[45]=21,[50]=40}
+D.fixed[16550]={[3]=19,[4]=20,[5]=15,[6]=7,[7]=19,[32]=14,[45]=18,[50]=30}
+D.fixed[16551]={[3]=14,[4]=14,[5]=11,[6]=11,[7]=13,[45]=18,[50]=50}
+D.fixed[16552]={[3]=18,[4]=24,[5]=15,[6]=13,[7]=18,[32]=14,[50]=30}
 D.fixed[16553]={[5]=19,[6]=10,[7]=10}
-D.fixed[16554]={[3]=11,[4]=18,[5]=10,[6]=10,[7]=14,[45]=16}
-D.fixed[16555]={[3]=19,[4]=20,[7]=15,[45]=12}
+D.fixed[16554]={[3]=11,[4]=18,[5]=10,[6]=10,[7]=14,[45]=16,[50]=30}
+D.fixed[16555]={[3]=19,[4]=20,[7]=15,[45]=12,[50]=40}
 D.fixed[16556]={[5]=25,[6]=10,[7]=18}
 D.fixed[16557]={[3]=15,[4]=26,[7]=11}
-D.fixed[16558]={[3]=22,[7]=25}
+D.fixed[16558]={[3]=22,[7]=25,[50]=40}
 D.fixed[16559]={[3]=19,[4]=10,[7]=10}
-D.fixed[16560]={[3]=20,[7]=23,[32]=14}
-D.fixed[16561]={[3]=27,[7]=31,[31]=10,[32]=14}
-D.fixed[16562]={[3]=21,[7]=27,[31]=10}
-D.fixed[16563]={[3]=26,[7]=31,[31]=10,[32]=14}
-D.fixed[16564]={[3]=27,[7]=27,[31]=20,[32]=14}
-D.fixed[16565]={[3]=34,[5]=12,[7]=28,[32]=14}
-D.fixed[16566]={[3]=34,[5]=12,[7]=28,[32]=14}
-D.fixed[16567]={[3]=34,[5]=12,[7]=27,[32]=14}
-D.fixed[16568]={[3]=26,[5]=10,[7]=21,[31]=10}
-D.fixed[16569]={[3]=26,[5]=9,[7]=20,[31]=10}
+D.fixed[16560]={[3]=20,[7]=23,[32]=14,[50]=60}
+D.fixed[16561]={[3]=27,[7]=31,[31]=10,[32]=14,[50]=50}
+D.fixed[16562]={[3]=21,[7]=27,[31]=10,[50]=50}
+D.fixed[16563]={[3]=26,[7]=31,[31]=10,[32]=14,[50]=40}
+D.fixed[16564]={[3]=27,[7]=27,[31]=20,[32]=14,[50]=50}
+D.fixed[16565]={[3]=34,[5]=12,[7]=28,[32]=14,[50]=50}
+D.fixed[16566]={[3]=34,[5]=12,[7]=28,[32]=14,[50]=50}
+D.fixed[16567]={[3]=34,[5]=12,[7]=27,[32]=14,[50]=50}
+D.fixed[16568]={[3]=26,[5]=10,[7]=21,[31]=10,[50]=50}
+D.fixed[16569]={[3]=26,[5]=9,[7]=20,[31]=10,[50]=50}
 D.fixed[16570]={[3]=20,[5]=7,[7]=10}
-D.fixed[16571]={[3]=21,[5]=4,[7]=20,[32]=14}
+D.fixed[16571]={[3]=21,[5]=4,[7]=20,[32]=14,[50]=40}
 D.fixed[16572]={[3]=18,[4]=5,[5]=18,[7]=18}
 D.fixed[16573]={[5]=17,[7]=18,[43]=5,[45]=20}
-D.fixed[16574]={[4]=17,[5]=17,[7]=18,[32]=14}
+D.fixed[16574]={[4]=17,[5]=17,[7]=18,[32]=14,[50]=70}
 D.fixed[16575]={[4]=5,[5]=25,[6]=10,[7]=15}
 D.fixed[16576]={[5]=10,[6]=10,[7]=19}
 D.fixed[16577]={[4]=9,[5]=20,[7]=35,[32]=14,[45]=9}
@@ -6338,10 +7773,10 @@ D.fixed[16794]={[3]=3,[4]=5,[7]=5}
 D.fixed[16873]={[5]=7,[6]=4,[7]=5}
 D.fixed[16886]={[38]=16}
 D.fixed[16887]={[5]=8,[7]=4}
-D.fixed[16889]={[5]=7,[7]=3}
+D.fixed[16889]={[5]=7,[7]=3,[45]=16}
 D.fixed[16890]={[3]=2,[4]=2}
 D.fixed[16891]={[7]=3}
-D.fixed[16894]={[5]=5,[7]=4}
+D.fixed[16894]={[5]=5,[7]=4,[45]=14}
 D.fixed[16975]={[7]=4,[45]=11}
 D.fixed[16977]={[3]=8,[7]=6}
 D.fixed[16978]={[4]=10,[7]=3}
@@ -6368,15 +7803,15 @@ D.fixed[16999]={[5]=10,[6]=8,[7]=10}
 D.fixed[17000]={[54]=10,[56]=10}
 D.fixed[17001]={[51]=13,[52]=13}
 D.fixed[17003]={[5]=9,[6]=3,[7]=4}
-D.fixed[17004]={[5]=15,[7]=20}
+D.fixed[17004]={[5]=15,[7]=20,[45]=54}
 D.fixed[17005]={[3]=7,[7]=6}
 D.fixed[17006]={[3]=3,[4]=5,[7]=7}
 D.fixed[17007]={[4]=20,[5]=7,[7]=11,[45]=9}
-D.fixed[17013]={[7]=14,[51]=30}
-D.fixed[17014]={[7]=7,[51]=18}
+D.fixed[17013]={[7]=14,[50]=180,[51]=30}
+D.fixed[17014]={[7]=7,[50]=100,[51]=18}
 D.fixed[17015]={[7]=10,[51]=6}
 D.fixed[17016]={[4]=10,[51]=6}
-D.fixed[17039]={[5]=5,[7]=3}
+D.fixed[17039]={[5]=5,[7]=3,[45]=30}
 D.fixed[17042]={[4]=3,[7]=4}
 D.fixed[17043]={[5]=7,[6]=7,[45]=11}
 D.fixed[17044]={[7]=10,[38]=30}
@@ -6409,22 +7844,22 @@ D.fixed[17574]={[5]=17,[6]=10,[7]=10}
 D.fixed[17575]={[5]=7,[6]=3,[7]=15}
 D.fixed[17576]={[5]=15,[7]=16,[45]=12}
 D.fixed[17577]={[7]=11,[45]=21}
-D.fixed[17578]={[5]=24,[7]=30,[45]=32}
-D.fixed[17579]={[5]=19,[7]=28,[45]=37}
-D.fixed[17580]={[5]=17,[7]=24,[45]=25}
-D.fixed[17581]={[5]=24,[7]=30,[45]=32}
+D.fixed[17578]={[5]=24,[7]=30,[45]=32,[50]=40}
+D.fixed[17579]={[5]=19,[7]=28,[45]=37,[50]=40}
+D.fixed[17580]={[5]=17,[7]=24,[45]=25,[50]=30}
+D.fixed[17581]={[5]=24,[7]=30,[45]=32,[50]=40}
 D.fixed[17582]={[5]=19,[6]=10,[7]=10}
-D.fixed[17583]={[5]=13,[7]=22,[45]=26}
+D.fixed[17583]={[5]=13,[7]=22,[45]=26,[50]=60}
 D.fixed[17584]={[5]=6,[7]=20,[45]=30}
 D.fixed[17585]={[5]=23,[6]=15,[7]=15}
-D.fixed[17586]={[5]=13,[7]=22,[45]=26}
+D.fixed[17586]={[5]=13,[7]=22,[45]=26,[50]=60}
 D.fixed[17587]={[5]=19,[6]=10,[7]=10}
 D.fixed[17588]={[5]=6,[7]=20,[45]=30}
 D.fixed[17589]={[5]=23,[6]=15,[7]=15}
-D.fixed[17590]={[5]=17,[7]=24,[45]=25}
-D.fixed[17591]={[5]=24,[7]=30,[45]=32}
-D.fixed[17592]={[5]=24,[7]=30,[45]=32}
-D.fixed[17593]={[5]=19,[7]=28,[45]=37}
+D.fixed[17590]={[5]=17,[7]=24,[45]=25,[50]=30}
+D.fixed[17591]={[5]=24,[7]=30,[45]=32,[50]=40}
+D.fixed[17592]={[5]=24,[7]=30,[45]=32,[50]=40}
+D.fixed[17593]={[5]=19,[7]=28,[45]=37,[50]=40}
 D.fixed[17594]={[5]=15,[7]=16,[45]=12}
 D.fixed[17595]={[5]=7,[6]=3,[7]=15}
 D.fixed[17596]={[7]=11,[45]=21}
@@ -6433,13 +7868,13 @@ D.fixed[17598]={[5]=20,[7]=20,[45]=16}
 D.fixed[17599]={[5]=13,[6]=16,[7]=16,[45]=19}
 D.fixed[17600]={[5]=20,[7]=20,[45]=16}
 D.fixed[17601]={[5]=15,[7]=16,[45]=12}
-D.fixed[17602]={[5]=28,[7]=30,[43]=4,[45]=33}
-D.fixed[17603]={[5]=21,[7]=30,[43]=4,[45]=32}
-D.fixed[17604]={[5]=20,[7]=22,[45]=25}
-D.fixed[17605]={[5]=28,[7]=30,[43]=4,[45]=33}
+D.fixed[17602]={[5]=28,[7]=30,[43]=4,[45]=33,[50]=70}
+D.fixed[17603]={[5]=21,[7]=30,[43]=4,[45]=32,[50]=70}
+D.fixed[17604]={[5]=20,[7]=22,[45]=25,[50]=60}
+D.fixed[17605]={[5]=28,[7]=30,[43]=4,[45]=33,[50]=70}
 D.fixed[17606]={[5]=19,[6]=10,[7]=10}
-D.fixed[17607]={[5]=18,[7]=21,[45]=23}
-D.fixed[17608]={[5]=13,[7]=21,[45]=23}
+D.fixed[17607]={[5]=18,[7]=21,[45]=23,[50]=50}
+D.fixed[17608]={[5]=13,[7]=21,[45]=23,[50]=50}
 D.fixed[17609]={[5]=23,[6]=15,[7]=15}
 D.fixed[17610]={[5]=20,[7]=20,[45]=16}
 D.fixed[17611]={[5]=13,[6]=16,[7]=16,[45]=19}
@@ -6449,14 +7884,14 @@ D.fixed[17614]={[5]=17,[6]=10,[7]=10}
 D.fixed[17615]={[5]=7,[6]=3,[7]=15}
 D.fixed[17616]={[5]=15,[7]=16,[45]=12}
 D.fixed[17617]={[7]=11,[45]=21}
-D.fixed[17618]={[5]=18,[7]=21,[45]=23}
+D.fixed[17618]={[5]=18,[7]=21,[45]=23,[50]=50}
 D.fixed[17619]={[5]=19,[6]=10,[7]=10}
-D.fixed[17620]={[5]=13,[7]=21,[45]=23}
+D.fixed[17620]={[5]=13,[7]=21,[45]=23,[50]=50}
 D.fixed[17621]={[5]=23,[6]=15,[7]=15}
-D.fixed[17622]={[5]=20,[7]=22,[45]=25}
-D.fixed[17623]={[5]=28,[7]=30,[43]=4,[45]=33}
-D.fixed[17624]={[5]=28,[7]=30,[43]=4,[45]=33}
-D.fixed[17625]={[5]=21,[7]=30,[43]=4,[45]=32}
+D.fixed[17622]={[5]=20,[7]=22,[45]=25,[50]=60}
+D.fixed[17623]={[5]=28,[7]=30,[43]=4,[45]=33,[50]=70}
+D.fixed[17624]={[5]=28,[7]=30,[43]=4,[45]=33,[50]=70}
+D.fixed[17625]={[5]=21,[7]=30,[43]=4,[45]=32,[50]=70}
 D.fixed[17686]={[3]=6}
 D.fixed[17687]={[3]=4,[4]=4}
 D.fixed[17688]={[4]=7,[7]=4}
@@ -6467,26 +7902,26 @@ D.fixed[17694]={[3]=4,[4]=4}
 D.fixed[17695]={[7]=3,[45]=5}
 D.fixed[17704]={[7]=3}
 D.fixed[17707]={[5]=9,[7]=10,[41]=15,[42]=5}
-D.fixed[17710]={[5]=11,[43]=2}
+D.fixed[17710]={[5]=11,[41]=116,[42]=38,[43]=2}
 D.fixed[17711]={[4]=20,[7]=16,[55]=10}
 D.fixed[17713]={[7]=6,[31]=10,[38]=20}
 D.fixed[17714]={[5]=5,[7]=6,[38]=28}
 D.fixed[17715]={[5]=19,[6]=10,[7]=10,[32]=14}
 D.fixed[17717]={[39]=19,[56]=5}
 D.fixed[17718]={[5]=10,[41]=13,[42]=5,[43]=4}
-D.fixed[17719]={[32]=14}
+D.fixed[17719]={[32]=14,[45]=60}
 D.fixed[17721]={[41]=26,[42]=24,[86]=10}
 D.fixed[17728]={[3]=20,[7]=5,[55]=6}
 D.fixed[17732]={[5]=18,[45]=13}
 D.fixed[17733]={[6]=5,[7]=11}
-D.fixed[17734]={[7]=3,[12]=7,[55]=10}
+D.fixed[17734]={[7]=3,[12]=7,[50]=230,[55]=10}
 D.fixed[17736]={[5]=11,[7]=10,[38]=28}
 D.fixed[17737]={[5]=8,[31]=8,[56]=10}
 D.fixed[17739]={[7]=12,[55]=10}
 D.fixed[17740]={[5]=15,[6]=8,[7]=7,[45]=23}
 D.fixed[17741]={[43]=8,[84]=29,[86]=29}
 D.fixed[17742]={[3]=25,[7]=10}
-D.fixed[17743]={[43]=11,[46]=11}
+D.fixed[17743]={[41]=112,[42]=37,[43]=11,[46]=11}
 D.fixed[17744]={[55]=12}
 D.fixed[17745]={[7]=5,[45]=5,[55]=5}
 D.fixed[17746]={[4]=5,[7]=9,[55]=10}
@@ -6520,18 +7955,19 @@ D.fixed[17907]={[13]=12,[46]=18,[52]=8}
 D.fixed[17908]={[13]=12,[46]=25,[52]=10}
 D.fixed[17909]={[13]=24,[46]=30,[52]=10}
 D.fixed[17922]={[5]=2}
+D.fixed[17943]={[50]=40}
 D.fixed[18022]={[6]=8,[7]=10,[41]=22,[42]=7}
 D.fixed[18023]={[5]=10,[7]=10,[88]=13,[89]=13}
 D.fixed[18043]={[4]=9,[7]=17,[12]=5,[51]=6}
 D.fixed[18044]={[3]=5,[6]=3,[7]=12}
 D.fixed[18047]={[7]=10,[13]=12,[51]=18}
-D.fixed[18048]={[7]=10,[31]=10}
-D.fixed[18082]={[5]=10,[7]=10}
+D.fixed[18048]={[7]=10,[31]=10,[45]=68}
+D.fixed[18082]={[5]=10,[7]=10,[45]=54}
 D.fixed[18083]={[5]=7,[7]=10,[41]=18,[42]=6,[43]=4}
 D.fixed[18102]={[5]=16,[7]=5,[45]=18,[51]=8}
 D.fixed[18103]={[32]=14,[43]=5}
 D.fixed[18104]={[4]=9,[5]=11,[43]=8}
-D.fixed[18168]={[7]=11}
+D.fixed[18168]={[7]=11,[50]=80}
 D.fixed[18202]={[3]=9,[4]=7}
 D.fixed[18204]={[7]=10,[31]=10,[32]=14,[38]=16,[125]=15}
 D.fixed[18205]={[7]=12,[32]=14,[38]=22,[125]=27}
@@ -6552,7 +7988,7 @@ D.fixed[18307]={[5]=9,[52]=10,[87]=24}
 D.fixed[18308]={[5]=15,[7]=6,[43]=2}
 D.fixed[18309]={[5]=12,[7]=13,[41]=31,[42]=10}
 D.fixed[18310]={[3]=5,[38]=18,[126]=18}
-D.fixed[18311]={[5]=18,[6]=8,[7]=8,[43]=8}
+D.fixed[18311]={[5]=18,[6]=8,[7]=8,[41]=124,[42]=41,[43]=8}
 D.fixed[18312]={[4]=13,[5]=12,[7]=20,[45]=15}
 D.fixed[18313]={[7]=17,[13]=24}
 D.fixed[18314]={[5]=10,[31]=10,[43]=4}
@@ -6562,7 +7998,7 @@ D.fixed[18317]={[5]=6,[6]=6,[32]=14,[41]=7,[42]=2}
 D.fixed[18318]={[5]=14,[7]=14,[41]=20,[42]=7}
 D.fixed[18319]={[7]=14,[14]=15,[46]=12}
 D.fixed[18320]={[3]=14,[4]=9,[7]=14}
-D.fixed[18321]={[5]=5}
+D.fixed[18321]={[5]=5,[45]=68}
 D.fixed[18322]={[5]=8,[6]=9,[45]=22}
 D.fixed[18323]={[31]=10,[38]=4,[126]=6}
 D.fixed[18324]={[4]=23,[32]=14}
@@ -6582,9 +8018,9 @@ D.fixed[18347]={[3]=11,[7]=9}
 D.fixed[18348]={[7]=13}
 D.fixed[18349]={[3]=15,[6]=13,[31]=10}
 D.fixed[18350]={[6]=14,[45]=15}
-D.fixed[18351]={[12]=5}
+D.fixed[18351]={[12]=5,[50]=80}
 D.fixed[18352]={[48]=24,[55]=10}
-D.fixed[18353]={[5]=24,[32]=14,[46]=18}
+D.fixed[18353]={[5]=24,[32]=14,[45]=70,[46]=18,[50]=110}
 D.fixed[18354]={[85]=14}
 D.fixed[18366]={[4]=10,[6]=9,[7]=10,[32]=14}
 D.fixed[18367]={[5]=10,[7]=10,[32]=14,[45]=11}
@@ -6596,14 +8032,14 @@ D.fixed[18372]={[7]=15,[88]=88}
 D.fixed[18373]={[5]=20,[6]=6,[7]=10,[45]=23}
 D.fixed[18374]={[3]=12,[4]=11,[7]=10,[51]=10}
 D.fixed[18375]={[3]=10,[7]=9,[38]=24}
-D.fixed[18376]={[4]=7,[7]=11}
+D.fixed[18376]={[4]=7,[7]=11,[50]=50}
 D.fixed[18377]={[3]=8,[4]=7,[5]=9,[7]=10,[12]=7,[13]=6}
 D.fixed[18378]={[3]=6,[5]=16,[6]=10,[7]=16,[45]=18,[47]=2}
 D.fixed[18379]={[5]=9,[7]=18,[38]=22}
 D.fixed[18380]={[4]=15,[5]=9,[7]=20,[32]=14,[56]=8}
 D.fixed[18381]={[3]=15,[12]=7}
 D.fixed[18382]={[46]=15}
-D.fixed[18383]={[7]=14,[12]=7}
+D.fixed[18383]={[7]=14,[12]=7,[50]=80}
 D.fixed[18384]={[4]=17,[5]=9,[7]=10,[12]=7}
 D.fixed[18385]={[5]=13,[6]=5,[7]=11,[45]=27,[54]=7}
 D.fixed[18386]={[5]=20,[41]=37,[42]=12,[43]=7}
@@ -6628,12 +8064,12 @@ D.fixed[18407]={[7]=9,[88]=33}
 D.fixed[18408]={[5]=9,[85]=33}
 D.fixed[18409]={[5]=16,[7]=9,[41]=33,[42]=11}
 D.fixed[18411]={[3]=8,[13]=9}
-D.fixed[18413]={[12]=5}
+D.fixed[18413]={[12]=5,[50]=170}
 D.fixed[18420]={[4]=26,[32]=14,[128]=30}
 D.fixed[18421]={[3]=19,[5]=10,[6]=10,[7]=13,[32]=14}
 D.fixed[18424]={[5]=11,[7]=18,[41]=20,[42]=7,[54]=5,[55]=5}
 D.fixed[18425]={[5]=-20,[6]=6,[7]=10}
-D.fixed[18427]={[7]=9}
+D.fixed[18427]={[7]=9,[50]=40}
 D.fixed[18428]={[6]=6,[7]=14}
 D.fixed[18429]={[4]=7,[7]=17}
 D.fixed[18430]={[4]=6,[7]=14}
@@ -6642,8 +8078,8 @@ D.fixed[18434]={[5]=7,[7]=17}
 D.fixed[18435]={[3]=6,[7]=14}
 D.fixed[18436]={[5]=6,[7]=14}
 D.fixed[18437]={[5]=6,[7]=14}
-D.fixed[18440]={[7]=9}
-D.fixed[18441]={[7]=14}
+D.fixed[18440]={[7]=9,[50]=40}
+D.fixed[18441]={[7]=14,[50]=60}
 D.fixed[18442]={[6]=4,[7]=9}
 D.fixed[18443]={[6]=7,[7]=17}
 D.fixed[18444]={[6]=6,[7]=14}
@@ -6652,7 +8088,7 @@ D.fixed[18447]={[4]=6,[7]=14}
 D.fixed[18448]={[5]=7,[7]=17}
 D.fixed[18449]={[5]=6,[7]=14}
 D.fixed[18450]={[5]=17,[85]=26}
-D.fixed[18451]={[7]=13,[38]=22}
+D.fixed[18451]={[7]=13,[38]=22,[50]=70}
 D.fixed[18452]={[3]=7,[7]=17}
 D.fixed[18453]={[3]=6,[7]=14}
 D.fixed[18454]={[5]=7,[7]=17}
@@ -6662,7 +8098,7 @@ D.fixed[18457]={[5]=6,[7]=14}
 D.fixed[18458]={[5]=10,[45]=12}
 D.fixed[18459]={[5]=10,[41]=22,[42]=7}
 D.fixed[18460]={[4]=8}
-D.fixed[18461]={[7]=17}
+D.fixed[18461]={[7]=17,[50]=70}
 D.fixed[18462]={[4]=8,[7]=7}
 D.fixed[18463]={[7]=5,[38]=16}
 D.fixed[18464]={[4]=8,[7]=12}
@@ -6688,7 +8124,7 @@ D.fixed[18484]={[38]=20,[125]=30}
 D.fixed[18485]={[5]=14,[7]=7,[31]=10}
 D.fixed[18486]={[5]=25,[7]=12,[41]=26,[42]=9}
 D.fixed[18490]={[5]=15,[6]=9,[7]=12,[32]=14,[41]=24,[42]=8}
-D.fixed[18491]={[5]=6,[6]=5,[7]=5,[43]=3}
+D.fixed[18491]={[5]=6,[6]=5,[7]=5,[41]=124,[42]=41,[43]=3}
 D.fixed[18493]={[4]=15,[6]=5,[7]=12,[12]=7}
 D.fixed[18494]={[5]=10,[6]=10,[7]=10,[45]=18}
 D.fixed[18495]={[7]=15,[12]=7}
@@ -6698,7 +8134,7 @@ D.fixed[18498]={[4]=5,[7]=11}
 D.fixed[18499]={[15]=10,[48]=23}
 D.fixed[18500]={[3]=10,[31]=10,[56]=10}
 D.fixed[18502]={[7]=23,[14]=15,[38]=24,[125]=36}
-D.fixed[18503]={[4]=16,[7]=16,[12]=10}
+D.fixed[18503]={[4]=16,[7]=16,[12]=10,[50]=130}
 D.fixed[18504]={[5]=23,[7]=9,[45]=15}
 D.fixed[18505]={[7]=15,[32]=14,[96]=1}
 D.fixed[18506]={[3]=23,[7]=9}
@@ -6708,7 +8144,7 @@ D.fixed[18509]={[7]=10,[32]=14,[51]=12,[54]=12}
 D.fixed[18510]={[5]=10,[7]=8,[41]=42,[42]=14}
 D.fixed[18511]={[3]=17,[7]=8,[13]=12}
 D.fixed[18520]={[32]=14,[38]=50,[125]=33}
-D.fixed[18521]={[4]=17,[7]=7,[13]=12}
+D.fixed[18521]={[4]=17,[7]=7,[13]=12,[50]=100}
 D.fixed[18522]={[4]=14,[7]=13}
 D.fixed[18523]={[7]=14,[41]=29,[42]=10}
 D.fixed[18524]={[3]=14,[5]=13,[7]=21,[32]=14}
@@ -6718,18 +8154,18 @@ D.fixed[18527]={[5]=10,[6]=10,[7]=10,[41]=33,[42]=11}
 D.fixed[18528]={[5]=11,[6]=9,[7]=11,[45]=14}
 D.fixed[18529]={[4]=17,[7]=10}
 D.fixed[18530]={[3]=20,[4]=8,[5]=8,[7]=13,[32]=14}
-D.fixed[18531]={[7]=15,[12]=11}
+D.fixed[18531]={[7]=15,[12]=11,[50]=240}
 D.fixed[18532]={[5]=13,[7]=12,[41]=20,[42]=7,[43]=10}
 D.fixed[18533]={[4]=17,[7]=7}
-D.fixed[18534]={[5]=20,[6]=11,[7]=14,[32]=14}
-D.fixed[18535]={[7]=7,[41]=15,[42]=5,[46]=15}
+D.fixed[18534]={[5]=20,[6]=11,[7]=14,[32]=14,[45]=72}
+D.fixed[18535]={[7]=7,[41]=15,[42]=5,[46]=15,[50]=90}
 D.fixed[18536]={[43]=6,[45]=11}
 D.fixed[18538]={[4]=10,[7]=9,[32]=28}
 D.fixed[18543]={[5]=13,[6]=8,[7]=11,[32]=14}
 D.fixed[18585]={[4]=9,[7]=4}
 D.fixed[18586]={[5]=6,[6]=4,[7]=6}
 D.fixed[18602]={[7]=12,[46]=12,[88]=13}
-D.fixed[18608]={[5]=31,[6]=12,[7]=10,[54]=20}
+D.fixed[18608]={[5]=31,[6]=12,[7]=10,[41]=195,[42]=65,[54]=20}
 D.fixed[18609]={[5]=31,[7]=22,[43]=7,[54]=20,[88]=69}
 D.fixed[18610]={[7]=1}
 D.fixed[18611]={[6]=1}
@@ -6751,8 +8187,8 @@ D.fixed[18682]={[5]=8,[6]=9,[7]=20,[41]=44,[42]=15}
 D.fixed[18683]={[4]=8,[7]=12}
 D.fixed[18684]={[5]=7}
 D.fixed[18686]={[3]=19,[5]=12,[7]=9}
-D.fixed[18689]={[4]=12,[7]=11}
-D.fixed[18690]={[7]=20,[14]=18}
+D.fixed[18689]={[4]=12,[7]=11,[50]=70}
+D.fixed[18690]={[7]=20,[14]=18,[50]=180}
 D.fixed[18691]={[5]=8,[7]=9,[88]=20}
 D.fixed[18692]={[4]=11,[5]=11,[7]=11,[45]=11}
 D.fixed[18693]={[5]=12,[6]=9,[7]=12,[87]=17}
@@ -6769,11 +8205,11 @@ D.fixed[18706]={[7]=7}
 D.fixed[18709]={[6]=6,[32]=14}
 D.fixed[18710]={[3]=6,[7]=14}
 D.fixed[18711]={[7]=6,[38]=28}
-D.fixed[18712]={[7]=6}
+D.fixed[18712]={[7]=6,[50]=140}
 D.fixed[18713]={[32]=14,[39]=17}
 D.fixed[18715]={[5]=15,[7]=26,[32]=28,[55]=10,[127]=45}
 D.fixed[18716]={[3]=13,[7]=13,[12]=3,[13]=12}
-D.fixed[18717]={[5]=26,[6]=17,[7]=10}
+D.fixed[18717]={[5]=26,[6]=17,[7]=10,[41]=135,[42]=45}
 D.fixed[18718]={[4]=16,[6]=10,[7]=16,[54]=10,[84]=17}
 D.fixed[18720]={[5]=16,[6]=8,[32]=14,[45]=7}
 D.fixed[18721]={[5]=8,[6]=6,[7]=8,[45]=23}
@@ -6813,7 +8249,7 @@ D.fixed[18765]={[39]=17}
 D.fixed[18800]={[5]=20,[43]=12,[45]=57,[51]=5,[52]=5,[54]=5,[55]=5,[56]=5}
 D.fixed[18801]={[5]=31,[6]=12,[7]=10,[54]=20}
 D.fixed[18807]={[5]=14,[6]=12,[7]=12,[32]=14,[45]=14}
-D.fixed[18813]={[12]=6,[37]=5,[124]=8}
+D.fixed[18813]={[12]=6,[37]=5,[50]=40,[124]=8}
 D.fixed[18814]={[5]=7,[7]=7,[45]=34}
 D.fixed[18821]={[4]=5,[7]=8,[32]=14,[38]=30}
 D.fixed[18825]={[4]=10,[7]=23}
@@ -6841,10 +8277,10 @@ D.fixed[18868]={[4]=26,[7]=41,[32]=14}
 D.fixed[18869]={[4]=26,[7]=41,[32]=14}
 D.fixed[18871]={[4]=26,[7]=41,[32]=14}
 D.fixed[18873]={[5]=23,[6]=17,[7]=41,[45]=71}
-D.fixed[18874]={[5]=23,[6]=17,[7]=41}
+D.fixed[18874]={[5]=23,[6]=17,[7]=41,[45]=106}
 D.fixed[18876]={[4]=26,[7]=41,[32]=14}
 D.fixed[18877]={[4]=26,[7]=41,[32]=14}
-D.fixed[18879]={[7]=20,[12]=5}
+D.fixed[18879]={[7]=20,[12]=5,[50]=110}
 D.fixed[18882]={[32]=14}
 D.fixed[18948]={[3]=4,[4]=4,[7]=6}
 D.fixed[18951]={[6]=10}
@@ -6891,8 +8327,8 @@ D.fixed[19097]={[7]=15,[38]=18}
 D.fixed[19098]={[5]=10,[7]=10,[43]=4}
 D.fixed[19099]={[3]=10}
 D.fixed[19100]={[3]=10}
-D.fixed[19101]={[5]=25,[7]=25}
-D.fixed[19102]={[5]=25,[7]=25}
+D.fixed[19101]={[5]=25,[7]=25,[45]=74}
+D.fixed[19102]={[5]=25,[7]=25,[45]=74}
 D.fixed[19103]={[4]=15}
 D.fixed[19104]={[4]=15}
 D.fixed[19106]={[3]=21,[4]=13,[7]=20}
@@ -6917,8 +8353,8 @@ D.fixed[19129]={[5]=11,[6]=11,[45]=13}
 D.fixed[19138]={[5]=23,[6]=10,[7]=13}
 D.fixed[19140]={[5]=12,[7]=9,[41]=46,[42]=15}
 D.fixed[19147]={[45]=33}
-D.fixed[19148]={[7]=20,[51]=35}
-D.fixed[19149]={[7]=15,[51]=26}
+D.fixed[19148]={[7]=20,[50]=150,[51]=35}
+D.fixed[19149]={[7]=15,[50]=110,[51]=26}
 D.fixed[19156]={[7]=35,[45]=23,[51]=15}
 D.fixed[19157]={[32]=14,[38]=44,[51]=5,[52]=5,[54]=5,[55]=5}
 D.fixed[19159]={[3]=9,[4]=6,[7]=10}
@@ -6960,7 +8396,7 @@ D.fixed[19434]={[5]=6,[7]=12,[88]=33}
 D.fixed[19491]={[3]=19,[4]=10,[7]=10}
 D.fixed[19507]={[5]=13,[41]=22,[42]=7}
 D.fixed[19508]={[7]=6,[38]=20}
-D.fixed[19509]={[7]=14}
+D.fixed[19509]={[7]=14,[50]=90}
 D.fixed[19510]={[3]=11,[4]=12,[7]=8}
 D.fixed[19511]={[3]=9,[4]=10,[7]=6}
 D.fixed[19512]={[3]=8,[4]=8,[7]=5}
@@ -7084,13 +8520,13 @@ D.fixed[19689]={[4]=13,[5]=12,[6]=10,[7]=13}
 D.fixed[19690]={[3]=9,[7]=13,[32]=28}
 D.fixed[19691]={[3]=24,[7]=10}
 D.fixed[19692]={[3]=10,[7]=17,[32]=14}
-D.fixed[19693]={[7]=32,[31]=10}
-D.fixed[19694]={[7]=22,[31]=20}
+D.fixed[19693]={[7]=32,[31]=10,[50]=60}
+D.fixed[19694]={[7]=22,[31]=20,[50]=130}
 D.fixed[19695]={[7]=24,[31]=10}
 D.fixed[19742]={[6]=29,[7]=12}
 D.fixed[19743]={[3]=10,[7]=10}
 D.fixed[19808]={[7]=8}
-D.fixed[19822]={[3]=15,[4]=23,[7]=24,[12]=4}
+D.fixed[19822]={[3]=15,[4]=23,[7]=24,[12]=4,[50]=90}
 D.fixed[19823]={[4]=25,[7]=10,[32]=14}
 D.fixed[19824]={[3]=13,[4]=13,[7]=13}
 D.fixed[19825]={[4]=19,[5]=16,[6]=7,[7]=26,[32]=14}
@@ -7106,9 +8542,9 @@ D.fixed[19834]={[7]=19,[32]=28,[38]=44}
 D.fixed[19835]={[3]=20,[4]=12,[7]=12,[31]=10}
 D.fixed[19836]={[3]=14,[4]=9,[7]=14}
 D.fixed[19837]={[43]=16}
-D.fixed[19838]={[5]=24,[6]=23,[7]=15,[41]=33}
-D.fixed[19839]={[5]=21,[6]=12,[7]=10,[41]=15}
-D.fixed[19840]={[5]=11,[6]=11,[7]=9,[41]=24}
+D.fixed[19838]={[5]=24,[6]=23,[7]=15,[41]=33,[50]=90}
+D.fixed[19839]={[5]=21,[6]=12,[7]=10,[41]=15,[50]=60}
+D.fixed[19840]={[5]=11,[6]=11,[7]=9,[41]=24,[50]=40}
 D.fixed[19841]={[5]=24,[6]=15,[7]=11,[41]=22}
 D.fixed[19842]={[5]=20,[6]=12,[7]=12,[41]=26}
 D.fixed[19843]={[5]=11,[6]=12,[7]=10,[41]=24}
@@ -7119,7 +8555,7 @@ D.fixed[19847]={[7]=35,[31]=20,[45]=16}
 D.fixed[19848]={[5]=8,[7]=15,[45]=16}
 D.fixed[19849]={[5]=19,[7]=23,[45]=12}
 D.fixed[19868]={[3]=11,[7]=8}
-D.fixed[19884]={[5]=10,[7]=10,[31]=20,[43]=14}
+D.fixed[19884]={[5]=10,[7]=10,[31]=20,[43]=14,[45]=94}
 D.fixed[19926]={[5]=22,[6]=23,[7]=14,[45]=23}
 D.fixed[19966]={[3]=10,[7]=4}
 D.fixed[19969]={[7]=12,[117]=5}
@@ -7139,34 +8575,34 @@ D.fixed[20005]={[3]=4}
 D.fixed[20006]={[54]=6,[84]=21}
 D.fixed[20033]={[7]=35,[31]=10,[45]=27}
 D.fixed[20034]={[5]=24,[7]=23,[31]=10,[45]=27}
-D.fixed[20035]={[5]=4}
+D.fixed[20035]={[5]=4,[45]=60}
 D.fixed[20036]={[85]=14}
 D.fixed[20037]={[5]=6,[45]=16}
-D.fixed[20039]={[51]=28}
+D.fixed[20039]={[50]=120,[51]=28}
 D.fixed[20041]={[4]=17,[7]=10,[32]=14}
 D.fixed[20042]={[4]=15,[5]=10,[7]=6,[32]=14}
 D.fixed[20043]={[7]=10,[32]=14,[38]=34}
 D.fixed[20044]={[5]=17,[7]=10,[32]=14}
-D.fixed[20045]={[7]=7,[32]=14,[38]=34}
-D.fixed[20046]={[5]=17,[7]=7,[32]=14}
-D.fixed[20047]={[5]=6,[7]=7,[32]=14,[45]=14}
+D.fixed[20045]={[7]=7,[32]=14,[38]=34,[50]=60}
+D.fixed[20046]={[5]=17,[7]=7,[32]=14,[50]=60}
+D.fixed[20047]={[5]=6,[7]=7,[32]=14,[45]=14,[50]=100}
 D.fixed[20048]={[3]=12,[4]=14,[7]=12}
 D.fixed[20049]={[3]=12,[4]=14,[5]=8,[7]=8}
 D.fixed[20050]={[3]=15,[5]=8,[7]=16}
 D.fixed[20051]={[3]=15,[5]=8,[7]=16}
-D.fixed[20052]={[3]=12,[7]=16,[38]=16}
-D.fixed[20053]={[3]=8,[5]=8,[7]=16,[38]=16}
-D.fixed[20054]={[5]=8,[7]=16,[45]=12}
+D.fixed[20052]={[3]=12,[7]=16,[38]=16,[50]=60}
+D.fixed[20053]={[3]=8,[5]=8,[7]=16,[38]=16,[50]=60}
+D.fixed[20054]={[5]=8,[7]=16,[45]=12,[50]=100}
 D.fixed[20055]={[3]=20,[5]=17,[7]=18}
 D.fixed[20056]={[3]=10,[4]=11,[5]=17,[7]=18,[43]=4}
 D.fixed[20057]={[3]=17,[4]=18,[7]=20}
 D.fixed[20058]={[3]=17,[4]=18,[5]=10,[7]=15}
-D.fixed[20059]={[3]=18,[7]=17,[38]=30}
-D.fixed[20060]={[3]=12,[5]=12,[7]=17,[38]=30}
-D.fixed[20061]={[5]=17,[7]=18,[43]=4,[45]=12}
+D.fixed[20059]={[3]=18,[7]=17,[38]=30,[50]=110}
+D.fixed[20060]={[3]=12,[5]=12,[7]=17,[38]=30,[50]=110}
+D.fixed[20061]={[5]=17,[7]=18,[43]=4,[45]=12,[50]=110}
 D.fixed[20068]={[3]=5,[7]=11,[38]=34}
-D.fixed[20069]={[5]=15,[7]=18,[32]=28}
-D.fixed[20070]={[7]=8,[32]=14}
+D.fixed[20069]={[5]=15,[7]=18,[32]=28,[45]=88,[50]=120}
+D.fixed[20070]={[7]=8,[32]=14,[45]=88,[50]=30}
 D.fixed[20071]={[7]=12}
 D.fixed[20072]={[7]=12}
 D.fixed[20073]={[3]=5,[7]=11,[38]=34}
@@ -7179,30 +8615,30 @@ D.fixed[20090]={[7]=5,[38]=24}
 D.fixed[20091]={[3]=12,[5]=6,[7]=13}
 D.fixed[20092]={[3]=10,[5]=3,[7]=10}
 D.fixed[20093]={[3]=8,[7]=8}
-D.fixed[20094]={[5]=6,[7]=13,[45]=9}
-D.fixed[20095]={[5]=3,[7]=10,[45]=8}
-D.fixed[20096]={[7]=8,[45]=7}
-D.fixed[20097]={[5]=5,[7]=6,[32]=14,[45]=9}
-D.fixed[20098]={[5]=4,[7]=4,[45]=14}
-D.fixed[20099]={[5]=3,[7]=4,[45]=11}
-D.fixed[20100]={[3]=8,[5]=7,[7]=13,[38]=12}
-D.fixed[20101]={[3]=6,[5]=5,[7]=10,[38]=6}
-D.fixed[20102]={[3]=5,[5]=4,[7]=8}
-D.fixed[20103]={[5]=10,[7]=6,[32]=14}
-D.fixed[20104]={[5]=15,[7]=4}
-D.fixed[20105]={[5]=12,[7]=4}
+D.fixed[20094]={[5]=6,[7]=13,[45]=9,[50]=80}
+D.fixed[20095]={[5]=3,[7]=10,[45]=8,[50]=60}
+D.fixed[20096]={[7]=8,[45]=7,[50]=50}
+D.fixed[20097]={[5]=5,[7]=6,[32]=14,[45]=9,[50]=70}
+D.fixed[20098]={[5]=4,[7]=4,[45]=14,[50]=70}
+D.fixed[20099]={[5]=3,[7]=4,[45]=11,[50]=60}
+D.fixed[20100]={[3]=8,[5]=7,[7]=13,[38]=12,[50]=40}
+D.fixed[20101]={[3]=6,[5]=5,[7]=10,[38]=6,[50]=40}
+D.fixed[20102]={[3]=5,[5]=4,[7]=8,[50]=30}
+D.fixed[20103]={[5]=10,[7]=6,[32]=14,[50]=50}
+D.fixed[20104]={[5]=15,[7]=4,[50]=40}
+D.fixed[20105]={[5]=12,[7]=4,[50]=30}
 D.fixed[20106]={[4]=11,[5]=8,[7]=4,[32]=14}
 D.fixed[20107]={[4]=12,[5]=6,[7]=6}
 D.fixed[20108]={[4]=11,[5]=5,[7]=4}
 D.fixed[20109]={[3]=10,[4]=11,[5]=6,[7]=7}
 D.fixed[20110]={[3]=8,[4]=8,[5]=5,[7]=6}
 D.fixed[20111]={[3]=6,[4]=6,[5]=4,[7]=4}
-D.fixed[20112]={[3]=11,[7]=13,[38]=12}
-D.fixed[20113]={[3]=8,[7]=10,[38]=6}
-D.fixed[20114]={[3]=7,[7]=8}
-D.fixed[20115]={[7]=6,[32]=14,[38]=20}
-D.fixed[20116]={[7]=4,[38]=30}
-D.fixed[20117]={[7]=4,[38]=24}
+D.fixed[20112]={[3]=11,[7]=13,[38]=12,[50]=40}
+D.fixed[20113]={[3]=8,[7]=10,[38]=6,[50]=40}
+D.fixed[20114]={[3]=7,[7]=8,[50]=30}
+D.fixed[20115]={[7]=6,[32]=14,[38]=20,[50]=50}
+D.fixed[20116]={[7]=4,[38]=30,[50]=40}
+D.fixed[20117]={[7]=4,[38]=24,[50]=30}
 D.fixed[20118]={[5]=10,[7]=8,[32]=14}
 D.fixed[20119]={[5]=15,[7]=6}
 D.fixed[20120]={[5]=12,[7]=5}
@@ -7219,12 +8655,12 @@ D.fixed[20133]={[7]=12,[31]=10,[32]=14,[45]=14}
 D.fixed[20134]={[4]=18,[5]=12,[6]=12,[7]=18,[32]=21}
 D.fixed[20135]={[4]=18,[7]=17,[31]=10,[32]=14}
 D.fixed[20136]={[4]=32,[7]=31,[31]=20,[51]=10,[52]=10,[54]=10,[55]=10,[56]=10}
-D.fixed[20137]={[4]=24,[7]=23,[32]=14}
+D.fixed[20137]={[4]=24,[7]=23,[32]=14,[50]=200}
 D.fixed[20138]={[4]=32,[7]=31,[31]=20,[46]=39}
 D.fixed[20139]={[4]=32,[7]=31,[14]=15,[51]=10,[52]=10,[54]=10,[55]=10,[56]=10}
-D.fixed[20140]={[4]=24,[7]=23,[32]=14}
+D.fixed[20140]={[4]=24,[7]=23,[32]=14,[50]=200}
 D.fixed[20141]={[4]=24,[7]=23,[32]=14,[51]=8,[52]=8,[54]=8,[55]=8,[56]=7}
-D.fixed[20142]={[4]=24,[7]=23,[51]=5,[52]=6,[54]=6,[55]=6,[56]=6}
+D.fixed[20142]={[4]=24,[7]=23,[50]=200,[51]=5,[52]=6,[54]=6,[55]=6,[56]=6}
 D.fixed[20143]={[4]=18,[7]=17,[32]=14,[46]=16}
 D.fixed[20144]={[4]=18,[7]=17,[32]=14,[46]=16}
 D.fixed[20145]={[4]=18,[7]=17,[31]=10,[32]=14}
@@ -7239,24 +8675,24 @@ D.fixed[20155]={[3]=12,[5]=6,[7]=13}
 D.fixed[20156]={[3]=10,[5]=3,[7]=10}
 D.fixed[20157]={[3]=8,[7]=8}
 D.fixed[20158]={[3]=20,[5]=17,[7]=18}
-D.fixed[20159]={[5]=8,[7]=16,[45]=12}
-D.fixed[20160]={[5]=6,[7]=13,[45]=9}
-D.fixed[20161]={[5]=3,[7]=10,[45]=8}
-D.fixed[20162]={[7]=8,[45]=7}
-D.fixed[20163]={[5]=6,[7]=7,[32]=14,[45]=14}
-D.fixed[20164]={[5]=3,[7]=4,[45]=11}
-D.fixed[20165]={[5]=5,[7]=6,[32]=14,[45]=9}
-D.fixed[20166]={[5]=4,[7]=4,[45]=14}
-D.fixed[20167]={[3]=8,[5]=8,[7]=16,[38]=16}
-D.fixed[20168]={[3]=6,[5]=5,[7]=10,[38]=6}
-D.fixed[20169]={[3]=5,[5]=4,[7]=8}
-D.fixed[20170]={[3]=8,[5]=7,[7]=13,[38]=12}
-D.fixed[20171]={[5]=17,[7]=7,[32]=14}
-D.fixed[20172]={[5]=12,[7]=4}
-D.fixed[20173]={[5]=15,[7]=4}
-D.fixed[20174]={[5]=10,[7]=6,[32]=14}
-D.fixed[20175]={[3]=12,[5]=12,[7]=17,[38]=30}
-D.fixed[20176]={[5]=17,[7]=18,[43]=4,[45]=12}
+D.fixed[20159]={[5]=8,[7]=16,[45]=12,[50]=100}
+D.fixed[20160]={[5]=6,[7]=13,[45]=9,[50]=80}
+D.fixed[20161]={[5]=3,[7]=10,[45]=8,[50]=60}
+D.fixed[20162]={[7]=8,[45]=7,[50]=50}
+D.fixed[20163]={[5]=6,[7]=7,[32]=14,[45]=14,[50]=100}
+D.fixed[20164]={[5]=3,[7]=4,[45]=11,[50]=60}
+D.fixed[20165]={[5]=5,[7]=6,[32]=14,[45]=9,[50]=70}
+D.fixed[20166]={[5]=4,[7]=4,[45]=14,[50]=70}
+D.fixed[20167]={[3]=8,[5]=8,[7]=16,[38]=16,[50]=60}
+D.fixed[20168]={[3]=6,[5]=5,[7]=10,[38]=6,[50]=40}
+D.fixed[20169]={[3]=5,[5]=4,[7]=8,[50]=30}
+D.fixed[20170]={[3]=8,[5]=7,[7]=13,[38]=12,[50]=40}
+D.fixed[20171]={[5]=17,[7]=7,[32]=14,[50]=60}
+D.fixed[20172]={[5]=12,[7]=4,[50]=30}
+D.fixed[20173]={[5]=15,[7]=4,[50]=40}
+D.fixed[20174]={[5]=10,[7]=6,[32]=14,[50]=50}
+D.fixed[20175]={[3]=12,[5]=12,[7]=17,[38]=30,[50]=110}
+D.fixed[20176]={[5]=17,[7]=18,[43]=4,[45]=12,[50]=110}
 D.fixed[20177]={[4]=15,[5]=10,[7]=6,[32]=14}
 D.fixed[20178]={[4]=11,[5]=5,[7]=4}
 D.fixed[20179]={[4]=11,[5]=8,[7]=4,[32]=14}
@@ -7266,15 +8702,15 @@ D.fixed[20182]={[3]=6,[4]=6,[5]=4,[7]=4}
 D.fixed[20183]={[3]=8,[4]=8,[5]=5,[7]=6}
 D.fixed[20184]={[3]=17,[4]=18,[5]=10,[7]=15}
 D.fixed[20185]={[3]=10,[4]=11,[5]=6,[7]=7}
-D.fixed[20186]={[3]=12,[7]=16,[38]=16}
-D.fixed[20187]={[3]=8,[7]=10,[38]=6}
-D.fixed[20188]={[3]=7,[7]=8}
-D.fixed[20189]={[3]=11,[7]=13,[38]=12}
-D.fixed[20190]={[7]=7,[32]=14,[38]=34}
-D.fixed[20191]={[7]=4,[38]=24}
-D.fixed[20192]={[7]=4,[38]=30}
-D.fixed[20193]={[7]=6,[32]=14,[38]=20}
-D.fixed[20194]={[3]=18,[7]=17,[38]=30}
+D.fixed[20186]={[3]=12,[7]=16,[38]=16,[50]=60}
+D.fixed[20187]={[3]=8,[7]=10,[38]=6,[50]=40}
+D.fixed[20188]={[3]=7,[7]=8,[50]=30}
+D.fixed[20189]={[3]=11,[7]=13,[38]=12,[50]=40}
+D.fixed[20190]={[7]=7,[32]=14,[38]=34,[50]=60}
+D.fixed[20191]={[7]=4,[38]=24,[50]=30}
+D.fixed[20192]={[7]=4,[38]=30,[50]=40}
+D.fixed[20193]={[7]=6,[32]=14,[38]=20,[50]=50}
+D.fixed[20194]={[3]=18,[7]=17,[38]=30,[50]=110}
 D.fixed[20195]={[5]=17,[7]=10,[32]=14}
 D.fixed[20196]={[5]=10,[7]=8,[32]=14}
 D.fixed[20197]={[5]=12,[7]=5}
@@ -7294,13 +8730,13 @@ D.fixed[20210]={[3]=6,[4]=6,[7]=6}
 D.fixed[20211]={[3]=10,[4]=11,[7]=10}
 D.fixed[20212]={[3]=17,[4]=18,[7]=20}
 D.fixed[20213]={[3]=7,[4]=23,[7]=11}
-D.fixed[20214]={[7]=8,[32]=14}
+D.fixed[20214]={[7]=8,[32]=14,[45]=88,[50]=30}
 D.fixed[20215]={[3]=11,[5]=11,[6]=7,[7]=18}
 D.fixed[20216]={[3]=15,[4]=14,[7]=11,[31]=10}
 D.fixed[20217]={[5]=17,[7]=13,[43]=7}
 D.fixed[20218]={[5]=8,[7]=5,[43]=6}
 D.fixed[20219]={[4]=11,[7]=10,[46]=12}
-D.fixed[20220]={[5]=15,[7]=18,[32]=28}
+D.fixed[20220]={[5]=15,[7]=18,[32]=28,[45]=88,[50]=120}
 D.fixed[20238]={[4]=28,[7]=27}
 D.fixed[20239]={[4]=16,[7]=15}
 D.fixed[20240]={[4]=28,[7]=27}
@@ -7316,13 +8752,13 @@ D.fixed[20251]={[4]=21,[7]=20}
 D.fixed[20252]={[4]=21,[7]=20}
 D.fixed[20255]={[3]=17,[7]=4}
 D.fixed[20267]={[3]=19,[4]=18,[7]=18,[32]=14,[51]=8,[52]=8,[54]=8,[55]=8,[56]=7}
-D.fixed[20268]={[3]=19,[4]=18,[7]=18,[32]=14}
+D.fixed[20268]={[3]=19,[4]=18,[7]=18,[32]=14,[50]=200}
 D.fixed[20269]={[3]=14,[4]=13,[7]=14,[32]=14,[51]=4,[52]=4,[54]=4,[55]=4,[56]=5}
-D.fixed[20270]={[3]=25,[4]=24,[7]=25,[13]=24}
-D.fixed[20271]={[3]=19,[4]=18,[7]=18,[32]=14}
-D.fixed[20272]={[3]=25,[4]=24,[7]=25,[14]=15}
-D.fixed[20273]={[3]=19,[4]=18,[7]=18,[32]=14}
-D.fixed[20274]={[3]=25,[4]=24,[7]=25,[13]=24}
+D.fixed[20270]={[3]=25,[4]=24,[7]=25,[13]=24,[50]=200}
+D.fixed[20271]={[3]=19,[4]=18,[7]=18,[32]=14,[50]=200}
+D.fixed[20272]={[3]=25,[4]=24,[7]=25,[14]=15,[50]=250}
+D.fixed[20273]={[3]=19,[4]=18,[7]=18,[32]=14,[50]=200}
+D.fixed[20274]={[3]=25,[4]=24,[7]=25,[13]=24,[50]=200}
 D.fixed[20275]={[3]=14,[4]=13,[7]=14,[32]=14,[51]=4,[52]=4,[54]=4,[55]=5,[56]=4}
 D.fixed[20276]={[3]=14,[4]=13,[7]=14,[32]=14,[51]=5,[52]=4,[54]=4,[55]=4,[56]=4}
 D.fixed[20277]={[3]=14,[4]=13,[7]=14,[32]=14,[46]=16}
@@ -7445,8 +8881,8 @@ D.fixed[20505]={[4]=7,[5]=7,[7]=7,[41]=18,[42]=6}
 D.fixed[20512]={[45]=15}
 D.fixed[20517]={[4]=10,[7]=10,[31]=10}
 D.fixed[20521]={[4]=18,[6]=9,[31]=10,[32]=14}
-D.fixed[20522]={[3]=16,[4]=17}
-D.fixed[20524]={[5]=12,[6]=6,[54]=6}
+D.fixed[20522]={[3]=16,[4]=17,[50]=110}
+D.fixed[20524]={[5]=12,[6]=6,[50]=120,[54]=6}
 D.fixed[20530]={[5]=10,[7]=15,[85]=23,[88]=23}
 D.fixed[20534]={[45]=12,[54]=10}
 D.fixed[20536]={[5]=16,[7]=19,[31]=10,[88]=73}
@@ -7456,9 +8892,9 @@ D.fixed[20539]={[7]=10,[54]=20,[88]=11}
 D.fixed[20549]={[7]=8,[15]=10,[54]=20}
 D.fixed[20550]={[7]=14,[13]=12,[54]=25}
 D.fixed[20551]={[7]=13,[32]=14,[54]=25}
-D.fixed[20556]={[4]=10,[5]=10,[7]=10,[31]=10,[32]=14}
+D.fixed[20556]={[4]=10,[5]=10,[7]=10,[31]=10,[32]=14,[45]=60}
 D.fixed[20575]={[5]=5,[45]=3}
-D.fixed[20580]={[4]=13,[7]=12}
+D.fixed[20580]={[4]=13,[7]=12,[50]=90}
 D.fixed[20600]={[7]=17,[55]=20}
 D.fixed[20622]={[5]=6,[6]=6,[7]=21,[38]=24}
 D.fixed[20624]={[3]=21,[7]=16}
@@ -7470,7 +8906,7 @@ D.fixed[20642]={[5]=10,[7]=10,[45]=13}
 D.fixed[20643]={[3]=11,[4]=10,[7]=10}
 D.fixed[20645]={[5]=5,[7]=10,[55]=8}
 D.fixed[20646]={[7]=8}
-D.fixed[20647]={[5]=3,[43]=4}
+D.fixed[20647]={[5]=3,[43]=4,[45]=52}
 D.fixed[20648]={[5]=9,[7]=5,[43]=3}
 D.fixed[20649]={[3]=12,[7]=7}
 D.fixed[20650]={[4]=11,[7]=10,[12]=6}
@@ -7487,7 +8923,7 @@ D.fixed[20704]={[7]=13,[41]=29,[42]=10,[55]=25}
 D.fixed[20705]={[7]=13,[45]=15,[55]=25}
 D.fixed[20706]={[7]=13,[45]=15,[55]=25}
 D.fixed[20707]={[7]=13,[41]=29,[42]=10,[55]=25}
-D.fixed[20710]={[7]=21,[12]=5}
+D.fixed[20710]={[7]=21,[12]=5,[50]=60}
 D.fixed[20711]={[4]=12,[5]=12,[7]=12,[41]=15,[42]=5}
 D.fixed[20712]={[3]=10,[4]=10,[5]=10,[6]=10,[7]=10}
 D.fixed[20713]={[3]=16,[5]=10,[7]=15}
@@ -7497,7 +8933,7 @@ D.fixed[20716]={[5]=5,[7]=8,[45]=27}
 D.fixed[20717]={[5]=5,[6]=5,[7]=5,[41]=51,[42]=17}
 D.fixed[20721]={[3]=12,[4]=7,[7]=12}
 D.fixed[20723]={[4]=11}
-D.fixed[20724]={[5]=22,[7]=11}
+D.fixed[20724]={[5]=22,[7]=11,[45]=54}
 D.fixed[21101]={[119]=300}
 D.fixed[21102]={[121]=300}
 D.fixed[21115]={[7]=10}
@@ -7536,11 +8972,11 @@ D.fixed[21209]={[5]=8,[7]=8,[43]=4,[45]=26}
 D.fixed[21210]={[5]=9,[7]=8,[43]=5,[45]=28}
 D.fixed[21242]={[5]=10,[7]=9,[32]=14,[38]=14}
 D.fixed[21244]={[7]=7,[31]=10,[32]=14,[38]=18}
-D.fixed[21268]={[4]=10,[7]=12,[12]=8}
+D.fixed[21268]={[4]=10,[7]=12,[12]=8,[50]=70}
 D.fixed[21269]={[7]=20,[12]=8,[15]=15,[48]=15}
 D.fixed[21272]={[7]=10,[39]=31}
-D.fixed[21273]={[5]=33,[7]=32,[31]=20,[32]=14}
-D.fixed[21275]={[5]=24,[7]=23,[43]=15}
+D.fixed[21273]={[5]=33,[7]=32,[31]=20,[32]=14,[45]=108}
+D.fixed[21275]={[5]=24,[7]=23,[41]=203,[42]=67,[43]=15}
 D.fixed[21278]={[31]=10,[32]=14}
 D.fixed[21311]={[5]=13,[43]=6}
 D.fixed[21312]={[7]=6,[38]=24}
@@ -7565,11 +9001,11 @@ D.fixed[21344]={[5]=15,[6]=6,[7]=15,[31]=10,[43]=4,[45]=28}
 D.fixed[21345]={[5]=12,[6]=4,[7]=16,[43]=4,[45]=30,[47]=3}
 D.fixed[21346]={[5]=26,[6]=8,[7]=21,[32]=14,[43]=5,[45]=34}
 D.fixed[21347]={[5]=24,[6]=12,[7]=24,[31]=10,[32]=14,[45]=33}
-D.fixed[21348]={[5]=22,[6]=16,[7]=22,[31]=10,[43]=7,[45]=28}
-D.fixed[21349]={[5]=17,[6]=12,[7]=20,[43]=3,[45]=21}
-D.fixed[21350]={[5]=20,[6]=8,[7]=21,[43]=3,[45]=20,[47]=3}
-D.fixed[21351]={[5]=26,[6]=15,[7]=23,[32]=14,[45]=36,[47]=3}
-D.fixed[21352]={[5]=24,[6]=14,[7]=23,[43]=6,[45]=33}
+D.fixed[21348]={[5]=22,[6]=16,[7]=22,[31]=10,[43]=7,[45]=28,[50]=50}
+D.fixed[21349]={[5]=17,[6]=12,[7]=20,[43]=3,[45]=21,[50]=30}
+D.fixed[21350]={[5]=20,[6]=8,[7]=21,[43]=3,[45]=20,[47]=3,[50]=30}
+D.fixed[21351]={[5]=26,[6]=15,[7]=23,[32]=14,[45]=36,[47]=3,[50]=50}
+D.fixed[21352]={[5]=24,[6]=14,[7]=23,[43]=6,[45]=33,[50]=50}
 D.fixed[21353]={[3]=12,[4]=15,[5]=22,[6]=12,[7]=22,[32]=14,[45]=27}
 D.fixed[21354]={[3]=14,[4]=15,[5]=13,[6]=6,[7]=15,[43]=3,[45]=20}
 D.fixed[21355]={[3]=13,[4]=12,[5]=14,[6]=6,[7]=14,[43]=4,[45]=20,[47]=3}
@@ -7601,7 +9037,7 @@ D.fixed[21394]={[3]=9,[4]=15,[7]=9,[31]=10}
 D.fixed[21395]={[4]=9,[5]=7,[7]=11,[43]=4}
 D.fixed[21396]={[4]=12,[5]=12,[7]=11,[45]=13}
 D.fixed[21397]={[4]=11,[5]=12,[7]=13,[43]=5}
-D.fixed[21398]={[4]=7,[5]=9,[7]=10}
+D.fixed[21398]={[4]=7,[5]=9,[7]=10,[45]=98}
 D.fixed[21399]={[3]=9,[4]=8,[5]=11,[7]=10,[45]=12}
 D.fixed[21400]={[4]=11,[5]=13,[7]=10,[45]=14}
 D.fixed[21401]={[3]=16,[7]=9,[43]=3}
@@ -7610,13 +9046,13 @@ D.fixed[21403]={[3]=17,[7]=13,[31]=10}
 D.fixed[21404]={[3]=15,[4]=7,[31]=10}
 D.fixed[21405]={[3]=18,[4]=11,[7]=8}
 D.fixed[21406]={[3]=18,[7]=11,[31]=10}
-D.fixed[21407]={[3]=7,[4]=9,[5]=11,[7]=10}
+D.fixed[21407]={[3]=7,[4]=9,[5]=11,[7]=10,[45]=98}
 D.fixed[21408]={[3]=10,[4]=10,[5]=8,[6]=7,[7]=9,[43]=5}
 D.fixed[21409]={[3]=8,[4]=12,[5]=10,[6]=7,[7]=10,[45]=11}
-D.fixed[21410]={[5]=11,[7]=10,[43]=4}
+D.fixed[21410]={[5]=11,[7]=10,[41]=184,[42]=61,[43]=4}
 D.fixed[21411]={[5]=13,[7]=10,[43]=5}
 D.fixed[21412]={[5]=14,[6]=11,[7]=12,[41]=24,[42]=8}
-D.fixed[21413]={[5]=16,[7]=8,[31]=10}
+D.fixed[21413]={[5]=16,[7]=8,[31]=10,[45]=98}
 D.fixed[21414]={[7]=9,[32]=14,[45]=18}
 D.fixed[21415]={[5]=9,[6]=6,[7]=14,[45]=18}
 D.fixed[21416]={[5]=7,[7]=9,[45]=59}
@@ -7632,9 +9068,9 @@ D.fixed[21516]={[119]=150}
 D.fixed[21517]={[5]=31,[7]=17,[43]=9}
 D.fixed[21518]={[121]=150}
 D.fixed[21520]={[3]=9,[4]=13,[7]=14}
-D.fixed[21521]={[5]=9,[6]=7,[7]=17}
+D.fixed[21521]={[5]=9,[6]=7,[7]=17,[45]=104}
 D.fixed[21522]={[3]=13,[4]=9,[7]=14}
-D.fixed[21523]={[5]=14,[6]=13,[7]=9}
+D.fixed[21523]={[5]=14,[6]=13,[7]=9,[41]=195,[42]=65}
 D.fixed[21526]={[7]=19,[52]=20}
 D.fixed[21527]={[5]=17,[7]=17,[51]=30,[87]=39}
 D.fixed[21529]={[6]=7,[7]=18,[54]=20}
@@ -7659,10 +9095,10 @@ D.fixed[21596]={[3]=27,[7]=17}
 D.fixed[21597]={[5]=9,[7]=10,[31]=10,[32]=14,[45]=20}
 D.fixed[21598]={[3]=13,[4]=13,[7]=22,[12]=8,[14]=15}
 D.fixed[21600]={[5]=19,[7]=18,[45]=34}
-D.fixed[21601]={[3]=12,[7]=18,[12]=9}
+D.fixed[21601]={[3]=12,[7]=18,[12]=9,[50]=100}
 D.fixed[21602]={[3]=16,[4]=15,[7]=14,[31]=10}
 D.fixed[21604]={[5]=10,[6]=9,[7]=8,[41]=53}
-D.fixed[21605]={[3]=21,[4]=18,[7]=22,[54]=6}
+D.fixed[21605]={[3]=21,[4]=18,[7]=22,[50]=100,[54]=6}
 D.fixed[21606]={[3]=13,[4]=17,[5]=18,[7]=17,[41]=35}
 D.fixed[21607]={[3]=12,[4]=13,[5]=17,[7]=17,[43]=5,[45]=19}
 D.fixed[21608]={[5]=5,[7]=9,[32]=14,[45]=27}
@@ -7677,11 +9113,11 @@ D.fixed[21616]={[3]=18}
 D.fixed[21618]={[3]=18,[4]=23}
 D.fixed[21619]={[5]=17,[7]=13,[41]=26,[42]=9,[43]=10}
 D.fixed[21620]={[7]=10,[41]=51,[43]=5}
-D.fixed[21622]={[5]=7,[7]=14,[32]=14}
+D.fixed[21622]={[5]=7,[7]=14,[32]=14,[45]=106}
 D.fixed[21623]={[4]=15,[5]=13,[6]=10,[7]=17,[32]=14,[45]=16}
 D.fixed[21624]={[4]=14,[5]=13,[6]=10,[7]=15,[32]=14,[45]=20}
 D.fixed[21639]={[4]=11,[7]=30,[12]=9,[13]=12}
-D.fixed[21645]={[3]=17,[4]=10,[7]=30}
+D.fixed[21645]={[3]=17,[4]=10,[7]=30,[50]=60}
 D.fixed[21648]={[5]=13,[7]=21,[45]=20,[55]=20}
 D.fixed[21650]={[7]=11,[32]=14,[38]=20}
 D.fixed[21663]={[5]=22,[7]=20,[41]=70,[42]=23,[43]=7}
@@ -7696,7 +9132,7 @@ D.fixed[21678]={[5]=13,[7]=9,[45]=8,[55]=20}
 D.fixed[21681]={[5]=13,[7]=10,[41]=15,[43]=8}
 D.fixed[21687]={[7]=13,[46]=18,[54]=20}
 D.fixed[21690]={[5]=14,[7]=13,[41]=31,[43]=6}
-D.fixed[21693]={[3]=19,[4]=17,[7]=36,[13]=12}
+D.fixed[21693]={[3]=19,[4]=17,[7]=36,[13]=12,[50]=70}
 D.fixed[21694]={[5]=17,[6]=20,[7]=12,[41]=44}
 D.fixed[21695]={[4]=11,[7]=17,[12]=6,[13]=12}
 D.fixed[21700]={[3]=11,[4]=12,[7]=17,[12]=6}
@@ -7707,8 +9143,8 @@ D.fixed[21710]={[3]=26,[4]=11,[7]=15}
 D.fixed[21712]={[7]=11,[41]=57,[43]=6}
 D.fixed[21809]={[4]=8,[31]=10,[32]=14}
 D.fixed[21836]={[7]=6,[32]=14,[45]=25}
-D.fixed[21839]={[5]=19,[7]=10,[43]=3}
-D.fixed[21888]={[5]=16,[7]=28}
+D.fixed[21839]={[5]=19,[7]=10,[41]=210,[42]=70,[43]=3}
+D.fixed[21888]={[5]=16,[7]=28,[50]=120}
 D.fixed[21890]={[4]=12,[5]=20,[7]=17,[41]=44}
 D.fixed[21994]={[3]=9,[4]=15,[7]=12,[12]=7}
 D.fixed[21995]={[4]=20,[7]=20,[31]=10}
@@ -7797,7 +9233,7 @@ D.fixed[22208]={[4]=13,[5]=12,[7]=14,[45]=20}
 D.fixed[22212]={[3]=13,[5]=6,[7]=17}
 D.fixed[22223]={[4]=15,[5]=11,[7]=14,[45]=14}
 D.fixed[22225]={[5]=15,[7]=12,[45]=18}
-D.fixed[22230]={[4]=15}
+D.fixed[22230]={[4]=15,[50]=40}
 D.fixed[22231]={[5]=18,[7]=11,[31]=10,[45]=4}
 D.fixed[22232]={[3]=21,[31]=10,[43]=2}
 D.fixed[22234]={[5]=11,[7]=5,[41]=26,[42]=9,[43]=4}
@@ -7821,16 +9257,16 @@ D.fixed[22272]={[5]=9,[6]=8,[41]=44,[42]=15,[43]=6}
 D.fixed[22273]={[5]=15,[32]=14,[45]=18}
 D.fixed[22274]={[3]=16,[4]=17,[7]=13}
 D.fixed[22275]={[5]=18,[7]=8,[41]=20,[42]=7}
-D.fixed[22301]={[5]=15,[7]=24,[47]=3}
-D.fixed[22302]={[5]=15,[7]=24,[45]=11}
-D.fixed[22303]={[5]=15,[7]=24,[31]=10}
-D.fixed[22304]={[5]=11,[7]=17,[47]=3}
-D.fixed[22305]={[5]=11,[7]=17,[45]=9}
-D.fixed[22306]={[5]=11,[7]=17,[47]=3}
-D.fixed[22311]={[5]=11,[7]=17,[31]=10}
-D.fixed[22313]={[5]=8,[7]=14,[31]=5}
+D.fixed[22301]={[5]=15,[7]=24,[47]=3,[50]=130}
+D.fixed[22302]={[5]=15,[7]=24,[45]=11,[50]=130}
+D.fixed[22303]={[5]=15,[7]=24,[31]=10,[50]=70}
+D.fixed[22304]={[5]=11,[7]=17,[47]=3,[50]=90}
+D.fixed[22305]={[5]=11,[7]=17,[45]=9,[50]=90}
+D.fixed[22306]={[5]=11,[7]=17,[47]=3,[50]=90}
+D.fixed[22311]={[5]=11,[7]=17,[31]=10,[50]=90}
+D.fixed[22313]={[5]=8,[7]=14,[31]=5,[50]=70}
 D.fixed[22314]={[3]=30,[131]=36}
-D.fixed[22315]={[7]=5,[43]=5}
+D.fixed[22315]={[7]=5,[41]=131,[42]=43,[43]=5}
 D.fixed[22317]={[3]=12,[4]=8}
 D.fixed[22318]={[7]=4,[38]=18}
 D.fixed[22319]={[5]=6,[7]=6,[41]=26,[42]=9,[43]=4}
@@ -7843,9 +9279,9 @@ D.fixed[22328]={[7]=22,[12]=15,[31]=10}
 D.fixed[22329]={[5]=8,[6]=8,[31]=5,[32]=14}
 D.fixed[22330]={[5]=10,[7]=10,[47]=4}
 D.fixed[22331]={[4]=7,[7]=12,[12]=7}
-D.fixed[22333]={[5]=26,[7]=21}
+D.fixed[22333]={[5]=26,[7]=21,[41]=135,[42]=45}
 D.fixed[22334]={[5]=7,[6]=6,[7]=7,[41]=31,[42]=10}
-D.fixed[22335]={[5]=21,[7]=21,[31]=10}
+D.fixed[22335]={[5]=21,[7]=21,[31]=10,[45]=72}
 D.fixed[22336]={[7]=7,[45]=18,[137]=9}
 D.fixed[22337]={[4]=17,[7]=8}
 D.fixed[22339]={[7]=7,[31]=10,[45]=13,[56]=7}
@@ -7856,21 +9292,21 @@ D.fixed[22347]={[3]=4,[31]=10}
 D.fixed[22348]={[4]=22,[7]=22,[31]=10}
 D.fixed[22377]={[3]=13,[7]=6}
 D.fixed[22378]={[7]=6,[38]=26}
-D.fixed[22379]={[7]=13}
-D.fixed[22380]={[5]=6}
-D.fixed[22383]={[5]=6,[7]=14,[31]=10}
+D.fixed[22379]={[7]=13,[45]=74}
+D.fixed[22380]={[5]=6,[41]=139,[42]=46}
+D.fixed[22383]={[5]=6,[7]=14,[31]=10,[45]=94}
 D.fixed[22384]={[31]=10,[32]=14}
 D.fixed[22385]={[4]=30,[31]=20,[32]=14}
-D.fixed[22391]={[32]=14}
-D.fixed[22394]={[5]=15,[6]=22,[7]=15}
+D.fixed[22391]={[32]=14,[45]=72}
+D.fixed[22394]={[5]=15,[6]=22,[7]=15,[41]=135,[42]=45}
 D.fixed[22403]={[5]=8,[7]=7,[31]=10,[45]=9}
 D.fixed[22404]={[7]=12,[38]=16}
 D.fixed[22405]={[5]=12,[6]=12,[7]=11,[41]=20,[42]=7}
-D.fixed[22406]={[6]=12,[43]=12}
+D.fixed[22406]={[6]=12,[41]=131,[42]=43,[43]=12}
 D.fixed[22407]={[5]=14,[6]=12,[7]=14,[45]=23}
 D.fixed[22408]={[7]=5,[45]=11}
 D.fixed[22409]={[5]=12,[6]=11,[7]=14,[32]=14,[45]=15}
-D.fixed[22410]={[3]=20,[5]=6,[7]=10}
+D.fixed[22410]={[3]=20,[5]=6,[7]=10,[50]=60}
 D.fixed[22411]={[4]=15,[7]=23,[31]=15}
 D.fixed[22412]={[5]=18,[7]=11,[45]=15}
 D.fixed[22416]={[4]=21,[7]=43,[12]=13,[13]=12,[31]=20}
@@ -7898,7 +9334,7 @@ D.fixed[22440]={[3]=33,[5]=8,[7]=19,[31]=10}
 D.fixed[22441]={[3]=24,[5]=15,[7]=21,[32]=14,[43]=4}
 D.fixed[22442]={[3]=23,[5]=12,[7]=22,[31]=10,[32]=14,[43]=3}
 D.fixed[22443]={[3]=26,[7]=16,[31]=10}
-D.fixed[22458]={[32]=14,[43]=8}
+D.fixed[22458]={[32]=14,[43]=8,[45]=60}
 D.fixed[22464]={[5]=32,[7]=26,[41]=59,[43]=12}
 D.fixed[22465]={[5]=30,[7]=28,[41]=59,[43]=9}
 D.fixed[22466]={[5]=30,[7]=26,[41]=68,[43]=8}
@@ -7973,7 +9409,7 @@ D.fixed[22673]={[3]=35,[7]=15,[31]=10,[32]=14}
 D.fixed[22676]={[4]=14,[5]=22,[7]=22,[32]=14,[43]=6}
 D.fixed[22680]={[7]=18,[12]=5}
 D.fixed[22681]={[5]=10,[7]=10,[41]=22,[42]=7,[43]=4}
-D.fixed[22688]={[5]=8,[7]=7}
+D.fixed[22688]={[5]=8,[7]=7,[45]=74}
 D.fixed[22689]={[5]=19,[6]=12,[7]=14,[41]=40,[42]=13}
 D.fixed[22690]={[3]=20,[5]=10,[7]=16,[32]=14}
 D.fixed[22699]={[4]=10,[7]=25,[12]=6,[52]=40}
@@ -7983,13 +9419,13 @@ D.fixed[22702]={[3]=15,[7]=28,[52]=40}
 D.fixed[22707]={[7]=15,[52]=25}
 D.fixed[22725]={[7]=10,[55]=19}
 D.fixed[22732]={[7]=24,[12]=10,[13]=12,[31]=10}
-D.fixed[22740]={[3]=28,[7]=27,[32]=14}
-D.fixed[22741]={[3]=10,[4]=22,[5]=22,[6]=9,[7]=22,[45]=11}
-D.fixed[22747]={[5]=19,[6]=10,[7]=23,[45]=28}
+D.fixed[22740]={[3]=28,[7]=27,[32]=14,[50]=60}
+D.fixed[22741]={[3]=10,[4]=22,[5]=22,[6]=9,[7]=22,[45]=11,[50]=90}
+D.fixed[22747]={[5]=19,[6]=10,[7]=23,[45]=28,[50]=100}
 D.fixed[22748]={[3]=35,[7]=15,[31]=10,[32]=14}
-D.fixed[22749]={[3]=28,[7]=27,[32]=14}
-D.fixed[22750]={[3]=10,[4]=22,[5]=22,[6]=9,[7]=22,[45]=11}
-D.fixed[22752]={[5]=19,[6]=10,[7]=23,[45]=28}
+D.fixed[22749]={[3]=28,[7]=27,[32]=14,[50]=60}
+D.fixed[22750]={[3]=10,[4]=22,[5]=22,[6]=9,[7]=22,[45]=11,[50]=90}
+D.fixed[22752]={[5]=19,[6]=10,[7]=23,[45]=28,[50]=100}
 D.fixed[22753]={[4]=21,[7]=21,[31]=10,[32]=14,[45]=25}
 D.fixed[22756]={[7]=15,[45]=12,[55]=30}
 D.fixed[22757]={[7]=10,[45]=18,[55]=30}
@@ -8003,34 +9439,34 @@ D.fixed[22817]={[3]=41,[7]=31}
 D.fixed[22843]={[3]=20,[7]=19}
 D.fixed[22852]={[3]=6,[4]=13,[5]=6,[6]=6,[7]=13,[45]=14}
 D.fixed[22855]={[5]=13,[7]=17,[45]=18}
-D.fixed[22856]={[7]=18,[38]=28}
+D.fixed[22856]={[7]=18,[38]=28,[50]=40}
 D.fixed[22857]={[4]=13,[5]=12,[7]=14}
 D.fixed[22858]={[3]=9,[4]=10,[7]=23}
 D.fixed[22859]={[5]=15,[7]=17,[45]=14}
-D.fixed[22860]={[5]=10,[7]=15,[31]=10,[45]=15}
+D.fixed[22860]={[5]=10,[7]=15,[31]=10,[45]=15,[50]=40}
 D.fixed[22862]={[3]=18,[7]=16}
 D.fixed[22863]={[3]=10,[4]=13,[5]=9,[7]=12}
-D.fixed[22864]={[7]=18,[32]=14,[38]=20}
+D.fixed[22864]={[7]=18,[32]=14,[38]=20,[50]=40}
 D.fixed[22865]={[5]=4,[7]=14,[45]=21}
 D.fixed[22867]={[5]=9,[7]=15,[32]=14,[45]=13}
 D.fixed[22868]={[4]=17,[7]=17}
-D.fixed[22869]={[5]=5,[7]=12,[45]=21}
-D.fixed[22870]={[5]=10,[7]=12,[45]=18}
+D.fixed[22869]={[5]=5,[7]=12,[45]=21,[50]=40}
+D.fixed[22870]={[5]=10,[7]=12,[45]=18,[50]=40}
 D.fixed[22872]={[4]=21,[7]=23,[32]=14}
 D.fixed[22873]={[4]=12,[7]=17,[32]=28}
 D.fixed[22874]={[3]=16,[5]=6,[7]=13,[32]=28}
 D.fixed[22875]={[3]=16,[5]=6,[7]=13,[32]=28}
 D.fixed[22876]={[4]=17,[5]=18,[7]=18,[32]=14}
-D.fixed[22877]={[3]=12,[4]=13,[5]=12,[7]=13,[32]=14,[45]=15}
-D.fixed[22878]={[3]=12,[4]=12,[5]=12,[6]=5,[7]=12,[32]=14,[45]=14}
-D.fixed[22879]={[7]=22,[31]=10,[32]=14,[38]=34}
-D.fixed[22880]={[7]=22,[31]=10,[32]=14,[38]=34}
+D.fixed[22877]={[3]=12,[4]=13,[5]=12,[7]=13,[32]=14,[45]=15,[50]=30}
+D.fixed[22878]={[3]=12,[4]=12,[5]=12,[6]=5,[7]=12,[32]=14,[45]=14,[50]=50}
+D.fixed[22879]={[7]=22,[31]=10,[32]=14,[38]=34,[50]=60}
+D.fixed[22880]={[7]=22,[31]=10,[32]=14,[38]=34,[50]=60}
 D.fixed[22881]={[5]=13,[7]=21,[45]=28}
-D.fixed[22882]={[5]=15,[7]=19,[43]=6,[45]=21}
-D.fixed[22883]={[5]=17,[6]=5,[7]=18,[32]=14,[45]=21}
+D.fixed[22882]={[5]=15,[7]=19,[43]=6,[45]=21,[50]=60}
+D.fixed[22883]={[5]=17,[6]=5,[7]=18,[32]=14,[45]=21,[50]=60}
 D.fixed[22884]={[5]=20,[7]=20,[45]=25}
-D.fixed[22885]={[5]=15,[7]=19,[43]=6,[45]=21}
-D.fixed[22886]={[5]=17,[6]=5,[7]=18,[32]=14,[45]=21}
+D.fixed[22885]={[5]=15,[7]=19,[43]=6,[45]=21,[50]=60}
+D.fixed[22886]={[5]=17,[6]=5,[7]=18,[32]=14,[45]=21,[50]=60}
 D.fixed[22887]={[5]=17,[7]=18,[32]=14,[45]=21}
 D.fixed[22935]={[7]=20,[52]=24}
 D.fixed[22939]={[5]=11,[6]=12,[7]=11,[41]=51}
@@ -8044,7 +9480,7 @@ D.fixed[22967]={[7]=25,[52]=33}
 D.fixed[22968]={[7]=18,[45]=16,[52]=33}
 D.fixed[22981]={[7]=24,[15]=15,[48]=15}
 D.fixed[23001]={[32]=28}
-D.fixed[23018]={[7]=24,[31]=10}
+D.fixed[23018]={[7]=24,[31]=10,[50]=140}
 D.fixed[23019]={[4]=12,[7]=24,[12]=8,[52]=44}
 D.fixed[23020]={[3]=18,[7]=24,[52]=44}
 D.fixed[23023]={[7]=24,[32]=14,[38]=20}
@@ -8088,18 +9524,18 @@ D.fixed[23243]={[4]=17,[7]=18,[32]=14}
 D.fixed[23244]={[4]=21,[7]=24,[31]=10,[32]=14}
 D.fixed[23251]={[3]=18,[5]=9,[7]=14,[32]=28}
 D.fixed[23252]={[3]=18,[7]=13,[32]=14}
-D.fixed[23253]={[3]=12,[4]=16,[5]=16,[6]=8,[7]=16,[45]=18}
-D.fixed[23254]={[3]=6,[4]=12,[5]=12,[6]=6,[7]=12,[45]=14}
+D.fixed[23253]={[3]=12,[4]=16,[5]=16,[6]=8,[7]=16,[45]=18,[50]=40}
+D.fixed[23254]={[3]=6,[4]=12,[5]=12,[6]=6,[7]=12,[45]=14,[50]=60}
 D.fixed[23255]={[5]=18,[7]=21,[32]=14,[45]=21}
 D.fixed[23256]={[5]=13,[7]=17,[32]=14,[45]=12}
-D.fixed[23257]={[7]=23,[31]=10,[32]=14,[38]=36}
-D.fixed[23258]={[7]=17,[31]=10,[32]=14,[38]=22}
+D.fixed[23257]={[7]=23,[31]=10,[32]=14,[38]=36,[50]=80}
+D.fixed[23258]={[7]=17,[31]=10,[32]=14,[38]=22,[50]=50}
 D.fixed[23259]={[4]=6,[5]=16,[7]=24,[32]=14}
 D.fixed[23260]={[4]=5,[5]=10,[7]=16,[32]=14,[45]=15}
-D.fixed[23261]={[5]=18,[7]=20,[43]=6,[45]=21}
-D.fixed[23262]={[5]=12,[7]=14,[43]=6,[45]=16}
-D.fixed[23263]={[5]=18,[6]=6,[7]=19,[32]=14,[45]=21}
-D.fixed[23264]={[5]=11,[6]=4,[7]=14,[32]=14,[45]=15}
+D.fixed[23261]={[5]=18,[7]=20,[43]=6,[45]=21,[50]=50}
+D.fixed[23262]={[5]=12,[7]=14,[43]=6,[45]=16,[50]=40}
+D.fixed[23263]={[5]=18,[6]=6,[7]=19,[32]=14,[45]=21,[50]=60}
+D.fixed[23264]={[5]=11,[6]=4,[7]=14,[32]=14,[45]=15,[50]=60}
 D.fixed[23272]={[4]=17,[5]=12,[7]=18,[45]=25}
 D.fixed[23273]={[4]=18,[5]=12,[7]=17,[45]=25}
 D.fixed[23274]={[4]=12,[7]=13,[32]=14}
@@ -8112,51 +9548,51 @@ D.fixed[23280]={[3]=10,[4]=13,[5]=9,[7]=12}
 D.fixed[23281]={[3]=6,[4]=13,[5]=6,[6]=6,[7]=13,[45]=14}
 D.fixed[23282]={[5]=4,[7]=14,[45]=21}
 D.fixed[23283]={[5]=13,[7]=17,[45]=18}
-D.fixed[23284]={[7]=18,[32]=14,[38]=20}
-D.fixed[23285]={[7]=18,[38]=28}
+D.fixed[23284]={[7]=18,[32]=14,[38]=20,[50]=40}
+D.fixed[23285]={[7]=18,[38]=28,[50]=40}
 D.fixed[23286]={[4]=17,[7]=17}
 D.fixed[23287]={[3]=9,[4]=10,[7]=23}
-D.fixed[23288]={[5]=5,[7]=12,[45]=21}
+D.fixed[23288]={[5]=5,[7]=12,[45]=21,[50]=40}
 D.fixed[23289]={[5]=15,[7]=17,[45]=14}
-D.fixed[23290]={[5]=10,[7]=12,[45]=18}
-D.fixed[23291]={[5]=10,[7]=15,[31]=10,[45]=15}
+D.fixed[23290]={[5]=10,[7]=12,[45]=18,[50]=40}
+D.fixed[23291]={[5]=10,[7]=15,[31]=10,[45]=15,[50]=40}
 D.fixed[23292]={[3]=16,[5]=6,[7]=13,[32]=28}
 D.fixed[23293]={[3]=16,[5]=6,[7]=13,[32]=28}
-D.fixed[23294]={[3]=12,[4]=13,[5]=12,[7]=13,[32]=14,[45]=15}
-D.fixed[23295]={[3]=12,[4]=12,[5]=12,[6]=5,[7]=12,[32]=14,[45]=14}
+D.fixed[23294]={[3]=12,[4]=13,[5]=12,[7]=13,[32]=14,[45]=15,[50]=30}
+D.fixed[23295]={[3]=12,[4]=12,[5]=12,[6]=5,[7]=12,[32]=14,[45]=14,[50]=50}
 D.fixed[23296]={[5]=13,[7]=21,[45]=28}
 D.fixed[23297]={[5]=20,[7]=20,[45]=25}
-D.fixed[23298]={[7]=22,[31]=10,[32]=14,[38]=34}
-D.fixed[23299]={[7]=22,[31]=10,[32]=14,[38]=34}
+D.fixed[23298]={[7]=22,[31]=10,[32]=14,[38]=34,[50]=60}
+D.fixed[23299]={[7]=22,[31]=10,[32]=14,[38]=34,[50]=60}
 D.fixed[23300]={[4]=21,[7]=23,[32]=14}
 D.fixed[23301]={[4]=12,[7]=17,[32]=28}
-D.fixed[23302]={[5]=15,[7]=19,[43]=6,[45]=21}
-D.fixed[23303]={[5]=15,[7]=19,[43]=6,[45]=21}
-D.fixed[23304]={[5]=17,[6]=5,[7]=18,[32]=14,[45]=21}
-D.fixed[23305]={[5]=17,[6]=5,[7]=18,[32]=14,[45]=21}
+D.fixed[23302]={[5]=15,[7]=19,[43]=6,[45]=21,[50]=60}
+D.fixed[23303]={[5]=15,[7]=19,[43]=6,[45]=21,[50]=60}
+D.fixed[23304]={[5]=17,[6]=5,[7]=18,[32]=14,[45]=21,[50]=60}
+D.fixed[23305]={[5]=17,[6]=5,[7]=18,[32]=14,[45]=21,[50]=60}
 D.fixed[23306]={[3]=18,[5]=9,[7]=14,[32]=28}
 D.fixed[23307]={[3]=18,[7]=13,[32]=14}
-D.fixed[23308]={[3]=12,[4]=16,[5]=16,[6]=8,[7]=16,[45]=18}
-D.fixed[23309]={[3]=6,[4]=12,[5]=12,[6]=6,[7]=12,[45]=14}
+D.fixed[23308]={[3]=12,[4]=16,[5]=16,[6]=8,[7]=16,[45]=18,[50]=40}
+D.fixed[23309]={[3]=6,[4]=12,[5]=12,[6]=6,[7]=12,[45]=14,[50]=60}
 D.fixed[23310]={[5]=18,[7]=21,[32]=14,[45]=21}
 D.fixed[23311]={[5]=13,[7]=17,[32]=14,[45]=12}
-D.fixed[23312]={[7]=23,[31]=10,[32]=14,[38]=36}
-D.fixed[23313]={[7]=17,[31]=10,[32]=14,[38]=22}
+D.fixed[23312]={[7]=23,[31]=10,[32]=14,[38]=36,[50]=80}
+D.fixed[23313]={[7]=17,[31]=10,[32]=14,[38]=22,[50]=50}
 D.fixed[23314]={[4]=21,[7]=24,[31]=10,[32]=14}
 D.fixed[23315]={[4]=17,[7]=18,[32]=14}
-D.fixed[23316]={[5]=18,[7]=20,[43]=6,[45]=21}
-D.fixed[23317]={[5]=12,[7]=14,[43]=6,[45]=16}
-D.fixed[23318]={[5]=18,[6]=6,[7]=19,[32]=14,[45]=21}
-D.fixed[23319]={[5]=11,[6]=4,[7]=14,[32]=14,[45]=15}
-D.fixed[23451]={[5]=8,[7]=14,[32]=14}
+D.fixed[23316]={[5]=18,[7]=20,[43]=6,[45]=21,[50]=50}
+D.fixed[23317]={[5]=12,[7]=14,[43]=6,[45]=16,[50]=40}
+D.fixed[23318]={[5]=18,[6]=6,[7]=19,[32]=14,[45]=21,[50]=60}
+D.fixed[23319]={[5]=11,[6]=4,[7]=14,[32]=14,[45]=15,[50]=60}
+D.fixed[23451]={[5]=8,[7]=14,[32]=14,[45]=106}
 D.fixed[23452]={[5]=16,[7]=17,[45]=20}
 D.fixed[23453]={[5]=14,[6]=14,[7]=14,[41]=31}
-D.fixed[23454]={[5]=8,[7]=14,[43]=6}
+D.fixed[23454]={[5]=8,[7]=14,[41]=199,[42]=66,[43]=6}
 D.fixed[23455]={[5]=27,[7]=28,[43]=7,[45]=27}
 D.fixed[23456]={[7]=7,[32]=14,[38]=28}
-D.fixed[23464]={[5]=8,[7]=14,[43]=6}
+D.fixed[23464]={[5]=8,[7]=14,[41]=199,[42]=66,[43]=6}
 D.fixed[23465]={[5]=27,[7]=28,[43]=7,[45]=27}
-D.fixed[23466]={[5]=8,[7]=14,[32]=14}
+D.fixed[23466]={[5]=8,[7]=14,[32]=14,[45]=106}
 D.fixed[23467]={[7]=7,[32]=14,[38]=28}
 D.fixed[23468]={[5]=16,[7]=17,[45]=20}
 D.fixed[23469]={[5]=14,[6]=14,[7]=14,[41]=31}
@@ -8175,7 +9611,7 @@ D.fixed[217273]={[4]=11,[45]=5}
 D.fixed[217287]={[45]=5}
 D.fixed[217314]={[131]=9}
 D.fixed[217315]={[31]=3}
-D.fixed[217497]={[31]=10}
+D.fixed[217497]={[31]=10,[45]=48}
 D.fixed[219343]={[3]=11,[6]=7}
 D.fixed[219345]={[45]=8}
 D.fixed[221344]={[5]=9,[45]=16}
@@ -8191,7 +9627,7 @@ D.fixed[226779]={[5]=16,[6]=11,[7]=13,[45]=25}
 D.fixed[226780]={[5]=13,[6]=12,[7]=12,[41]=20,[42]=7,[43]=2}
 D.fixed[226781]={[5]=13,[6]=20,[7]=11,[41]=20,[42]=7,[43]=2}
 D.fixed[226782]={[5]=9,[6]=11,[7]=8,[41]=18,[42]=6}
-D.fixed[226783]={[5]=16,[6]=15,[7]=16,[41]=37,[42]=12}
+D.fixed[226783]={[5]=16,[6]=15,[7]=16,[41]=37,[42]=12,[50]=140}
 D.fixed[226784]={[5]=11,[6]=18,[7]=10,[41]=24,[42]=8}
 D.fixed[226785]={[5]=13,[6]=12,[7]=12,[41]=22,[42]=7}
 D.fixed[226786]={[5]=17,[6]=16,[7]=16,[32]=14,[41]=33,[42]=11}
@@ -8206,12 +9642,12 @@ D.fixed[226794]={[3]=11,[4]=12,[5]=12,[6]=10,[7]=13}
 D.fixed[226795]={[3]=15,[4]=16,[5]=12,[6]=11,[7]=17,[32]=14}
 D.fixed[226796]={[3]=5,[4]=8,[7]=16,[12]=3}
 D.fixed[226797]={[3]=9,[4]=11,[7]=18,[12]=7}
-D.fixed[226798]={[3]=8,[4]=12,[7]=18,[12]=5}
+D.fixed[226798]={[3]=8,[4]=12,[7]=18,[12]=5,[50]=50}
 D.fixed[226799]={[3]=9,[4]=16,[7]=31,[12]=9}
-D.fixed[226801]={[3]=11,[4]=18,[7]=30,[12]=4}
+D.fixed[226801]={[3]=11,[4]=18,[7]=30,[12]=4,[50]=70}
 D.fixed[226802]={[3]=7,[4]=11,[7]=15,[12]=7,[13]=12}
 D.fixed[226803]={[3]=7,[4]=12,[7]=26,[12]=3}
-D.fixed[226804]={[3]=12,[4]=18,[7]=29,[12]=5}
+D.fixed[226804]={[3]=12,[4]=18,[7]=29,[12]=5,[50]=120}
 D.fixed[226815]={[3]=6,[4]=6,[5]=12,[6]=5,[7]=6,[45]=5}
 D.fixed[226816]={[3]=7,[4]=6,[5]=12,[6]=8,[7]=9,[45]=7}
 D.fixed[226817]={[3]=5,[4]=8,[5]=16,[6]=8,[7]=9,[43]=2,[45]=6}
@@ -8396,13 +9832,13 @@ D.fixed[227037]={[5]=21,[6]=12,[7]=22,[32]=14,[45]=14}
 D.fixed[227038]={[4]=9,[5]=14,[7]=12,[43]=4,[45]=12}
 D.fixed[227039]={[4]=12,[5]=12,[6]=10,[7]=13,[43]=4,[45]=12}
 D.fixed[227040]={[4]=12,[5]=17,[6]=16,[7]=17,[32]=14,[45]=14}
-D.fixed[227935]={[5]=10,[7]=5,[43]=2}
+D.fixed[227935]={[5]=10,[7]=5,[43]=2,[45]=68}
 D.fixed[227947]={[3]=13,[7]=17}
 D.fixed[228162]={[7]=9,[13]=12}
 D.fixed[228165]={[7]=4,[32]=7,[38]=12,[129]=27}
-D.fixed[228166]={[5]=23,[6]=18,[7]=22,[32]=14,[47]=5}
-D.fixed[234819]={[5]=15,[6]=10,[7]=30}
-D.fixed[235044]={[5]=15,[6]=10,[7]=30}
+D.fixed[228166]={[5]=23,[6]=18,[7]=22,[32]=14,[45]=98,[47]=5}
+D.fixed[234819]={[5]=15,[6]=10,[7]=30,[50]=40}
+D.fixed[235044]={[5]=15,[6]=10,[7]=30,[50]=40}
 D.fixed[236759]={[5]=18,[7]=7}
 D.fixed[236760]={[4]=8,[6]=5}
 D.fixed[239618]={[38]=28}
@@ -8431,18 +9867,18 @@ D.fixed[246265]={[7]=2}
 D.fixed[248005]={[4]=2}
 D.fixed[248006]={[7]=1}
 D.fixed[248007]={[3]=1}
-D.fixed[248008]={[5]=2}
+D.fixed[248008]={[5]=2,[45]=4}
 D.fixed[249144]={[45]=6}
 D.fixed[249232]={[45]=8}
 D.fixed[249234]={[45]=7}
 D.fixed[249237]={[45]=9}
 D.fixed[249385]={[5]=7,[45]=9}
-D.fixed[249392]={[5]=11,[7]=11}
-D.fixed[249393]={[6]=11,[7]=11}
+D.fixed[249392]={[5]=11,[7]=11,[45]=34}
+D.fixed[249393]={[6]=11,[7]=11,[45]=34}
 D.fixed[249394]={[5]=6,[45]=7}
 D.fixed[249395]={[6]=6,[41]=13,[42]=4}
-D.fixed[249453]={[5]=19,[7]=19}
-D.fixed[249454]={[6]=19,[7]=19}
+D.fixed[249453]={[5]=19,[7]=19,[45]=56}
+D.fixed[249454]={[6]=19,[7]=19,[41]=105,[42]=35}
 D.fixed[249455]={[5]=8,[7]=8,[45]=10}
 D.fixed[249456]={[6]=8,[7]=8,[41]=19,[42]=6}
 D.fixed[249469]={[31]=9,[51]=7,[52]=7,[54]=7,[55]=7}
@@ -8591,7 +10027,7 @@ D.fixed[250621]={[7]=4,[45]=5}
 D.fixed[251485]={[3]=2,[7]=2}
 D.fixed[251486]={[7]=4,[45]=3}
 D.fixed[251533]={[4]=8,[7]=4}
-D.fixed[251534]={[6]=10}
+D.fixed[251534]={[6]=10,[45]=26}
 D.fixed[251960]={[3]=1,[38]=1}
 D.fixed[251962]={[5]=9,[45]=6}
 D.fixed[251963]={[3]=5,[6]=5,[7]=7}
@@ -8602,43 +10038,43 @@ D.fixed[252426]={[4]=4,[7]=4}
 D.fixed[252427]={[7]=4,[45]=5}
 D.fixed[252428]={[3]=4,[4]=4,[7]=3}
 D.fixed[252429]={[3]=4,[5]=3,[7]=4}
-D.fixed[252430]={[4]=4,[7]=4}
+D.fixed[252430]={[4]=4,[7]=4,[50]=29}
 D.fixed[252431]={[4]=4,[7]=3,[45]=4}
 D.fixed[252432]={[5]=4,[7]=3,[45]=4}
 D.fixed[252433]={[5]=4,[7]=3,[41]=8,[42]=3}
-D.fixed[252434]={[3]=3,[4]=7,[7]=5}
+D.fixed[252434]={[3]=3,[4]=7,[7]=5,[50]=33}
 D.fixed[252435]={[4]=7,[5]=3,[7]=3,[45]=6}
 D.fixed[252439]={[3]=5,[4]=5,[7]=4}
 D.fixed[252440]={[3]=5,[5]=4,[7]=5}
-D.fixed[252441]={[4]=5,[7]=5}
+D.fixed[252441]={[4]=5,[7]=5,[50]=38}
 D.fixed[252442]={[4]=5,[7]=4,[45]=6}
 D.fixed[252443]={[5]=5,[7]=4,[45]=6}
 D.fixed[252444]={[5]=5,[7]=4,[41]=11,[42]=4}
-D.fixed[252445]={[3]=4,[4]=9,[7]=6}
+D.fixed[252445]={[3]=4,[4]=9,[7]=6,[50]=42}
 D.fixed[252446]={[4]=9,[5]=4,[7]=4,[45]=7}
 D.fixed[252447]={[4]=8,[7]=10}
 D.fixed[252448]={[7]=10,[45]=9}
 D.fixed[252449]={[7]=4,[45]=6}
-D.fixed[252450]={[3]=6,[4]=6,[7]=8}
+D.fixed[252450]={[3]=6,[4]=6,[7]=8,[50]=51}
 D.fixed[252451]={[4]=8,[5]=5,[7]=6,[45]=7}
 D.fixed[252455]={[4]=12,[7]=13}
 D.fixed[252456]={[7]=13,[45]=12}
-D.fixed[252457]={[3]=7,[4]=7,[7]=9}
+D.fixed[252457]={[3]=7,[4]=7,[7]=9,[50]=58}
 D.fixed[252458]={[4]=9,[5]=6,[7]=7,[45]=8}
 D.fixed[252459]={[3]=6,[4]=9,[5]=4,[7]=6}
-D.fixed[252460]={[3]=6,[4]=6,[7]=9}
+D.fixed[252460]={[3]=6,[4]=6,[7]=9,[50]=38}
 D.fixed[252461]={[4]=9,[5]=4,[7]=6,[45]=7}
 D.fixed[252465]={[3]=7,[4]=11,[5]=5,[7]=7}
-D.fixed[252466]={[3]=7,[4]=7,[7]=11}
+D.fixed[252466]={[3]=7,[4]=7,[7]=11,[50]=49}
 D.fixed[252467]={[3]=5,[4]=10,[7]=11}
 D.fixed[252468]={[3]=11,[4]=13,[7]=9}
 D.fixed[252469]={[3]=13,[4]=11,[7]=9}
-D.fixed[252470]={[4]=11,[7]=13}
+D.fixed[252470]={[4]=11,[7]=13,[50]=93}
 D.fixed[252471]={[5]=11,[7]=9,[45]=15}
 D.fixed[252472]={[5]=11,[7]=9,[41]=28,[42]=9}
 D.fixed[252473]={[3]=12,[4]=14,[7]=10}
 D.fixed[252474]={[3]=14,[4]=12,[7]=10}
-D.fixed[252475]={[4]=12,[7]=14}
+D.fixed[252475]={[4]=12,[7]=14,[50]=102}
 D.fixed[252476]={[5]=12,[7]=10,[45]=16}
 D.fixed[252477]={[5]=12,[7]=10,[41]=30,[42]=10}
 D.fixed[252478]={[3]=6,[4]=14,[7]=16}
@@ -8656,7 +10092,7 @@ D.fixed[252492]={[5]=5,[6]=3,[7]=3,[45]=8}
 D.fixed[252493]={[5]=5,[6]=3,[7]=3,[41]=15,[42]=5}
 D.fixed[252494]={[3]=4,[4]=4,[7]=3}
 D.fixed[252495]={[3]=4,[5]=3,[7]=4}
-D.fixed[252496]={[4]=4,[7]=4}
+D.fixed[252496]={[4]=4,[7]=4,[50]=34}
 D.fixed[252497]={[4]=4,[7]=3,[45]=5}
 D.fixed[252498]={[5]=4,[7]=3,[45]=5}
 D.fixed[252499]={[5]=4,[7]=3,[41]=10,[42]=3}
@@ -8687,7 +10123,7 @@ D.fixed[252523]={[5]=6,[6]=6,[7]=4,[41]=19,[42]=6}
 D.fixed[252524]={[3]=9,[4]=10,[7]=7}
 D.fixed[252525]={[3]=10,[4]=9,[7]=7}
 D.fixed[252526]={[3]=10,[5]=7,[7]=9}
-D.fixed[252527]={[4]=9,[7]=10}
+D.fixed[252527]={[4]=9,[7]=10,[50]=72}
 D.fixed[252528]={[4]=10,[7]=7,[45]=10}
 D.fixed[252529]={[5]=9,[7]=7,[45]=11}
 D.fixed[252530]={[5]=9,[7]=7,[41]=21,[42]=7}
@@ -8696,12 +10132,12 @@ D.fixed[252532]={[5]=7,[6]=5,[7]=7,[45]=13}
 D.fixed[252533]={[5]=7,[6]=7,[7]=5,[41]=24,[42]=8}
 D.fixed[252534]={[3]=9,[4]=11,[5]=6,[7]=7}
 D.fixed[252535]={[3]=11,[4]=9,[6]=6,[7]=7}
-D.fixed[252536]={[3]=7,[4]=9,[7]=11}
+D.fixed[252536]={[3]=7,[4]=9,[7]=11,[50]=65}
 D.fixed[252537]={[5]=9,[6]=6,[7]=7,[45]=13}
 D.fixed[252538]={[5]=9,[6]=7,[7]=6,[41]=24,[42]=8}
 D.fixed[252539]={[3]=7,[4]=9,[5]=5,[7]=6}
 D.fixed[252540]={[3]=9,[4]=7,[6]=5,[7]=6}
-D.fixed[252541]={[3]=6,[4]=7,[7]=9}
+D.fixed[252541]={[3]=6,[4]=7,[7]=9,[50]=52}
 D.fixed[252542]={[5]=7,[6]=5,[7]=6,[45]=10}
 D.fixed[252543]={[5]=7,[6]=6,[7]=5,[41]=19,[42]=6}
 D.fixed[252544]={[5]=11,[6]=8,[45]=9}
@@ -8709,7 +10145,7 @@ D.fixed[252545]={[5]=5,[6]=8,[45]=8}
 D.fixed[252546]={[3]=4,[4]=9,[7]=5}
 D.fixed[252547]={[3]=9,[4]=14,[5]=6,[7]=9}
 D.fixed[252548]={[3]=14,[4]=9,[6]=6,[7]=9}
-D.fixed[252549]={[3]=9,[4]=9,[7]=14}
+D.fixed[252549]={[3]=9,[4]=9,[7]=14,[50]=62}
 D.fixed[252550]={[5]=9,[6]=6,[7]=9,[45]=16}
 D.fixed[252551]={[5]=9,[6]=9,[7]=6,[41]=31,[42]=10}
 D.fixed[252552]={[5]=16,[6]=11,[45]=12}
@@ -8918,16 +10354,16 @@ D.fixed[260185]={[4]=17,[7]=9,[45]=9}
 D.fixed[260195]={[7]=16,[88]=23}
 D.fixed[260196]={[3]=14,[4]=12}
 D.fixed[260201]={[6]=9,[41]=19,[42]=6}
-D.fixed[260207]={[5]=16,[7]=16}
+D.fixed[260207]={[5]=16,[7]=16,[45]=48}
 D.fixed[260208]={[6]=13}
 D.fixed[260209]={[4]=10}
 D.fixed[260210]={[3]=7,[7]=7,[12]=4}
 D.fixed[260211]={[3]=13,[4]=13,[7]=13}
 D.fixed[260212]={[5]=17,[6]=17,[41]=37,[42]=12}
 D.fixed[260213]={[3]=4,[4]=8,[7]=5}
-D.fixed[260214]={[6]=19,[32]=14}
+D.fixed[260214]={[6]=19,[32]=14,[45]=52}
 D.fixed[260215]={[3]=11,[4]=13,[6]=8,[7]=12}
-D.fixed[260216]={[4]=7,[7]=13}
+D.fixed[260216]={[4]=7,[7]=13,[50]=100}
 D.fixed[260217]={[3]=14,[5]=8,[6]=7}
 D.fixed[260218]={[5]=14,[7]=6,[43]=4}
 D.fixed[260219]={[4]=14,[6]=10,[32]=7}
@@ -8970,15 +10406,15 @@ D.fixed[263432]={[3]=1}
 D.fixed[263434]={[3]=1}
 D.fixed[263935]={[3]=3,[4]=3}
 D.fixed[263936]={[38]=2}
-D.fixed[263937]={[5]=3,[6]=3}
+D.fixed[263937]={[5]=3,[6]=3,[41]=15,[42]=5}
 D.fixed[267090]={[7]=8,[48]=8}
 D.fixed[267369]={[5]=10,[7]=9}
 D.fixed[268484]={[5]=7,[7]=7}
 D.fixed[269027]={[7]=-10}
-D.fixed[269501]={[7]=10,[45]=5}
-D.fixed[269502]={[3]=6,[4]=7,[7]=13}
+D.fixed[269501]={[7]=10,[45]=5,[50]=150}
+D.fixed[269502]={[3]=6,[4]=7,[7]=13,[50]=60}
 D.fixed[269503]={[3]=15,[4]=3,[7]=7}
-D.fixed[269716]={[5]=2,[114]=3}
+D.fixed[269716]={[5]=2,[45]=10,[114]=3}
 D.fixed[269717]={[4]=5}
 D.fixed[269742]={[3]=2}
 D.fixed[270000]={[5]=2,[45]=2}
@@ -8986,7 +10422,7 @@ D.fixed[270001]={[7]=1}
 D.fixed[270002]={[3]=3}
 D.fixed[270003]={[6]=2,[41]=2,[42]=1}
 D.fixed[270004]={[3]=2}
-D.fixed[270005]={[5]=2}
+D.fixed[270005]={[5]=2,[45]=12}
 D.fixed[270006]={[45]=4}
 D.fixed[270007]={[5]=3,[7]=2}
 D.fixed[270008]={[3]=4,[7]=1}
@@ -9041,8 +10477,8 @@ D.fixed[270065]={[7]=4,[45]=7}
 D.fixed[270066]={[4]=9,[7]=6}
 D.fixed[270067]={[5]=11,[45]=12}
 D.fixed[270068]={[4]=8,[7]=3}
-D.fixed[270069]={[5]=7}
-D.fixed[270070]={[6]=7}
+D.fixed[270069]={[5]=7,[45]=34}
+D.fixed[270070]={[6]=7,[45]=32}
 D.fixed[270071]={[4]=12,[7]=8}
 D.fixed[270072]={[3]=12}
 D.fixed[270073]={[4]=8,[7]=3}
@@ -9060,7 +10496,7 @@ D.fixed[270084]={[45]=7}
 D.fixed[270085]={[4]=12,[45]=14}
 D.fixed[270086]={[5]=11,[45]=4}
 D.fixed[270087]={[3]=7,[4]=10}
-D.fixed[270088]={[5]=8}
+D.fixed[270088]={[5]=8,[45]=38}
 D.fixed[270089]={[3]=11,[4]=7}
 D.fixed[270090]={[6]=12,[45]=14}
 D.fixed[270091]={[3]=8,[7]=5}
@@ -9101,8 +10537,8 @@ D.fixed[270126]={[5]=7,[6]=5,[7]=7,[45]=13}
 D.fixed[270127]={[5]=13,[43]=5,[45]=14}
 D.fixed[270225]={[32]=7}
 D.fixed[270227]={[6]=5}
-D.fixed[270228]={[51]=9}
-D.fixed[270229]={[4]=5}
+D.fixed[270228]={[45]=18,[51]=9}
+D.fixed[270229]={[4]=5,[50]=50}
 D.fixed[270230]={[7]=7}
 D.fixed[270231]={[3]=5,[6]=5}
 D.fixed[270256]={[4]=4}
@@ -9110,10 +10546,10 @@ D.fixed[270260]={[3]=4,[7]=7}
 D.fixed[270261]={[6]=4,[45]=8}
 D.fixed[270275]={[31]=7}
 D.fixed[270276]={[32]=7}
-D.fixed[271095]={[5]=4}
-D.fixed[271096]={[45]=3}
+D.fixed[271095]={[5]=4,[45]=18}
+D.fixed[271096]={[45]=3,[50]=30}
 D.fixed[271097]={[3]=3,[6]=4}
-D.fixed[271098]={[7]=6}
+D.fixed[271098]={[7]=6,[50]=60}
 D.fixed[271201]={[4]=3,[7]=7}
 D.fixed[271202]={[3]=4,[45]=5}
 D.fixed[271203]={[3]=9,[6]=5}
@@ -9129,9 +10565,9 @@ D.fixed[271212]={[3]=7,[6]=9}
 D.fixed[271213]={[4]=5,[15]=5}
 D.fixed[271214]={[7]=7,[41]=15,[42]=5}
 D.fixed[271215]={[52]=13,[87]=32}
-D.fixed[271216]={[54]=5}
+D.fixed[271216]={[45]=24,[54]=5}
 D.fixed[271218]={[6]=5}
-D.fixed[271664]={[4]=6}
+D.fixed[271664]={[4]=6,[45]=26}
 D.fixed[271667]={[86]=19}
 D.fixed[271670]={[7]=5,[45]=5}
 D.fixed[271716]={[3]=5,[5]=5,[6]=5}
@@ -9140,21 +10576,21 @@ D.fixed[271719]={[4]=5,[5]=5,[6]=5}
 D.fixed[271720]={[3]=4,[4]=5,[7]=5}
 D.fixed[271732]={[6]=4,[38]=10}
 D.fixed[271740]={[6]=4,[45]=6}
-D.fixed[271766]={[38]=32}
-D.fixed[271767]={[7]=12,[43]=5}
+D.fixed[271766]={[38]=32,[50]=60}
+D.fixed[271767]={[7]=12,[41]=67,[42]=22,[43]=5}
 D.fixed[271768]={[7]=6,[13]=5}
 D.fixed[271769]={[6]=6,[45]=7}
 D.fixed[271794]={[4]=9,[7]=11}
 D.fixed[271795]={[7]=8,[31]=10}
 D.fixed[271796]={[7]=3,[38]=9}
-D.fixed[271797]={[5]=8,[6]=11}
+D.fixed[271797]={[5]=8,[6]=11,[45]=30}
 D.fixed[271798]={[4]=4,[7]=6}
-D.fixed[271799]={[5]=5,[7]=2}
+D.fixed[271799]={[5]=5,[7]=2,[45]=30}
 D.fixed[271800]={[3]=5,[7]=14,[38]=12}
 D.fixed[271801]={[3]=4,[4]=10,[7]=12}
 D.fixed[271802]={[3]=2,[4]=3,[7]=6}
-D.fixed[271803]={[5]=12,[6]=6,[7]=16}
-D.fixed[271804]={[5]=6,[6]=1,[7]=3}
+D.fixed[271803]={[5]=12,[6]=6,[7]=16,[45]=48}
+D.fixed[271804]={[5]=6,[6]=1,[7]=3,[45]=48}
 D.fixed[271805]={[5]=4,[6]=7,[7]=2}
 D.fixed[271806]={[4]=5,[7]=8}
 D.fixed[271807]={[5]=5,[7]=8}
@@ -9185,9 +10621,9 @@ D.fixed[271922]={[5]=11,[6]=4,[7]=6}
 D.fixed[271924]={[4]=33,[7]=8}
 D.fixed[271925]={[4]=27,[7]=7}
 D.fixed[271926]={[4]=22,[7]=5}
-D.fixed[271928]={[5]=11,[6]=5,[7]=8}
-D.fixed[271929]={[5]=10,[6]=4,[7]=7}
-D.fixed[271930]={[5]=8,[6]=3,[7]=5}
+D.fixed[271928]={[5]=11,[6]=5,[7]=8,[45]=72}
+D.fixed[271929]={[5]=10,[6]=4,[7]=7,[45]=60}
+D.fixed[271930]={[5]=8,[6]=3,[7]=5,[45]=48}
 D.fixed[271932]={[5]=7,[7]=17,[45]=8}
 D.fixed[271933]={[5]=6,[7]=14,[45]=5}
 D.fixed[271934]={[5]=5,[7]=12,[45]=4}
@@ -9200,8 +10636,8 @@ D.fixed[271945]={[5]=27,[7]=15,[41]=24,[42]=8}
 D.fixed[271946]={[5]=23,[7]=12,[41]=22,[42]=7}
 D.fixed[271948]={[3]=27,[4]=11,[7]=15}
 D.fixed[271949]={[3]=23,[4]=10,[7]=12}
-D.fixed[271950]={[5]=21,[7]=15,[45]=16}
-D.fixed[271951]={[5]=17,[7]=12,[45]=13}
+D.fixed[271950]={[5]=21,[7]=15,[45]=16,[50]=100}
+D.fixed[271951]={[5]=17,[7]=12,[45]=13,[50]=80}
 D.fixed[271953]={[5]=27,[7]=15,[45]=12}
 D.fixed[271954]={[5]=27,[7]=15,[45]=12}
 D.fixed[271955]={[3]=27,[7]=12,[32]=14}
@@ -9230,9 +10666,9 @@ D.fixed[272077]={[5]=11,[6]=4,[7]=6}
 D.fixed[272079]={[4]=33,[7]=8}
 D.fixed[272080]={[4]=27,[7]=7}
 D.fixed[272081]={[4]=22,[7]=5}
-D.fixed[272083]={[5]=11,[6]=5,[7]=8}
-D.fixed[272084]={[5]=10,[6]=4,[7]=7}
-D.fixed[272085]={[5]=8,[6]=3,[7]=5}
+D.fixed[272083]={[5]=11,[6]=5,[7]=8,[45]=72}
+D.fixed[272084]={[5]=10,[6]=4,[7]=7,[45]=60}
+D.fixed[272085]={[5]=8,[6]=3,[7]=5,[45]=48}
 D.fixed[272087]={[5]=7,[7]=17,[45]=8}
 D.fixed[272088]={[5]=6,[7]=14,[45]=5}
 D.fixed[272089]={[5]=5,[7]=12,[45]=4}
@@ -9245,8 +10681,8 @@ D.fixed[272097]={[5]=27,[7]=15,[41]=24,[42]=8}
 D.fixed[272098]={[5]=23,[7]=12,[41]=22,[42]=7}
 D.fixed[272099]={[3]=27,[4]=11,[7]=15}
 D.fixed[272100]={[3]=23,[4]=10,[7]=12}
-D.fixed[272101]={[5]=21,[7]=15,[45]=16}
-D.fixed[272102]={[5]=17,[7]=12,[45]=13}
+D.fixed[272101]={[5]=21,[7]=15,[45]=16,[50]=100}
+D.fixed[272102]={[5]=17,[7]=12,[45]=13,[50]=80}
 D.fixed[272103]={[5]=27,[7]=15,[45]=12}
 D.fixed[272104]={[5]=27,[7]=15,[45]=12}
 D.fixed[272105]={[3]=27,[7]=12,[32]=14}
@@ -9255,7 +10691,7 @@ D.fixed[272107]={[7]=24,[32]=14,[41]=37,[42]=12}
 D.fixed[272108]={[4]=12,[7]=27,[32]=14}
 D.fixed[272179]={[4]=14,[5]=9}
 D.fixed[272180]={[4]=5,[5]=4}
-D.fixed[272181]={[5]=4,[7]=5}
+D.fixed[272181]={[5]=4,[7]=5,[45]=36}
 D.fixed[272184]={[4]=6,[7]=7}
 D.fixed[272185]={[6]=7,[41]=13,[42]=4}
 D.fixed[272186]={[3]=7,[7]=7,[38]=14}
@@ -9280,12 +10716,12 @@ D.fixed[272410]={[4]=24,[7]=11,[45]=16}
 D.fixed[272411]={[5]=8,[31]=10,[45]=16}
 D.fixed[272413]={[7]=8,[41]=31,[42]=10,[43]=4}
 D.fixed[272414]={[7]=8,[31]=10,[38]=28}
-D.fixed[272415]={[7]=14,[31]=10}
+D.fixed[272415]={[7]=14,[31]=10,[50]=80}
 D.fixed[272437]={[37]=11}
 D.fixed[272438]={[45]=18}
 D.fixed[272439]={[41]=21,[42]=7}
 D.fixed[272440]={[12]=13}
-D.fixed[272451]={[7]=14}
+D.fixed[272451]={[7]=14,[50]=60}
 D.fixed[272452]={[7]=14,[32]=7,[38]=21}
 D.fixed[272453]={[5]=12,[7]=19,[45]=9}
 D.fixed[272454]={[5]=6,[7]=15,[45]=7}
@@ -9303,7 +10739,7 @@ D.fixed[272467]={[7]=19,[32]=7,[38]=24}
 D.fixed[272468]={[3]=12,[4]=7,[7]=19}
 D.fixed[272469]={[3]=5,[4]=10,[5]=4,[7]=20}
 D.fixed[272470]={[3]=5,[4]=12,[7]=26,[13]=6}
-D.fixed[272471]={[3]=7,[4]=14,[7]=26}
+D.fixed[272471]={[3]=7,[4]=14,[7]=26,[50]=30}
 D.fixed[272472]={[4]=11,[5]=7,[7]=26,[32]=7}
 D.fixed[272473]={[7]=26,[32]=14,[38]=16}
 D.fixed[272474]={[7]=25,[13]=6,[32]=14,[38]=14}
@@ -9337,7 +10773,7 @@ D.fixed[272503]={[5]=10,[7]=21,[45]=12}
 D.fixed[272504]={[5]=15,[7]=27,[45]=14}
 D.fixed[272505]={[5]=15,[7]=27,[45]=14}
 D.fixed[272506]={[4]=22,[7]=35,[32]=15}
-D.fixed[272507]={[4]=18,[7]=35,[32]=14}
+D.fixed[272507]={[4]=18,[7]=35,[32]=14,[50]=71}
 D.fixed[272508]={[3]=14,[4]=22,[7]=35}
 D.fixed[272509]={[4]=14,[7]=27,[32]=14}
 D.fixed[272510]={[3]=12,[4]=13,[7]=29}
@@ -9345,15 +10781,15 @@ D.fixed[272511]={[4]=13,[7]=22}
 D.fixed[272512]={[3]=10,[4]=17,[7]=27}
 D.fixed[272513]={[3]=14,[4]=14,[7]=27}
 D.fixed[272514]={[4]=13,[5]=8,[7]=39,[32]=15}
-D.fixed[272515]={[3]=9,[4]=19,[7]=38}
-D.fixed[272516]={[3]=8,[4]=12,[5]=6,[7]=29}
+D.fixed[272515]={[3]=9,[4]=19,[7]=38,[50]=51}
+D.fixed[272516]={[3]=8,[4]=12,[5]=6,[7]=29,[50]=41}
 D.fixed[272517]={[3]=11,[4]=18,[7]=35,[13]=13}
 D.fixed[272518]={[3]=7,[4]=12,[7]=21}
 D.fixed[272519]={[3]=10,[4]=14,[5]=8,[7]=27}
-D.fixed[272520]={[3]=10,[4]=16,[7]=27}
+D.fixed[272520]={[3]=10,[4]=16,[7]=27,[50]=41}
 D.fixed[272521]={[3]=10,[4]=14,[5]=8,[7]=27}
 D.fixed[272522]={[3]=17,[4]=10,[7]=27}
-D.fixed[272523]={[3]=21,[7]=27}
+D.fixed[272523]={[3]=21,[7]=27,[50]=41}
 D.fixed[272524]={[3]=13,[7]=22}
 D.fixed[272525]={[7]=27,[32]=14,[38]=29}
 D.fixed[272526]={[7]=38,[13]=12,[32]=14,[38]=16}
@@ -9387,7 +10823,7 @@ D.fixed[272555]={[5]=10,[7]=21,[45]=12}
 D.fixed[272556]={[5]=17,[7]=27,[45]=12}
 D.fixed[272557]={[5]=17,[7]=27,[45]=12}
 D.fixed[272558]={[5]=12,[7]=27,[32]=7,[45]=14}
-D.fixed[272559]={[5]=20,[7]=35,[45]=16}
+D.fixed[272559]={[5]=20,[7]=35,[45]=16,[50]=41}
 D.fixed[272560]={[5]=13,[7]=35,[32]=7,[45]=24}
 D.fixed[272561]={[5]=21,[7]=35,[45]=19}
 D.fixed[272562]={[5]=15,[7]=25,[45]=11}
@@ -9404,14 +10840,14 @@ D.fixed[272572]={[5]=15,[7]=27,[45]=14}
 D.fixed[272573]={[5]=17,[7]=27,[45]=11}
 D.fixed[272574]={[5]=14,[7]=27,[45]=16}
 D.fixed[272575]={[5]=17,[7]=35,[32]=7,[45]=19}
-D.fixed[272576]={[5]=17,[7]=35,[45]=22}
+D.fixed[272576]={[5]=17,[7]=35,[45]=22,[50]=42}
 D.fixed[272577]={[5]=19,[7]=35,[32]=7,[45]=19}
 D.fixed[272578]={[3]=8,[4]=8,[5]=8,[6]=8,[7]=8}
 D.fixed[272579]={[4]=9,[7]=15}
 D.fixed[272580]={[4]=6,[7]=14}
 D.fixed[272581]={[5]=6,[7]=14}
 D.fixed[272582]={[3]=4,[4]=7,[7]=15}
-D.fixed[272589]={[7]=16}
+D.fixed[272589]={[7]=16,[50]=67}
 D.fixed[272591]={[4]=11,[7]=19}
 D.fixed[272592]={[7]=14,[32]=7,[38]=21}
 D.fixed[272593]={[4]=19,[7]=36,[32]=14}
@@ -9424,10 +10860,10 @@ D.fixed[272599]={[7]=10,[38]=20}
 D.fixed[272600]={[7]=14,[32]=7,[38]=21}
 D.fixed[272601]={[4]=19,[7]=36,[32]=14}
 D.fixed[272602]={[4]=19,[7]=36,[32]=14}
-D.fixed[272603]={[5]=18,[7]=37,[47]=10}
+D.fixed[272603]={[5]=18,[7]=37,[45]=96,[47]=10}
 D.fixed[272604]={[4]=19,[7]=36,[32]=14}
 D.fixed[272606]={[5]=12,[6]=4,[7]=19,[41]=11,[42]=4}
-D.fixed[272608]={[3]=14,[7]=19}
+D.fixed[272608]={[3]=14,[7]=19,[50]=30}
 D.fixed[272609]={[4]=8,[5]=5,[7]=17,[45]=7}
 D.fixed[272611]={[5]=10,[6]=10,[7]=19,[41]=15,[42]=5}
 D.fixed[272614]={[3]=6,[4]=10,[7]=20}
@@ -9452,25 +10888,25 @@ D.fixed[272656]={[5]=11,[7]=26,[32]=7,[45]=9}
 D.fixed[272657]={[5]=14,[7]=25,[45]=12}
 D.fixed[272663]={[5]=14,[7]=25,[41]=24,[42]=8}
 D.fixed[272669]={[5]=14,[7]=26,[45]=9}
-D.fixed[272670]={[5]=8,[7]=20,[45]=7}
+D.fixed[272670]={[5]=8,[7]=20,[45]=7,[50]=50}
 D.fixed[272671]={[5]=13,[7]=26,[45]=11}
 D.fixed[272677]={[5]=10,[6]=10,[7]=25,[41]=20,[42]=7}
 D.fixed[272678]={[5]=8,[6]=8,[7]=19,[41]=15,[42]=5}
 D.fixed[272680]={[5]=10,[7]=20,[45]=7}
-D.fixed[272681]={[5]=7,[7]=14,[43]=4}
+D.fixed[272681]={[5]=7,[7]=14,[41]=180,[42]=60,[43]=4}
 D.fixed[272682]={[4]=14,[5]=21,[7]=26,[45]=25}
-D.fixed[272683]={[5]=11,[7]=14,[32]=7}
+D.fixed[272683]={[5]=11,[7]=14,[32]=7,[45]=96}
 D.fixed[272684]={[7]=14,[32]=7,[38]=21}
 D.fixed[272685]={[5]=12,[7]=19,[45]=15}
 D.fixed[272686]={[5]=12,[6]=12,[7]=12,[41]=18,[42]=6}
 D.fixed[272693]={[7]=14,[32]=7,[38]=21}
 D.fixed[272698]={[3]=8,[4]=8,[5]=8,[6]=8,[7]=8}
-D.fixed[272699]={[7]=16}
+D.fixed[272699]={[7]=16,[50]=67}
 D.fixed[272700]={[5]=10,[7]=20,[45]=8}
 D.fixed[272701]={[5]=12,[7]=19,[45]=9}
 D.fixed[272702]={[5]=6,[7]=15,[45]=7}
 D.fixed[272703]={[5]=10,[7]=19,[45]=12}
-D.fixed[272704]={[3]=14,[7]=19}
+D.fixed[272704]={[3]=14,[7]=19,[50]=30}
 D.fixed[272705]={[3]=6,[4]=12,[5]=4,[7]=19}
 D.fixed[272706]={[3]=9,[7]=15}
 D.fixed[272707]={[3]=4,[4]=7,[7]=15}
@@ -9498,7 +10934,7 @@ D.fixed[272729]={[7]=19,[32]=7,[38]=24}
 D.fixed[272730]={[4]=11,[5]=7,[7]=26,[32]=7}
 D.fixed[272731]={[3]=5,[4]=12,[7]=26,[13]=6}
 D.fixed[272732]={[3]=5,[4]=10,[5]=4,[7]=20}
-D.fixed[272733]={[3]=7,[4]=14,[7]=26}
+D.fixed[272733]={[3]=7,[4]=14,[7]=26,[50]=30}
 D.fixed[272734]={[3]=14,[5]=8,[7]=19,[38]=14}
 D.fixed[272735]={[3]=13,[5]=9,[7]=19,[13]=6}
 D.fixed[272736]={[3]=13,[7]=19,[38]=12}
@@ -9520,12 +10956,12 @@ D.fixed[272751]={[5]=18,[7]=35,[32]=7,[45]=19}
 D.fixed[272752]={[5]=13,[7]=35,[32]=15,[45]=19}
 D.fixed[272753]={[5]=17,[7]=27,[45]=12}
 D.fixed[272754]={[3]=7,[4]=12,[7]=21}
-D.fixed[272755]={[3]=21,[7]=27}
+D.fixed[272755]={[3]=21,[7]=27,[50]=41}
 D.fixed[272756]={[3]=10,[4]=14,[5]=8,[7]=27}
-D.fixed[272757]={[3]=10,[4]=16,[7]=27}
-D.fixed[272758]={[3]=8,[4]=12,[5]=6,[7]=29}
+D.fixed[272757]={[3]=10,[4]=16,[7]=27,[50]=41}
+D.fixed[272758]={[3]=8,[4]=12,[5]=6,[7]=29,[50]=41}
 D.fixed[272759]={[3]=11,[4]=18,[7]=35,[13]=13}
-D.fixed[272760]={[3]=9,[4]=18,[7]=38}
+D.fixed[272760]={[3]=9,[4]=18,[7]=38,[50]=51}
 D.fixed[272761]={[4]=13,[5]=8,[7]=39,[32]=15}
 D.fixed[272762]={[7]=39,[32]=15,[38]=33}
 D.fixed[272763]={[7]=27,[32]=14,[38]=29}
@@ -9552,7 +10988,7 @@ D.fixed[272783]={[4]=12,[5]=8,[7]=35,[32]=14,[45]=14}
 D.fixed[272784]={[4]=16,[7]=35,[32]=15,[45]=15}
 D.fixed[272785]={[4]=12,[5]=8,[7]=27,[45]=14}
 D.fixed[272786]={[4]=22,[7]=35,[32]=15}
-D.fixed[272787]={[4]=18,[7]=35,[32]=14}
+D.fixed[272787]={[4]=18,[7]=35,[32]=14,[50]=71}
 D.fixed[272788]={[3]=14,[4]=22,[7]=35}
 D.fixed[272789]={[4]=14,[7]=27,[32]=14}
 D.fixed[272790]={[4]=13,[7]=22}
@@ -9565,7 +11001,7 @@ D.fixed[272796]={[5]=13,[7]=19,[45]=7}
 D.fixed[272797]={[5]=13,[7]=19,[45]=7}
 D.fixed[272800]={[5]=9,[7]=25,[45]=18}
 D.fixed[272801]={[5]=12,[7]=19,[45]=9}
-D.fixed[272802]={[5]=20,[7]=35,[45]=16}
+D.fixed[272802]={[5]=20,[7]=35,[45]=16,[50]=41}
 D.fixed[272803]={[5]=21,[7]=35,[45]=19}
 D.fixed[272804]={[5]=12,[7]=27,[32]=7,[45]=14}
 D.fixed[272805]={[5]=13,[7]=35,[32]=7,[45]=24}
@@ -9584,7 +11020,7 @@ D.fixed[272817]={[5]=12,[7]=19,[45]=11}
 D.fixed[272818]={[5]=17,[7]=35,[32]=7,[45]=19}
 D.fixed[272819]={[5]=19,[7]=35,[32]=7,[45]=19}
 D.fixed[272820]={[5]=14,[7]=27,[45]=16}
-D.fixed[272821]={[5]=17,[7]=35,[45]=22}
+D.fixed[272821]={[5]=17,[7]=35,[45]=22,[50]=42}
 D.fixed[272822]={[5]=10,[7]=21,[45]=12}
 D.fixed[272823]={[5]=13,[7]=27,[45]=20}
 D.fixed[272824]={[5]=15,[7]=27,[45]=14}
@@ -9605,19 +11041,19 @@ D.fixed[272846]={[7]=10,[38]=20}
 D.fixed[272847]={[7]=14,[32]=7,[38]=21}
 D.fixed[272848]={[4]=19,[7]=36,[32]=14}
 D.fixed[272849]={[4]=19,[7]=36,[32]=14}
-D.fixed[272850]={[5]=18,[7]=37,[47]=10}
+D.fixed[272850]={[5]=18,[7]=37,[45]=96,[47]=10}
 D.fixed[272851]={[4]=19,[7]=36,[32]=14}
 D.fixed[272852]={[5]=7,[7]=26,[41]=22,[42]=7,[43]=4}
 D.fixed[272853]={[5]=14,[7]=25,[41]=22,[42]=7}
 D.fixed[272854]={[5]=9,[7]=25,[41]=24,[42]=8,[43]=4}
 D.fixed[272855]={[5]=4,[7]=19,[41]=18,[42]=6,[43]=4}
-D.fixed[272856]={[5]=11,[7]=14,[32]=7}
-D.fixed[272857]={[5]=7,[7]=14,[43]=4}
+D.fixed[272856]={[5]=11,[7]=14,[32]=7,[45]=96}
+D.fixed[272857]={[5]=7,[7]=14,[41]=180,[42]=60,[43]=4}
 D.fixed[272858]={[4]=14,[5]=21,[7]=26,[45]=25}
 D.fixed[272859]={[7]=14,[32]=7,[38]=21}
 D.fixed[272957]={[5]=27,[7]=12,[45]=16}
 D.fixed[272958]={[5]=27,[7]=12,[45]=16}
-D.fixed[272996]={[6]=4}
+D.fixed[272996]={[6]=4,[41]=33,[42]=11}
 D.fixed[272998]={[38]=6,[131]=6}
 D.fixed[273003]={[6]=4}
 D.fixed[273005]={[7]=3,[51]=3}
@@ -9632,7 +11068,7 @@ D.fixed[273028]={[7]=12,[31]=4}
 D.fixed[273029]={[3]=6}
 D.fixed[273030]={[43]=3,[45]=6}
 D.fixed[273031]={[5]=6,[6]=6,[41]=9,[42]=3}
-D.fixed[273032]={[4]=5,[6]=6}
+D.fixed[273032]={[4]=5,[6]=6,[50]=40}
 D.fixed[273033]={[38]=8,[125]=9}
 D.fixed[273034]={[5]=7,[7]=7,[88]=9,[89]=9}
 D.fixed[273035]={[4]=12,[7]=8,[43]=3}
@@ -9640,25 +11076,25 @@ D.fixed[273036]={[4]=6,[43]=2,[45]=5}
 D.fixed[273037]={[3]=10,[31]=10,[55]=9}
 D.fixed[273038]={[3]=9,[5]=13,[7]=7}
 D.fixed[273039]={[5]=10,[45]=7,[46]=5}
-D.fixed[273040]={[7]=14,[47]=3}
+D.fixed[273040]={[7]=14,[45]=36,[47]=3}
 D.fixed[273041]={[3]=9,[7]=6}
 D.fixed[273042]={[4]=7,[5]=7,[32]=7}
 D.fixed[273043]={[5]=4,[43]=2}
 D.fixed[273044]={[5]=15,[45]=9}
 D.fixed[273045]={[6]=7,[38]=12}
 D.fixed[273047]={[3]=9,[7]=6,[43]=2}
-D.fixed[273048]={[4]=12,[56]=5}
+D.fixed[273048]={[4]=12,[50]=100,[56]=5}
 D.fixed[273049]={[5]=6,[38]=12}
 D.fixed[273051]={[5]=9,[47]=4}
 D.fixed[273052]={[5]=2,[6]=8,[41]=11,[42]=4}
-D.fixed[273053]={[7]=5,[46]=8}
+D.fixed[273053]={[7]=5,[45]=36,[46]=8}
 D.fixed[273054]={[3]=9,[6]=8,[114]=4}
 D.fixed[273055]={[4]=5,[7]=5,[48]=8}
 D.fixed[273089]={[43]=3}
 D.fixed[273137]={[7]=3,[41]=10,[42]=3}
 D.fixed[273289]={[4]=4,[7]=6,[41]=18,[42]=6}
 D.fixed[273293]={[7]=5}
-D.fixed[273297]={[7]=4}
+D.fixed[273297]={[7]=4,[50]=20}
 D.fixed[273298]={[6]=1}
 D.fixed[273324]={[3]=7,[4]=12,[7]=19}
 D.fixed[273325]={[3]=7,[4]=12,[7]=19}
@@ -9719,12 +11155,12 @@ D.fixed[273383]={[5]=10,[7]=20,[45]=7}
 D.fixed[273384]={[5]=11,[7]=26,[32]=7,[45]=9}
 D.fixed[273385]={[5]=11,[7]=26,[32]=7,[45]=9}
 D.fixed[273386]={[5]=14,[7]=26,[45]=9}
-D.fixed[273387]={[5]=8,[7]=20,[45]=7}
+D.fixed[273387]={[5]=8,[7]=20,[45]=7,[50]=50}
 D.fixed[273388]={[5]=10,[7]=20,[45]=7}
 D.fixed[273389]={[5]=10,[7]=22,[45]=7}
 D.fixed[273390]={[5]=14,[7]=29,[45]=11}
 D.fixed[273391]={[5]=14,[7]=29,[45]=12}
-D.fixed[273392]={[5]=11,[7]=29,[45]=11}
+D.fixed[273392]={[5]=11,[7]=29,[45]=11,[50]=72}
 D.fixed[273393]={[5]=16,[7]=35,[32]=15,[45]=15}
 D.fixed[273394]={[5]=18,[7]=38,[45]=13}
 D.fixed[273395]={[5]=16,[7]=35,[32]=15,[45]=15}
@@ -9739,7 +11175,7 @@ D.fixed[273403]={[5]=13,[6]=8,[7]=35,[41]=46,[42]=16}
 D.fixed[273404]={[5]=14,[6]=8,[7]=27,[41]=23,[42]=7}
 D.fixed[273405]={[5]=16,[7]=35,[32]=15,[45]=15}
 D.fixed[273406]={[5]=18,[7]=38,[45]=13}
-D.fixed[273407]={[5]=11,[7]=29,[45]=11}
+D.fixed[273407]={[5]=11,[7]=29,[45]=11,[50]=72}
 D.fixed[273408]={[5]=16,[7]=35,[32]=15,[45]=15}
 D.fixed[273409]={[5]=10,[7]=22,[45]=7}
 D.fixed[273410]={[5]=14,[7]=29,[45]=11}
@@ -9778,11 +11214,11 @@ D.fixed[273449]={[5]=8,[6]=8,[7]=19,[41]=18,[42]=6}
 D.fixed[273450]={[5]=9,[7]=14,[41]=11,[42]=4}
 D.fixed[273456]={[3]=2,[38]=6,[125]=6}
 D.fixed[273457]={[5]=2,[6]=2}
-D.fixed[273637]={[54]=6}
+D.fixed[273637]={[45]=28,[54]=6}
 D.fixed[273643]={[43]=2}
-D.fixed[273646]={[4]=8,[55]=10}
+D.fixed[273646]={[4]=8,[50]=-100,[55]=10}
 D.fixed[273647]={[3]=10,[4]=5,[51]=7}
-D.fixed[273654]={[7]=4}
+D.fixed[273654]={[7]=4,[50]=40}
 D.fixed[273800]={[6]=9,[38]=20}
 D.fixed[273804]={[6]=9,[38]=10}
 D.fixed[273805]={[7]=8,[12]=4,[38]=14}
@@ -9881,9 +11317,9 @@ D.fixed[274092]={[83]=1}
 D.fixed[274149]={[6]=6,[45]=7}
 D.fixed[274152]={[6]=6}
 D.fixed[274155]={[6]=14,[41]=13,[42]=4}
-D.fixed[274158]={[7]=11,[43]=5}
+D.fixed[274158]={[7]=11,[43]=5,[45]=34}
 D.fixed[274159]={[38]=18}
-D.fixed[274160]={[4]=4}
+D.fixed[274160]={[4]=4,[50]=40}
 D.fixed[274161]={[6]=8,[7]=11,[15]=10}
 D.fixed[274176]={[5]=7,[7]=16,[32]=7,[45]=7}
 D.fixed[274177]={[4]=8,[5]=8,[7]=19,[45]=8}
@@ -9981,14 +11417,14 @@ D.fixed[274384]={[5]=4,[7]=5,[45]=13}
 D.fixed[274385]={[7]=10,[12]=3,[38]=6,[125]=6}
 D.fixed[274386]={[46]=16}
 D.fixed[274417]={[6]=10,[7]=10,[41]=22,[42]=7}
-D.fixed[274418]={[7]=15}
+D.fixed[274418]={[7]=15,[50]=82}
 D.fixed[274419]={[3]=24,[7]=9,[38]=27}
-D.fixed[274420]={[5]=23,[7]=19}
+D.fixed[274420]={[5]=23,[7]=19,[45]=66}
 D.fixed[274425]={[45]=6}
 D.fixed[274428]={[4]=5,[7]=10,[14]=15}
-D.fixed[274430]={[5]=12}
+D.fixed[274430]={[5]=12,[41]=94,[42]=31}
 D.fixed[274431]={[7]=13,[43]=8,[86]=64}
-D.fixed[274432]={[7]=19}
+D.fixed[274432]={[7]=19,[41]=105,[42]=35,[50]=180}
 D.fixed[274485]={[13]=12,[14]=15}
 D.fixed[274490]={[3]=4,[7]=10}
 D.fixed[274517]={[4]=5,[38]=16}
@@ -9999,9 +11435,9 @@ D.fixed[274601]={[7]=15,[13]=12,[31]=5}
 D.fixed[274602]={[3]=15,[6]=9,[7]=11}
 D.fixed[274603]={[7]=8}
 D.fixed[274604]={[7]=4,[38]=10}
-D.fixed[274605]={[5]=9,[41]=26,[42]=9}
-D.fixed[274606]={[5]=11,[6]=12,[7]=12}
-D.fixed[274607]={[4]=9,[7]=10}
+D.fixed[274605]={[5]=9,[41]=26,[42]=9,[50]=30}
+D.fixed[274606]={[5]=11,[6]=12,[7]=12,[45]=46}
+D.fixed[274607]={[4]=9,[7]=10,[50]=70}
 D.fixed[274608]={[7]=8}
 D.fixed[274609]={[7]=16,[55]=8}
 D.fixed[274610]={[3]=13,[6]=6,[45]=8}
@@ -10018,14 +11454,14 @@ D.fixed[274643]={[7]=6,[38]=12}
 D.fixed[274644]={[5]=8,[7]=17,[38]=26,[46]=8}
 D.fixed[274645]={[7]=9,[51]=7,[55]=7}
 D.fixed[274646]={[3]=5,[55]=6}
-D.fixed[274647]={[47]=2}
+D.fixed[274647]={[45]=54,[47]=2}
 D.fixed[274651]={[4]=13}
 D.fixed[274652]={[43]=3,[45]=14}
 D.fixed[274653]={[4]=11,[6]=12,[41]=16,[42]=6}
 D.fixed[274654]={[32]=14,[41]=47,[42]=16}
 D.fixed[274655]={[43]=3,[45]=4}
 D.fixed[274657]={[6]=12,[7]=11,[45]=22}
-D.fixed[274658]={[7]=10,[55]=10}
+D.fixed[274658]={[7]=10,[45]=54,[55]=10}
 D.fixed[274659]={[7]=7,[41]=18,[42]=6,[43]=6}
 D.fixed[274660]={[4]=6,[6]=12,[7]=12}
 D.fixed[274718]={[4]=10,[7]=13}
@@ -10070,18 +11506,18 @@ D.fixed[274942]={[3]=8,[7]=12}
 D.fixed[274943]={[4]=11,[5]=11}
 D.fixed[274944]={[7]=11,[38]=18}
 D.fixed[274946]={[6]=11,[45]=11}
-D.fixed[274948]={[5]=7}
+D.fixed[274948]={[5]=7,[41]=63,[42]=21}
 D.fixed[274955]={[4]=7,[48]=10}
 D.fixed[274957]={[4]=11}
 D.fixed[274959]={[7]=13,[38]=12}
 D.fixed[274961]={[5]=6,[47]=2}
-D.fixed[274962]={[4]=8,[6]=6,[7]=11}
+D.fixed[274962]={[4]=8,[6]=6,[7]=11,[50]=47}
 D.fixed[274968]={[6]=7,[7]=16}
 D.fixed[274969]={[6]=7,[7]=16}
 D.fixed[274995]={[4]=6,[7]=9}
 D.fixed[274996]={[3]=10,[7]=15}
 D.fixed[274997]={[7]=15,[45]=12}
-D.fixed[274998]={[5]=5,[7]=9}
+D.fixed[274998]={[5]=5,[7]=9,[45]=52}
 D.fixed[274999]={[5]=10,[7]=21,[88]=13}
 D.fixed[275000]={[7]=9,[31]=5,[48]=11}
 D.fixed[275001]={[3]=14,[6]=10,[7]=17}
@@ -10111,8 +11547,8 @@ D.fixed[275050]={[7]=9,[41]=11,[42]=4}
 D.fixed[275051]={[4]=9,[7]=5}
 D.fixed[275052]={[38]=10}
 D.fixed[275290]={[4]=1,[7]=1}
-D.fixed[275291]={[5]=12,[6]=14,[7]=13}
-D.fixed[275293]={[5]=13}
+D.fixed[275291]={[5]=12,[6]=14,[7]=13,[41]=94,[42]=31}
+D.fixed[275293]={[5]=13,[45]=50}
 D.fixed[275296]={[7]=6,[38]=8,[131]=6}
 D.fixed[275347]={[51]=4,[52]=4,[54]=4,[55]=4,[56]=4}
 D.fixed[275390]={[7]=9,[45]=11}
@@ -10145,15 +11581,15 @@ D.fixed[275626]={[4]=7,[7]=21,[55]=4}
 D.fixed[275627]={[4]=19,[7]=10,[55]=4}
 D.fixed[275630]={[45]=12}
 D.fixed[275645]={[4]=14,[7]=13}
-D.fixed[275647]={[6]=4}
-D.fixed[275648]={[6]=19,[32]=14}
+D.fixed[275647]={[6]=4,[41]=97,[42]=32}
+D.fixed[275648]={[6]=19,[32]=14,[45]=52}
 D.fixed[275649]={[4]=6,[7]=7}
 D.fixed[275666]={[6]=11,[45]=16}
 D.fixed[275668]={[4]=8,[5]=10}
 D.fixed[275669]={[4]=13,[98]=1}
 D.fixed[275671]={[6]=4}
 D.fixed[275685]={[3]=9,[5]=8,[41]=11,[42]=4}
-D.fixed[275698]={[5]=11}
+D.fixed[275698]={[5]=11,[41]=94,[42]=31}
 D.fixed[275700]={[4]=6,[7]=7,[132]=15}
 D.fixed[275701]={[3]=20,[5]=12}
 D.fixed[275708]={[3]=26,[7]=11,[55]=15}
@@ -10173,7 +11609,7 @@ D.fixed[275827]={[6]=9,[41]=22,[42]=7,[52]=8}
 D.fixed[275831]={[3]=12,[5]=5}
 D.fixed[275832]={[3]=11,[5]=10,[45]=20}
 D.fixed[275833]={[7]=10}
-D.fixed[275836]={[6]=8,[7]=5}
+D.fixed[275836]={[6]=8,[7]=5,[45]=50}
 D.fixed[275837]={[45]=8,[47]=1}
 D.fixed[275838]={[4]=11,[6]=6}
 D.fixed[275864]={[7]=10,[12]=5,[55]=8}
@@ -10193,7 +11629,7 @@ D.fixed[275981]={[7]=15,[31]=10,[38]=35}
 D.fixed[275982]={[7]=13,[32]=14,[45]=18}
 D.fixed[275983]={[6]=15,[7]=10,[41]=39,[42]=13}
 D.fixed[275984]={[7]=19,[12]=8,[37]=10}
-D.fixed[276069]={[5]=21,[6]=13,[7]=16}
+D.fixed[276069]={[5]=21,[6]=13,[7]=16,[41]=127,[42]=42}
 D.fixed[276071]={[4]=13,[7]=25,[12]=8}
 D.fixed[276072]={[6]=12,[7]=8,[41]=20,[42]=7}
 D.fixed[276073]={[5]=11,[6]=6,[45]=15}
@@ -10218,11 +11654,11 @@ D.fixed[276341]={[4]=13,[41]=26,[42]=9}
 D.fixed[276394]={[5]=18,[45]=17,[51]=20}
 D.fixed[276395]={[7]=20,[31]=10,[112]=4}
 D.fixed[276396]={[4]=9,[7]=12,[12]=3,[13]=6}
-D.fixed[276397]={[5]=16,[7]=22,[32]=14}
+D.fixed[276397]={[5]=16,[7]=22,[32]=14,[45]=68}
 D.fixed[276398]={[7]=10,[38]=16,[128]=15}
 D.fixed[276399]={[7]=18,[41]=35,[42]=12,[43]=7}
 D.fixed[276403]={[6]=15,[7]=23,[38]=22,[128]=21}
-D.fixed[276404]={[6]=10,[7]=10}
+D.fixed[276404]={[6]=10,[7]=10,[41]=127,[42]=42}
 D.fixed[276434]={[6]=18,[7]=19,[41]=31,[42]=10}
 D.fixed[276455]={[5]=8,[47]=3,[51]=10}
 D.fixed[276456]={[7]=8,[45]=13,[55]=10}
@@ -10230,8 +11666,8 @@ D.fixed[276538]={[5]=19,[7]=20,[45]=27,[55]=9}
 D.fixed[276539]={[5]=12,[6]=11,[7]=14,[31]=9,[45]=13,[55]=7}
 D.fixed[276540]={[5]=13,[7]=15,[32]=14,[45]=12,[55]=7}
 D.fixed[276541]={[5]=11,[7]=14,[45]=25,[55]=7}
-D.fixed[276631]={[5]=7}
-D.fixed[276632]={[5]=4,[47]=5}
+D.fixed[276631]={[5]=7,[45]=32}
+D.fixed[276632]={[5]=4,[45]=74,[47]=5}
 D.fixed[276685]={[3]=1}
 D.fixed[276694]={[4]=1}
 D.fixed[276695]={[3]=1,[7]=1}
@@ -10245,7 +11681,7 @@ D.fixed[276733]={[5]=12,[7]=12,[43]=5}
 D.fixed[276734]={[3]=11,[7]=9,[46]=9}
 D.fixed[276735]={[5]=4,[7]=3,[32]=7}
 D.fixed[276736]={[7]=8,[42]=10,[47]=3}
-D.fixed[276737]={[7]=13,[31]=5}
+D.fixed[276737]={[7]=13,[31]=5,[50]=60}
 D.fixed[276738]={[3]=7,[13]=6,[125]=21}
 D.fixed[276739]={[7]=20,[31]=10,[38]=32}
 D.fixed[276740]={[4]=7,[31]=10,[54]=9}
@@ -10262,11 +11698,11 @@ D.fixed[276879]={[6]=8,[7]=12,[41]=18,[42]=6}
 D.fixed[276884]={[6]=14,[41]=20,[42]=7}
 D.fixed[276886]={[7]=2,[38]=4}
 D.fixed[276887]={[4]=4,[7]=6}
-D.fixed[276888]={[5]=2,[6]=2}
+D.fixed[276888]={[5]=2,[6]=2,[45]=16}
 D.fixed[276889]={[6]=2,[7]=4}
 D.fixed[276897]={[6]=6,[7]=8,[45]=6}
-D.fixed[276898]={[6]=9,[41]=9,[42]=3}
-D.fixed[276899]={[7]=8,[46]=9}
+D.fixed[276898]={[6]=9,[41]=9,[42]=3,[50]=50}
+D.fixed[276899]={[7]=8,[46]=9,[50]=50}
 D.fixed[276900]={[5]=10,[7]=6}
 D.fixed[276901]={[4]=10,[6]=6}
 D.fixed[276902]={[7]=5,[38]=7}
@@ -10400,25 +11836,25 @@ D.fixed[277237]={[5]=13,[6]=13}
 D.fixed[277238]={[5]=7,[7]=7}
 D.fixed[277239]={[4]=6,[6]=11}
 D.fixed[277240]={[38]=19,[45]=11}
-D.fixed[277241]={[7]=15}
+D.fixed[277241]={[7]=15,[50]=82}
 D.fixed[277242]={[4]=10,[46]=12}
 D.fixed[277243]={[4]=9,[6]=4}
 D.fixed[277244]={[3]=9,[6]=4}
 D.fixed[277245]={[3]=4,[7]=9}
 D.fixed[277246]={[3]=3,[7]=8}
-D.fixed[277247]={[5]=1,[6]=1}
-D.fixed[277248]={[5]=9,[7]=4}
+D.fixed[277247]={[5]=1,[6]=1,[45]=4}
+D.fixed[277248]={[5]=9,[7]=4,[45]=52}
 D.fixed[277250]={[6]=22,[38]=18}
 D.fixed[277253]={[5]=6,[6]=15}
 D.fixed[277254]={[3]=7,[7]=3}
 D.fixed[277255]={[4]=1,[7]=1}
 D.fixed[277256]={[5]=5,[43]=1}
-D.fixed[277257]={[46]=5}
+D.fixed[277257]={[46]=5,[50]=76}
 D.fixed[277258]={[6]=12,[41]=11,[42]=4}
 D.fixed[277259]={[6]=5,[7]=12}
 D.fixed[277260]={[7]=12,[85]=7}
 D.fixed[277286]={[4]=4,[6]=6}
-D.fixed[277288]={[5]=2,[7]=2}
+D.fixed[277288]={[5]=2,[7]=2,[45]=16}
 D.fixed[277289]={[6]=3,[7]=2}
 D.fixed[277514]={[6]=9,[7]=9}
 D.fixed[277515]={[3]=4,[7]=3}
@@ -10444,7 +11880,7 @@ D.fixed[278205]={[3]=27,[5]=13,[32]=14}
 D.fixed[278206]={[5]=13,[7]=27,[41]=40,[42]=13,[43]=8}
 D.fixed[278207]={[4]=10,[7]=37,[12]=11}
 D.fixed[278208]={[7]=10,[12]=10}
-D.fixed[278209]={[7]=6,[31]=11,[135]=26}
+D.fixed[278209]={[7]=6,[31]=11,[45]=98,[135]=26}
 D.fixed[278210]={[6]=12,[7]=10,[31]=10,[45]=15}
 D.fixed[278211]={[3]=20,[4]=10,[31]=10}
 D.fixed[278212]={[3]=11,[4]=11,[7]=24,[12]=11}
@@ -10455,14 +11891,14 @@ D.fixed[278216]={[7]=13,[12]=8}
 D.fixed[278217]={[4]=29,[7]=24,[126]=30}
 D.fixed[278218]={[38]=24}
 D.fixed[278220]={[3]=6,[7]=11,[32]=7,[37]=11}
-D.fixed[278221]={[32]=14,[136]=26}
+D.fixed[278221]={[32]=14,[45]=98,[136]=26}
 D.fixed[278222]={[7]=7,[38]=18,[100]=1,[131]=24}
-D.fixed[278223]={[6]=13,[7]=14}
+D.fixed[278223]={[6]=13,[7]=14,[41]=184,[42]=61}
 D.fixed[278224]={[3]=7,[7]=6,[31]=11}
 D.fixed[278226]={[5]=7,[7]=5,[45]=14}
 D.fixed[278227]={[4]=12,[7]=7,[126]=42}
 D.fixed[278228]={[3]=10,[4]=17,[7]=31,[12]=11,[54]=13}
-D.fixed[278229]={[5]=19,[7]=28,[32]=28}
+D.fixed[278229]={[5]=19,[7]=28,[32]=28,[45]=98}
 D.fixed[278236]={[5]=12,[7]=11,[31]=20,[45]=30}
 D.fixed[278237]={[3]=27,[7]=17,[31]=12,[38]=22,[54]=5}
 D.fixed[278238]={[5]=18,[7]=8,[41]=18,[42]=6}
@@ -10574,7 +12010,7 @@ D.fixed[278450]={[5]=24,[6]=15,[7]=19,[32]=14,[41]=35,[42]=12}
 D.fixed[278451]={[5]=30,[7]=20,[32]=14,[41]=40,[42]=13}
 D.fixed[278452]={[3]=22,[4]=39,[32]=14}
 D.fixed[278453]={[7]=13,[32]=14,[41]=24,[42]=8,[54]=10}
-D.fixed[278454]={[7]=6,[47]=3,[134]=28}
+D.fixed[278454]={[7]=6,[45]=98,[47]=3,[134]=28}
 D.fixed[278455]={[5]=11,[6]=18,[7]=18,[32]=14,[41]=29,[42]=10}
 D.fixed[278456]={[5]=11,[7]=21,[41]=24,[42]=8}
 D.fixed[278457]={[5]=13,[7]=21,[31]=18,[45]=29,[47]=5}
@@ -10633,12 +12069,12 @@ D.fixed[278547]={[3]=9,[4]=9,[5]=8,[7]=10,[45]=14}
 D.fixed[278548]={[5]=10,[6]=10,[7]=16,[41]=44,[42]=15,[51]=10}
 D.fixed[278549]={[4]=23,[7]=10,[31]=5}
 D.fixed[278550]={[4]=7,[7]=21,[12]=4,[31]=10}
-D.fixed[278551]={[5]=5,[6]=11,[7]=9}
+D.fixed[278551]={[5]=5,[6]=11,[7]=9,[41]=184,[42]=61}
 D.fixed[278552]={[5]=14,[7]=8,[45]=18,[47]=8,[54]=5}
 D.fixed[278553]={[3]=26,[5]=15,[7]=20,[31]=10,[51]=10,[125]=30}
 D.fixed[278555]={[7]=5,[32]=7,[38]=18,[125]=42}
 D.fixed[278556]={[5]=25,[6]=11,[7]=12,[41]=37,[42]=13}
-D.fixed[278567]={[7]=8,[31]=5}
+D.fixed[278567]={[7]=8,[31]=5,[50]=110}
 D.fixed[278570]={[5]=10,[7]=10,[84]=15}
 D.fixed[278607]={[5]=10,[31]=21,[45]=26}
 D.fixed[278608]={[5]=13,[6]=20,[7]=23,[32]=14,[41]=44,[42]=15}
@@ -10656,13 +12092,13 @@ D.fixed[278660]={[3]=14,[4]=19,[5]=11,[7]=16,[31]=5}
 D.fixed[278661]={[4]=28,[5]=16,[7]=20,[84]=13}
 D.fixed[278662]={[5]=12,[7]=26,[32]=14,[41]=29,[42]=10,[56]=18}
 D.fixed[278663]={[5]=13,[7]=23,[32]=14,[45]=28,[56]=10}
-D.fixed[278664]={[5]=32,[7]=24,[32]=21}
+D.fixed[278664]={[5]=32,[7]=24,[32]=21,[41]=184,[42]=61}
 D.fixed[278666]={[7]=6,[31]=11,[38]=14}
 D.fixed[278667]={[7]=4,[32]=7,[41]=24,[42]=8}
-D.fixed[278668]={[5]=8,[7]=8,[47]=3,[139]=19}
+D.fixed[278668]={[5]=8,[7]=8,[45]=98,[47]=3,[139]=19}
 D.fixed[278669]={[3]=32,[5]=15,[7]=23,[31]=15}
 D.fixed[278670]={[3]=14,[7]=6,[127]=33}
-D.fixed[278671]={[5]=25,[7]=27,[36]=20,[43]=4}
+D.fixed[278671]={[5]=25,[7]=27,[36]=20,[43]=4,[45]=98}
 D.fixed[278678]={[4]=25,[7]=16,[31]=16,[127]=75}
 D.fixed[278913]={[5]=10,[6]=11,[7]=12,[41]=40,[42]=13}
 D.fixed[278914]={[5]=24,[6]=23,[41]=55,[42]=18}
@@ -10673,7 +12109,7 @@ D.fixed[278919]={[3]=24,[7]=12,[32]=14,[126]=39}
 D.fixed[278920]={[4]=25,[7]=20,[12]=9,[48]=30}
 D.fixed[278921]={[4]=11,[5]=10,[37]=10,[45]=19}
 D.fixed[278923]={[5]=23,[6]=-15,[7]=15,[32]=21,[41]=33,[42]=11}
-D.fixed[278924]={[4]=17,[7]=22,[12]=8,[37]=11}
+D.fixed[278924]={[4]=17,[7]=22,[12]=8,[37]=11,[50]=60}
 D.fixed[278925]={[3]=22,[5]=20,[7]=11,[127]=33}
 D.fixed[278926]={[7]=22,[12]=9,[45]=9,[48]=23}
 D.fixed[278927]={[5]=8,[7]=13,[12]=6,[84]=23}
@@ -10721,7 +12157,7 @@ D.fixed[278978]={[5]=10,[7]=12,[36]=13,[41]=29,[42]=10}
 D.fixed[278979]={[4]=20,[7]=29,[12]=10,[48]=30}
 D.fixed[278980]={[3]=12,[7]=11,[31]=16,[125]=33}
 D.fixed[278981]={[5]=9,[7]=9,[31]=12,[45]=16,[47]=3}
-D.fixed[278985]={[6]=-10,[32]=14,[36]=18}
+D.fixed[278985]={[6]=-10,[32]=14,[36]=18,[41]=184,[42]=61}
 D.fixed[278986]={[5]=12,[6]=19,[7]=11,[32]=14,[41]=33,[42]=11}
 D.fixed[278988]={[7]=12,[31]=12,[32]=14,[45]=23,[47]=4}
 D.fixed[278989]={[4]=27,[5]=8,[7]=8,[32]=7,[45]=13}
@@ -10772,14 +12208,14 @@ D.fixed[279497]={[4]=26,[5]=12,[7]=18,[31]=8,[45]=9}
 D.fixed[279498]={[3]=10,[7]=10,[32]=21,[37]=10}
 D.fixed[279499]={[7]=10,[89]=37}
 D.fixed[279503]={[3]=10,[4]=20,[7]=12,[12]=7,[37]=20}
-D.fixed[279511]={[5]=12,[7]=13,[41]=22,[42]=7}
+D.fixed[279511]={[5]=12,[7]=13,[41]=22,[42]=7,[50]=110}
 D.fixed[279512]={[4]=13,[5]=10,[7]=12,[45]=13}
-D.fixed[279513]={[5]=7,[7]=11,[31]=10}
+D.fixed[279513]={[5]=7,[7]=11,[31]=10,[45]=90}
 D.fixed[279514]={[5]=24,[7]=16,[41]=24,[42]=8,[43]=4}
 D.fixed[279515]={[3]=27,[5]=21,[7]=19,[52]=10}
 D.fixed[279516]={[5]=21,[7]=24,[31]=10,[45]=27}
 D.fixed[279517]={[4]=24,[7]=11,[32]=14,[52]=10}
-D.fixed[279518]={[4]=8,[7]=18,[12]=8}
+D.fixed[279518]={[4]=8,[7]=18,[12]=8,[50]=80}
 D.fixed[279824]={[4]=6,[5]=8,[7]=9,[32]=7}
 D.fixed[279825]={[4]=6,[5]=8,[7]=9,[32]=7}
 D.fixed[279826]={[5]=8,[6]=10,[7]=13,[45]=11}
@@ -10794,7 +12230,7 @@ D.fixed[279839]={[4]=4,[5]=7,[7]=11}
 D.fixed[279840]={[5]=11,[7]=5,[41]=11,[42]=4}
 D.fixed[279841]={[4]=9,[5]=9,[7]=13}
 D.fixed[279842]={[4]=4,[6]=7,[7]=11}
-D.fixed[279843]={[7]=10,[45]=9}
+D.fixed[279843]={[7]=10,[45]=9,[50]=50}
 D.fixed[279844]={[4]=9,[5]=14,[7]=6}
 D.fixed[279845]={[6]=5,[41]=11,[42]=4}
 D.fixed[279846]={[3]=6,[7]=8}
@@ -10803,7 +12239,7 @@ D.fixed[279848]={[4]=5,[6]=5}
 D.fixed[279849]={[6]=4,[7]=7,[38]=12}
 D.fixed[279850]={[5]=9,[6]=7,[45]=5}
 D.fixed[279852]={[4]=4}
-D.fixed[279853]={[4]=10,[6]=18,[46]=22}
+D.fixed[279853]={[4]=10,[6]=18,[41]=101,[42]=33,[46]=22}
 D.fixed[279854]={[3]=11,[6]=7}
 D.fixed[279855]={[5]=7,[43]=3}
 D.fixed[279857]={[6]=7,[38]=14}
@@ -10816,7 +12252,7 @@ D.fixed[279867]={[7]=3,[12]=1}
 D.fixed[279868]={[3]=6,[5]=4}
 D.fixed[279869]={[4]=3,[5]=3,[7]=5}
 D.fixed[279870]={[4]=-3,[7]=6}
-D.fixed[279874]={[7]=3}
+D.fixed[279874]={[7]=3,[41]=30,[42]=10}
 D.fixed[279875]={[3]=3,[7]=3}
 D.fixed[279877]={[45]=5,[55]=4}
 D.fixed[279878]={[5]=9,[6]=17,[42]=8}
@@ -10827,7 +12263,7 @@ D.fixed[279882]={[5]=9,[7]=4,[38]=12}
 D.fixed[279883]={[7]=7,[45]=7}
 D.fixed[279884]={[6]=3,[7]=7,[12]=3}
 D.fixed[279885]={[7]=15,[38]=22,[128]=33}
-D.fixed[279886]={[6]=5,[7]=8}
+D.fixed[279886]={[6]=5,[7]=8,[45]=48}
 D.fixed[279887]={[3]=3,[4]=4,[7]=8}
 D.fixed[279888]={[4]=5,[6]=7,[7]=8,[128]=14}
 D.fixed[279889]={[6]=6,[7]=8,[41]=10,[42]=3}
@@ -10866,7 +12302,7 @@ D.fixed[280019]={[3]=17,[7]=24,[32]=14}
 D.fixed[280020]={[7]=5,[31]=5,[38]=14}
 D.fixed[280021]={[3]=10,[32]=7,[55]=7}
 D.fixed[280022]={[7]=8,[38]=14,[48]=12}
-D.fixed[280023]={[5]=19,[43]=7,[47]=6}
+D.fixed[280023]={[5]=19,[43]=7,[45]=72,[47]=6}
 D.fixed[280024]={[4]=18,[7]=22,[32]=14}
 D.fixed[280025]={[7]=19,[43]=7,[45]=22}
 D.fixed[280026]={[3]=12,[7]=18,[94]=1}
@@ -10896,12 +12332,12 @@ D.fixed[280073]={[4]=16,[6]=19,[7]=16,[31]=10}
 D.fixed[280074]={[3]=4,[4]=4,[5]=4,[6]=4,[7]=4}
 D.fixed[280075]={[3]=14,[5]=12,[7]=14}
 D.fixed[280076]={[7]=18,[38]=48,[54]=12}
-D.fixed[280077]={[6]=9,[7]=6,[31]=6}
+D.fixed[280077]={[6]=9,[7]=6,[31]=6,[41]=124,[42]=41}
 D.fixed[280078]={[3]=11,[7]=12,[32]=14}
 D.fixed[280079]={[6]=14,[7]=17,[47]=6}
 D.fixed[280080]={[7]=17}
 D.fixed[280081]={[7]=13,[32]=7}
-D.fixed[280082]={[5]=15,[6]=21,[31]=15}
+D.fixed[280082]={[5]=15,[6]=21,[31]=15,[45]=66}
 D.fixed[280083]={[7]=4,[32]=7,[38]=8}
 D.fixed[280084]={[3]=20,[7]=15,[31]=15}
 D.fixed[280085]={[3]=7,[7]=8,[32]=6}
@@ -10925,8 +12361,8 @@ D.fixed[280454]={[5]=14,[7]=16,[31]=10,[45]=16,[47]=4,[55]=8}
 D.fixed[280455]={[5]=22,[7]=19,[32]=15,[45]=28,[55]=10}
 D.fixed[280505]={[3]=2,[4]=15,[7]=2}
 D.fixed[280604]={[4]=16,[7]=15}
-D.fixed[280605]={[7]=5}
-D.fixed[280607]={[5]=6}
+D.fixed[280605]={[7]=5,[41]=86,[42]=28}
+D.fixed[280607]={[5]=6,[45]=46}
 D.fixed[280696]={[5]=6,[7]=9,[43]=2}
 D.fixed[280805]={[3]=3,[38]=6}
 D.fixed[280872]={[3]=22,[4]=19,[7]=23,[31]=17,[55]=10}
@@ -11052,7 +12488,7 @@ D.fixed[281270]={[5]=1}
 D.fixed[281271]={[3]=1}
 D.fixed[281272]={[4]=1}
 D.fixed[281273]={[7]=1}
-D.fixed[281274]={[5]=2}
+D.fixed[281274]={[5]=2,[45]=4}
 D.fixed[281275]={[6]=11,[7]=11}
 D.fixed[281276]={[3]=11,[7]=11}
 D.fixed[281277]={[5]=11,[7]=11}
@@ -11074,7 +12510,7 @@ D.fixed[281293]={[4]=4}
 D.fixed[281294]={[5]=3,[6]=3}
 D.fixed[281295]={[3]=6,[4]=8}
 D.fixed[281296]={[3]=7,[7]=5}
-D.fixed[281297]={[5]=4}
+D.fixed[281297]={[5]=4,[45]=18}
 D.fixed[281298]={[5]=16,[6]=11}
 D.fixed[281299]={[3]=17,[7]=9}
 D.fixed[281301]={[5]=9,[7]=7}
@@ -11087,23 +12523,23 @@ D.fixed[281307]={[4]=3,[7]=5}
 D.fixed[281308]={[4]=11,[6]=11}
 D.fixed[281309]={[3]=8,[7]=6}
 D.fixed[281310]={[5]=8,[7]=6}
-D.fixed[281312]={[5]=11,[6]=13}
+D.fixed[281312]={[5]=11,[6]=13,[45]=36}
 D.fixed[281313]={[6]=12,[7]=12}
 D.fixed[281314]={[3]=7,[7]=2}
 D.fixed[281315]={[5]=3}
 D.fixed[281316]={[5]=9,[7]=18}
 D.fixed[281317]={[5]=11,[6]=11}
 D.fixed[281318]={[5]=4,[7]=4}
-D.fixed[281319]={[4]=6}
+D.fixed[281319]={[4]=6,[50]=72}
 D.fixed[281320]={[7]=10}
 D.fixed[281321]={[6]=10}
 D.fixed[281323]={[4]=5,[5]=4}
 D.fixed[281324]={[6]=5}
 D.fixed[281538]={[4]=10,[6]=14}
 D.fixed[281539]={[5]=17,[7]=17}
-D.fixed[281586]={[5]=10,[6]=4,[7]=8}
+D.fixed[281586]={[5]=10,[6]=4,[7]=8,[45]=68}
 D.fixed[281587]={[4]=5,[7]=11,[12]=3}
-D.fixed[281588]={[7]=26,[38]=23}
+D.fixed[281588]={[7]=26,[38]=23,[50]=115}
 D.fixed[281598]={[7]=12}
 D.fixed[281599]={[6]=5,[38]=25}
 D.fixed[281600]={[6]=4,[7]=6}
@@ -11122,7 +12558,7 @@ D.fixed[281673]={[4]=3,[5]=5}
 D.fixed[281675]={[5]=8,[7]=6}
 D.fixed[281676]={[3]=10,[7]=5}
 D.fixed[281746]={[4]=7,[12]=4}
-D.fixed[281750]={[6]=5,[7]=3}
+D.fixed[281750]={[6]=5,[7]=3,[41]=56,[42]=18}
 D.fixed[281891]={[3]=11,[6]=5,[7]=13}
 D.fixed[281896]={[7]=8,[45]=12}
 D.fixed[281925]={[85]=3}
@@ -11132,7 +12568,7 @@ D.fixed[281993]={[4]=2}
 D.fixed[282003]={[4]=13,[7]=9}
 D.fixed[282004]={[3]=11,[7]=7}
 D.fixed[282005]={[5]=7,[6]=7}
-D.fixed[282007]={[5]=19,[6]=19}
+D.fixed[282007]={[5]=19,[6]=19,[45]=56}
 D.fixed[282008]={[4]=9,[7]=21,[45]=11}
 D.fixed[282009]={[3]=17,[7]=12}
 D.fixed[282010]={[3]=4,[4]=7}
@@ -11155,7 +12591,7 @@ D.fixed[282080]={[7]=8,[45]=6}
 D.fixed[282085]={[4]=14,[7]=26,[129]=42}
 D.fixed[282088]={[7]=8,[41]=16,[42]=5}
 D.fixed[282094]={[3]=15,[4]=16,[6]=-5}
-D.fixed[282097]={[7]=10}
+D.fixed[282097]={[7]=10,[50]=100}
 D.fixed[282283]={[7]=7,[38]=8,[45]=4}
 D.fixed[282284]={[3]=1}
 D.fixed[282550]={[3]=5,[4]=5}
@@ -11219,7 +12655,7 @@ D.fixed[284101]={[3]=4,[4]=11,[7]=5}
 D.fixed[284102]={[4]=14,[6]=9,[31]=5}
 D.fixed[284104]={[6]=8,[45]=12}
 D.fixed[284105]={[3]=11,[4]=13}
-D.fixed[284154]={[7]=14}
+D.fixed[284154]={[7]=14,[50]=106}
 D.fixed[284157]={[3]=9,[7]=5}
 D.fixed[284158]={[3]=9,[4]=14,[45]=6}
 D.fixed[284161]={[5]=14,[7]=7,[55]=5}
@@ -11227,7 +12663,7 @@ D.fixed[284162]={[5]=8,[43]=5,[46]=29}
 D.fixed[284165]={[3]=2}
 D.fixed[284166]={[4]=3}
 D.fixed[284167]={[5]=3,[7]=3}
-D.fixed[284173]={[6]=4}
+D.fixed[284173]={[6]=4,[45]=8}
 D.fixed[284174]={[3]=1}
 D.fixed[284177]={[4]=2}
 D.fixed[284185]={[4]=3,[5]=3}
@@ -11246,13 +12682,13 @@ D.fixed[284261]={[7]=27,[12]=6,[45]=16}
 D.fixed[284262]={[4]=12}
 D.fixed[284266]={[7]=7}
 D.fixed[284268]={[4]=14,[43]=5}
-D.fixed[284270]={[4]=21,[7]=16}
+D.fixed[284270]={[4]=21,[7]=16,[50]=108}
 D.fixed[284272]={[51]=14,[55]=14}
 D.fixed[284282]={[3]=8,[4]=11,[7]=6}
-D.fixed[284283]={[5]=6,[7]=5}
+D.fixed[284283]={[5]=6,[7]=5,[45]=44}
 D.fixed[284285]={[4]=11,[45]=13}
 D.fixed[284286]={[4]=3}
-D.fixed[284287]={[5]=3}
+D.fixed[284287]={[5]=3,[45]=6}
 D.fixed[284320]={[3]=1,[7]=1}
 D.fixed[284321]={[3]=1}
 D.fixed[284322]={[6]=1}
@@ -11264,7 +12700,7 @@ D.fixed[284399]={[5]=3,[7]=8,[32]=7}
 D.fixed[284400]={[4]=8,[7]=9,[113]=5}
 D.fixed[284401]={[7]=11,[41]=16,[43]=3,[45]=5}
 D.fixed[284403]={[3]=8,[38]=16}
-D.fixed[284459]={[7]=12}
+D.fixed[284459]={[7]=12,[50]=100}
 D.fixed[284573]={[7]=6,[131]=18}
 D.fixed[284574]={[55]=3}
 D.fixed[284587]={[7]=9,[38]=12}
@@ -11277,7 +12713,7 @@ D.fixed[284702]={[7]=3,[125]=5}
 D.fixed[284704]={[6]=6,[87]=7}
 D.fixed[284707]={[7]=7,[45]=10}
 D.fixed[284708]={[3]=6,[38]=8,[127]=12}
-D.fixed[284712]={[4]=10}
+D.fixed[284712]={[4]=10,[50]=82}
 D.fixed[284713]={[4]=6,[6]=6,[7]=11}
 D.fixed[284715]={[4]=4,[7]=5}
 D.fixed[284716]={[4]=18,[7]=10,[37]=12}
@@ -11285,7 +12721,7 @@ D.fixed[284717]={[6]=3,[38]=9}
 D.fixed[284843]={[7]=15,[37]=5}
 D.fixed[284847]={[5]=16,[41]=23,[42]=7}
 D.fixed[284848]={[4]=5,[7]=11,[12]=4}
-D.fixed[284850]={[5]=10,[7]=15}
+D.fixed[284850]={[5]=10,[7]=15,[45]=40}
 D.fixed[284859]={[3]=3,[7]=5}
 D.fixed[284866]={[3]=10,[31]=5}
 D.fixed[285043]={[7]=6,[38]=9}
@@ -11306,7 +12742,7 @@ D.fixed[285191]={[6]=4,[7]=7}
 D.fixed[285192]={[7]=4,[85]=6}
 D.fixed[285212]={[7]=2,[45]=4}
 D.fixed[285228]={[4]=1,[7]=1}
-D.fixed[285238]={[7]=1}
+D.fixed[285238]={[7]=1,[45]=2}
 D.fixed[285239]={[4]=1}
 D.fixed[285253]={[5]=1}
 D.fixed[285254]={[3]=1}
@@ -11336,7 +12772,7 @@ D.fixed[285345]={[7]=6,[45]=5}
 D.fixed[285346]={[3]=5,[38]=6}
 D.fixed[285347]={[3]=4,[6]=3}
 D.fixed[285348]={[41]=12,[42]=4,[46]=8}
-D.fixed[285350]={[6]=9,[7]=9}
+D.fixed[285350]={[6]=9,[7]=9,[45]=28}
 D.fixed[285351]={[7]=3,[38]=7}
 D.fixed[286408]={[4]=22,[32]=14,[45]=18}
 D.fixed[286426]={[7]=1,[38]=1,[42]=1}
@@ -11426,7 +12862,7 @@ D.fixed[287010]={[3]=13,[4]=9}
 D.fixed[287011]={[3]=17,[5]=10,[7]=12}
 D.fixed[287012]={[7]=9,[14]=15}
 D.fixed[287013]={[4]=8,[7]=19,[12]=8}
-D.fixed[287014]={[7]=14,[31]=10}
+D.fixed[287014]={[7]=14,[31]=10,[50]=50}
 D.fixed[287015]={[4]=18,[7]=6,[37]=15}
 D.fixed[287016]={[7]=9,[88]=13}
 D.fixed[287017]={[6]=10,[7]=22,[41]=26}
@@ -11437,7 +12873,7 @@ D.fixed[287021]={[7]=16,[38]=28}
 D.fixed[287022]={[4]=10,[7]=15,[37]=10}
 D.fixed[287023]={[6]=7,[7]=8,[12]=8}
 D.fixed[287024]={[7]=11,[12]=5,[38]=15}
-D.fixed[287025]={[5]=21,[7]=21}
+D.fixed[287025]={[5]=21,[7]=21,[45]=62}
 D.fixed[287026]={[3]=11}
 D.fixed[287028]={[7]=13,[45]=9,[46]=14}
 D.fixed[287029]={[5]=22,[43]=7,[86]=24}
@@ -11445,13 +12881,13 @@ D.fixed[287030]={[3]=14,[6]=6,[45]=10}
 D.fixed[287031]={[3]=17,[5]=19,[13]=10,[117]=8}
 D.fixed[287032]={[4]=16,[6]=8,[45]=14}
 D.fixed[287033]={[4]=18,[6]=9,[37]=10}
-D.fixed[287034]={[6]=-10,[7]=6,[32]=14}
+D.fixed[287034]={[6]=-10,[7]=6,[32]=14,[45]=68}
 D.fixed[287035]={[5]=13,[45]=11,[135]=11}
 D.fixed[287036]={[7]=9,[31]=5}
 D.fixed[287037]={[5]=15,[6]=15,[45]=18,[139]=26}
 D.fixed[287038]={[6]=17,[41]=22,[42]=7,[46]=18}
 D.fixed[287039]={[4]=8,[7]=13,[41]=15,[42]=5}
-D.fixed[287040]={[3]=12,[7]=18}
+D.fixed[287040]={[3]=12,[7]=18,[50]=100}
 D.fixed[287041]={[6]=5,[7]=13,[31]=10}
 D.fixed[287042]={[6]=11,[7]=12,[12]=6,[38]=24}
 D.fixed[287043]={[7]=14,[131]=18}
@@ -11479,16 +12915,22 @@ D.fixed[287077]={[6]=4,[38]=6,[127]=16}
 D.fixed[288900]={[38]=11}
 D.fixed[288926]={[5]=3,[7]=3,[45]=15}
 D.fixed[288927]={[4]=2,[7]=4,[32]=7,[38]=14}
-D.fixed[288928]={[7]=10,[12]=2}
+D.fixed[288928]={[7]=10,[12]=2,[50]=53}
 D.fixed[288929]={[5]=10,[6]=4,[7]=6}
 D.fixed[288930]={[5]=5,[7]=4,[41]=21,[42]=7}
 D.fixed[288931]={[45]=16}
-D.fixed[289292]={[4]=7,[7]=6}
-D.fixed[289296]={[5]=18,[6]=7,[7]=6,[54]=12}
+D.fixed[289292]={[4]=7,[7]=6,[50]=47}
+D.fixed[289296]={[5]=18,[6]=7,[7]=6,[41]=112,[42]=37,[54]=12}
 D.fixed[289297]={[5]=18,[7]=13,[43]=4,[54]=12,[88]=40}
 D.fixed[289303]={[32]=8,[39]=10}
 D.fixed[290333]={[4]=6}
 D.fixed[291869]={[55]=20,[139]=53}
+D.fixed[1933]={[45]=8}
+D.fixed[9419]={[45]=54}
+D.fixed[11923]={[41]=124,[42]=41}
+D.fixed[18396]={[45]=72}
+D.fixed[22332]={[45]=72}
+D.fixed[273827]={[45]=34}
 D.rolls[727]={[1]={[3]=1},[2]={[7]=1,[56]=1},[6]={[12]=1},[9]={[7]=1,[51]=1},[11]={[7]=1,[52]=1},[14]={[5]=1,[41]=9,[42]=3},[15]={[84]=1},[16]={[5]=1},[17]={[5]=1,[45]=5},[18]={[7]=1,[55]=1},[21]={[38]=2},[23]={[7]=1,[54]=1},[26]={[6]=1},[27]={[7]=1},[28]={[4]=1},[30]={[4]=1,[7]=1},[32]={[4]=1,[6]=1},[36]={[5]=1,[7]=1},[38]={[3]=1,[5]=1},[39]={[4]=1,[5]=1},[42]={[3]=1,[7]=1},[43]={[5]=1,[6]=1},[47]={[3]=1,[4]=1},[48]={[6]=1,[7]=1},[49]={[3]=1,[6]=1}}
 D.rolls[789]={[1]={[3]=3},[2]={[7]=2,[56]=2},[6]={[12]=2},[9]={[7]=2,[51]=2},[11]={[7]=2,[52]=2},[14]={[5]=3,[41]=27,[42]=9},[15]={[84]=4},[16]={[5]=3},[17]={[5]=3,[45]=14},[18]={[7]=2,[55]=2},[21]={[38]=6},[23]={[7]=2,[54]=2},[26]={[6]=3},[27]={[7]=3},[28]={[4]=3},[30]={[4]=2,[7]=2},[32]={[4]=2,[6]=2},[36]={[5]=2,[7]=2},[38]={[3]=2,[5]=2},[39]={[4]=2,[5]=2},[42]={[3]=2,[7]=2},[43]={[5]=2,[6]=2},[47]={[3]=2,[4]=2},[48]={[6]=2,[7]=2},[49]={[3]=2,[6]=2}}
 D.rolls[790]=D.rolls[789]

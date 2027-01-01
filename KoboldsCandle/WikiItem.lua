@@ -1109,7 +1109,28 @@ function WI.howGroups(f, separateSources)
   return G
 end
 
--- the set: its name, its pieces (this one marked), the bonuses ("no data yet": no part ships them)
+-- The client set's canonical slot list may be a completely different
+-- reward path. Keep the item being inspected and its confirmed siblings.
+local function setMembers(set, sid, id, data)
+  local path = data and data.setPaths and data.setPaths[id]
+  local members = {}
+  if path then
+    for piece, p in pairs(data.setPaths) do
+      if p.sid == sid and p.path == path.path then members[#members + 1] = piece end
+    end
+    table.sort(members)
+  else
+    members[1] = id
+    for _, p in pairs(data and data.setPaths or EMPTY) do
+      if p.sid == sid then return members end
+    end
+    for _, piece in ipairs(isTable(set.items) and set.items or EMPTY) do
+      if piece ~= id then members[#members + 1] = piece end
+    end
+  end
+  return members, path and path.path
+end
+
 local function setBlocks(S, rec, id)
   local sid = tonumber(rec.set)
   if not sid or sid == 0 then return nil end
@@ -1118,15 +1139,24 @@ local function setBlocks(S, rec, id)
   if I and isFn(I.set) then local ok, v = pcall(I.set, sid) set = ok and isTable(v) and v or nil end
   if not set then return nil end
   local rows = {}
-  for _, p in ipairs(isTable(set.items) and set.items or EMPTY) do
+  local data = NS.CompendiumItemsData
+  local members, path = setMembers(set, sid, id, data)
+  for _, p in ipairs(members) do
     local h = WI.head(p)
     if h then
       rows[#rows + 1] = { item = p, name = h.name .. (p == id and "  \194\171" or ""), quality = h.quality,
-        slotName = WI.SLOT[tonumber(h.slot) or 0], reqLevel = h.reqLevel, cur = p == id or nil }
+        slotName = WI.SLOT[tonumber(h.slot) or 0], reqLevel = h.reqLevel, itemLevel = h.itemLevel,
+        setId = sid, rewardPath = path, slot = h.slot, cur = p == id or nil }
     end
   end
+  local order = { [1]=1,[3]=2,[5]=3,[20]=3,[9]=4,[10]=5,[6]=6,[7]=7,[8]=8 }
+  table.sort(rows, function(a,b)
+    local x,y = order[a.slot] or 9, order[b.slot] or 9
+    if x ~= y then return x < y end
+    return a.item < b.item
+  end)
   S[#S + 1] = listBlock(set.name or ("Set " .. sid), rows, false, WI.SET_COLUMNS, itemLink,
-    { itemOf = itemOf, limit = #rows, note = "Set bonuses: " .. nd() .. "." })
+    { itemOf = itemOf, limit = #rows })
   return set
 end
 
@@ -1799,6 +1829,8 @@ function WI.model(f, rec, opts)
   local lv = tonumber(f.reqLevel)
   local who = { { "Class", only and (only .. " only") or ((f.name and hasRecord) and "any" or nil) },
     { "Level", lv and (lv > 1 and (lv .. " and up") or (f.name and "any" or nil)) or nil } }
+  -- A missing equip level on an upgrade is not its quest level.
+  if sid and sid~=0 and lv==0 then who[2]={"Req","Not listed"} end
   -- a faction the Compendium part leaves out is named nowhere (hidden("faction", id); its items are left out with it)
   local requirement = reputation(f)
   if requirement then who[#who + 1] = { "Reputation", requirement } end
@@ -2323,6 +2355,9 @@ local function typeOf(it)
   return armour[it.subclass] or accessory[it.slot] or WI.SUBCLASS[4][it.subclass] or "Other"
 end
 
+-- Also used by the crafted-only join, which has no source-job record.
+G.slotOf,G.typeOf=slotOf,typeOf
+
 -- Client SkillLine and matching proficiency spells. Check the actual race row,
 -- not the class page's union of starting skills across all races.
 local weaponSkill = { [0]=44, 172, 45, 46, 54, 160, 229, 43, 55, [10]=136, [13]=473, [15]=173,
@@ -2698,7 +2733,10 @@ local function catalog(env, native)
     local omit = cat.omitted
     if #a.sources == 0 then
       if next(missing) then omit.incomplete = omit.incomplete + 1 else omit.noSource = omit.noSource + 1 end
-    else
+    end
+    -- The native Finder includes legitimate gear with no confirmed source
+    -- (including bundle rewards). Legacy source-only searches still omit it.
+    if #a.sources > 0 or native then
       a.type = typeOf(it)
       if not native then
         a.wear, a.reason = wear(it)
@@ -2752,7 +2790,7 @@ local function catalog(env, native)
       -- sort and the cost of caching tens of thousands of non-gear items.
       local it
       if raw and type(raw[id]) == "string" then
-        local count = native and 8 or 4
+        local count = native and 11 or 4
         for i=1,count do header[i]=nil end
         local h = fields(raw[id], count, header)
         if not h or not WI.isGear(h[4]) then return end
@@ -2760,7 +2798,7 @@ local function catalog(env, native)
         -- the listing fields rather than decoding every full item record.
         if native and type(h[1])=="string" then
           it = { id=id, name=h[1], quality=h[3], class=h[4], subclass=h[5],
-            slot=h[6], item_level=h[7], required_level=h[8] }
+            slot=h[6], item_level=h[7], required_level=h[8], bonding=h[11] }
         end
       end
       it = it or I.item(id)
@@ -2936,10 +2974,16 @@ function G.start(picks, env, previous, native)
   -- Native controls do their own matching and sorting over the raw sources.
   local step
   if native then
-    j.ready = j.ready or cat.ready or false
+    local indexer = NS.CompendiumItems and NS.CompendiumItems.indexer
+    j.ready = j.ready or (cat.ready and (not indexer or cat.finder ~= nil)) or false
+    local unit
     step = function()
-      cat.unit()
-      if cat.ready then j.ready = true end
+      if not cat.ready then cat.unit() return end
+      if indexer and not cat.finder then
+        unit = unit or indexer(cat)
+        if unit() then return end
+      end
+      j.ready = true
     end
   else
     step = matchJob(j, cat, filter)
@@ -3054,6 +3098,13 @@ function WI.gearModel(_, _, ctx)
     W().wait({ step = j.step, cancel = j.cancel, oneSlice = true, batch = native })
   end
   local m = j.missing
+  if native and j.ready and not m.Items and NS.CompendiumItems and NS.CompendiumItems.prepare then
+    local visit = W().visit()
+    NS.CompendiumItems.prepare(j, visit and visit.redesign or {})
+    if j.search and not j.search.ready then
+      W().wait({ step = j.search.step, cancel = j.search.cancel, oneSlice = true, batch = true })
+    end
+  end
   local partial = m.Quest or m.Drop or m.Vendor or m.shared
   local empty = m.Items and "Item information is unavailable."
     or j.invalid and "Check the minimum and maximum required levels."

@@ -647,8 +647,8 @@ end
 -- quest's zone). The narrow rule (Model.dungeonOf) still alone decides the "In a dungeon" heading and the map.
 -- Cached per record table and side.
 HubShelfData.KIND_TIP = { raid = "Raid quest", dungeon = "Dungeon quest", pvp = "PvP quest", elite = "Elite quest",
-  group = "Group quest" }
-HubShelfData.KIND_ORDER = { "raid", "dungeon", "pvp", "elite", "group" }
+  group = "Group quest", buy = "Every item can be bought" }
+HubShelfData.KIND_ORDER = { "raid", "dungeon", "pvp", "elite", "group", "buy" }
 local kindCache = setmetatable({}, { __mode = "k" })
 local function instanceByTagOrZone(q)
   local tag = type(q.tag) == "string" and q.tag:lower() or nil
@@ -687,6 +687,9 @@ function HubShelfData.kindsOf(id, q, env)
         local gs = k == "group" and tostring(l.text or ""):match("%((%d+)%)") or nil
         byKey[k] = { key = k, tip = HubShelfData.KIND_TIP[k] .. (gs and (" (" .. gs .. ")") or ""),
           why = type(l.tip) == "string" and l.tip or nil }
+      elseif k == "buyable" and not byKey.buy then
+        -- (the owner, 2026-12-27) every item the quest asks for is sold by a vendor or on the auction house
+        byKey.buy = { key = "buy", tip = HubShelfData.KIND_TIP.buy, why = "From a vendor or the auction house." }
       end
     end
   end

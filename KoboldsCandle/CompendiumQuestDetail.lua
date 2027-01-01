@@ -5,6 +5,8 @@ local NS = KoboldsCandleNS
 local Q = {}
 NS.CompendiumQuestDetail = Q
 local WQ = NS.WikiQuest
+local Chains = NS.CompendiumQuestChains
+Q.chainSummary,Q.chainList=Chains.summary,Chains.list
 
 local function add(rows,label,value,action,icon,selected)
   local r={label=label, cells=value and {value} or {}, action=action, icon=icon,
@@ -41,7 +43,7 @@ local function branch(n,index)
   for _,id in ipairs(n.any) do any[id]=true end
   for _,id in ipairs(n.before) do
     local group=any[id] and choices or all
-    group[#group+1]=index[id] or ("#"..id)
+    group[#group+1]=not any[id] and index[id] or ("#"..id)
   end
   if #choices>0 then all[#all+1]="("..table.concat(choices," or ")..")" end
   if #all>0 then return "After "..table.concat(all," + ") end
@@ -49,20 +51,14 @@ local function branch(n,index)
 end
 
 local function steps(rows,nodes,env,records,current,variant)
-  local index,depth,counts,seen={},{},{},{}
-  -- Parallel requirements share a depth, so both arms of a fork read as
-  -- alternatives or joint requirements instead of a false sequence.
+  local index,depth={},{}
+  -- Step numbers are stable identifiers in the route, map and join labels.
+  -- Parallel requirements retain their real edges and the same depth.
   for _,n in ipairs(nodes) do
     local level=1
     for _,parent in ipairs(n.before) do level=math.max(level,(depth[parent] or 0)+1) end
     depth[n.id]=level
-    counts[level]=(counts[level] or 0)+1
-  end
-  for _,n in ipairs(nodes) do
-    local level=depth[n.id]
-    seen[level]=(seen[level] or 0)+1
-    local suffix=seen[level]<=26 and string.char(96+seen[level]) or ("-"..seen[level])
-    index[n.id]=level..(counts[level]>1 and suffix or "")
+    index[n.id]=tostring(n.ordinal or "-")
   end
   for _,n in ipairs(nodes) do
     local q=records[n.id] or WQ.linkedQuest(n.id,env)
@@ -77,10 +73,10 @@ local function steps(rows,nodes,env,records,current,variant)
     r.cells[2]=word
     r.tip={name,requirement,word,n.giver}
   end
-  if current and index[current] then return index[current].." of "..#counts end
+  if current then return index[current] end
 end
 
-local function chain(ctx,v,env,pagerOnly)
+local function chain(ctx,v,env)
   local records={}
   local id=tonumber(ctx.id)
   local group=NS.Chains.forest({id},function(key)
@@ -91,40 +87,63 @@ local function chain(ctx,v,env,pagerOnly)
   v.columns={{label="Quest",width=4},{label="Prerequisites",width=2},{label="Status",width=2}}
   -- A breadcrumb can point into another chain without being a prerequisite.
   if group and #group.nodes>1 then
-    local delivery=type(ctx.variant)=="string" and ctx.variant:match("^delivery:[AH]$") or nil
-    -- A child objective belongs inside its parent step (e.g. Soul Gem).
-    -- Keep independent prerequisites and steps with successors on the graph.
-    local parents,nodes,parts={},{},{}
-    for _,n in ipairs(group.nodes) do
-      for _,p in ipairs(n.before) do parents[p]=true end
+    local key,anchor=tostring(ctx.variant):match("^route:([%w_%-]+):(%d+)$")
+    local zone=WQ.zoneOf(records[id],env)
+    key=key or (zone and zone.key)
+    WQ.describeChain(group,key,env,records)
+    local summary=Chains.summary(group,env,tonumber(anchor) or id)
+    if not summary.byId[id] and not (records[id].parent and summary.byId[records[id].parent]) then
+      -- Following a related quest can leave a named route.
+      summary=Chains.summary(group,env,id)
     end
-    local current=id
+    local current=summary.byId[id] and id or records[id].parent
+    local variant=type(ctx.variant)=="string" and ctx.variant:match("^delivery:[AH]$")
+    if key and not variant then variant="route:"..key..":"..summary.key end
+    local position=steps(rows,summary.nodes,env,records,current,variant)
     for _,n in ipairs(group.nodes) do
-      local q=records[n.id]
-      local parent=q and q.parent
-      if parent and records[parent] and not parents[n.id] and #n.before==1 and n.before[1]==parent then
-        parts[parent]=parts[parent] or {}
-        table.insert(parts[parent],q)
-        if n.id==id then current=parent end
-      else
-        nodes[#nodes+1]=n
+      local child=records[n.id]
+      if child and child.parent==current and not summary.byId[n.id] then
+        local link=quest(n.id,"chain")
+        link.variant=variant
+        add(rows,child.name,"Part of step",link,nil,n.id==id)
       end
     end
-    local position=steps(rows,nodes,env,records,current,delivery)
-    for _,q in ipairs(parts[current] or {}) do
-      local link=quest(q.id,"chain")
-      link.variant=delivery
-      add(rows,q.name,"Part of step",link,nil,q.id==id)
+    if position then
+      local step=summary.byId[current]
+      if step.leg then position=step.part.." of "..#step.leg
+      elseif step.ordinal and not summary.unequalPaths then position=position.." of "..summary.count
+      else position="Alternate path" end
+      table.insert(v.detail.lines,1,{label="Step",value=position})
+      v.route={summary=summary,key=key,current=current,variant=variant,step=step}
     end
-    if position then table.insert(v.detail.lines,1,{label="Step",value=position}) end
   end
   for _,s in ipairs(ctx.model.sections) do
+    if s.questFold and s.questFold.key=="graph" then
+      v.relationships={summary=s.questFold.summary,empty=s.empty,rows={}}
+    elseif s.questFold and s.questFold.key=="chain" then
+      v.chainEmpty=s.empty
+    end
     if s.questFold and (s.questFold.key=="graph" or #rows==0) and #s.rows>0 then
-      add(rows,s.questFold.key=="graph" and "Direct relationships" or "Related steps")
+      local graph=s.questFold.key=="graph" and v.relationships
+      local title=add(rows,graph and "Direct relationships" or "Related steps")
+      if graph then
+        title.section=true
+        title.cells[1]=ctx.state.hideLinks and "Show" or graph.summary
+        title.tip={title.label,graph.summary,ctx.state.hideLinks and "Show links" or "Hide links"}
+        title.action=function()
+          ctx.state.hideLinks=not ctx.state.hideLinks
+          ctx.state.questLine=nil
+          ctx.refresh()
+        end
+      end
       for _,r in ipairs(s.rows) do
-        local item=add(rows,r.name,r.step,s.link(r,"name"),nil,r.here)
+        local item=add(rows,r.name,r.step=="before" and "Optional lead-in" or r.step,s.link(r,"name"),nil,r.here)
         item.cells[2]=r.status
         item.tip={r.name,r.step,r.status}
+        if graph then
+          item.relationship=true
+          graph.rows[#graph.rows+1]=item
+        end
       end
     end
   end
@@ -145,17 +164,6 @@ local function chain(ctx,v,env,pagerOnly)
     if a.depth==b.depth then return a.lane<b.lane end
     return a.depth<b.depth
   end)
-  local last=v.track[#v.track]
-  if not pagerOnly and last and lanes[last.depth]==1 and records[last.id] then
-    v.endRewards={}
-    for _,groupFacts in ipairs(WQ.rewardFacts(records[last.id],env)) do
-      for _,f in ipairs(groupFacts) do
-        if f.icon and f.link and f.link.kind=="item" and #v.endRewards<3 then
-          table.insert(v.endRewards,f)
-        end
-      end
-    end
-  end
   -- Optional lead-ins are deliberately outside the required graph.
   if #v.track==0 then
     for _,s in ipairs(ctx.model.sections) do
@@ -170,44 +178,6 @@ local function chain(ctx,v,env,pagerOnly)
       end
     end
   end
-end
-
-local function trees(ctx)
-  local t=ctx.model.questTrees
-  if not t then return NS.CompendiumModel.make(ctx) end
-  local state,env=ctx.state,WQ.env()
-  local v={title="Quest trees",subtitle=t.zone,rows={},empty="No matching quests",
-    columns={{label="Quest",width=4},{label="Prerequisites",width=2},{label="Status",width=2}}}
-  local function chooseZone(mode)
-    return function()
-      state.zones,state.scroll=mode,0
-      ctx.refresh()
-    end
-  end
-  v.tabs={{label="Quest trees",active=not state.zones,action=chooseZone(false)},
-          {label="Change zone",active=state.zones,action=chooseZone(true)}}
-  if state.zones then
-    v.columns={}
-    for _,z in ipairs(t.zones) do
-      add(v.rows,z.text,nil,{kind="questTrees",id=z.value},nil,t.mark.zone==z.value)
-    end
-    return v
-  end
-  v.filter={value=state.query or "",placeholder="Quest, giver, zone or ID",change=function(value)
-    state.query,state.scroll=value,0
-    ctx.refresh()
-  end}
-  local groups=WQ.treeMatches(t,v.filter.value)
-  for _,g in ipairs(groups) do
-    add(v.rows,g.name)
-    if g.single then
-      for _,n in ipairs(g.nodes) do
-        local r=add(v.rows,n.name,"Standalone",quest(n.id))
-        r.cells[2]=status(WQ.linkedQuest(n.id,env),env)
-      end
-    else steps(v.rows,g.nodes,env,{},nil) end
-  end
-  return v
 end
 
 local function where(v,s)
@@ -242,22 +212,49 @@ local function objectives(v,s)
     else
       local row=NS.CompendiumModel.row(s,r)
       if #row.cells>1 then row.cells={table.concat(row.cells," · ")} end
+      if s.title and s.title:match("^Other quests") and row.cells[1] then
+        -- Giver lists carry a legacy depth ending at the first fork.
+        -- It contradicts both the named leg and the full route.
+        row.cells[1]=row.cells[1]:gsub(" · step %d+ of %d+$",""):gsub(" · none$","")
+      end
       v.rows[#v.rows+1]=row
     end
   end
   text(v.rows,s.note)
 end
 
+-- Only attach game counters that were paired with this exact objective.
+-- Some quests have several counters of the same type or no live counters.
+local function objectiveProgress(v,q,env)
+  if not q or not NS.Rules.inLog(env,q.id) then return end
+  local counters=NS.View.objectives(q,env,WQ.creditMarker)
+  local used={}
+  for _,row in ipairs(v.rows) do
+    if row.objective and row.action and not row.label:match("%d+%s*/%s*%d+") then
+      for i,o in ipairs(counters) do
+        if not used[i] and o.game and o.id==row.action.id and o.have and o.need and o.need>0 then
+          local name=row.label:gsub("^%d+ *x *",""):gsub("^%d+ *× *","")
+          row.label=o.have.." / "..o.need.."  "..name
+          row.tip={row.label,row.cells[1]}
+          used[i]=true
+          break
+        end
+      end
+    end
+  end
+end
+
 local function tab(ctx,v,key,label,active)
   v.tabs[#v.tabs+1]={label=label,active=key==active,action=function()
     ctx.state.section,ctx.state.scroll,ctx.state.questLine=key,0,nil
+    ctx.state.findQuest=nil
     ctx.state.pinGroup,ctx.state.pointStart=nil,nil
     ctx.refresh()
   end}
 end
 
 function Q.build(ctx)
-  if ctx.kind=="questTrees" then return trees(ctx) end
+  if ctx.kind=="questTrees" then return Chains.browser(ctx) end
   local m=ctx.model
   local v={title=m.title,subtitle=m.sub,tabs={},contacts={},rows={},empty=m.lead or "Quest information unavailable",
     columns={{label="Quest details",width=3},{label="Type",width=2}}}
@@ -285,7 +282,12 @@ function Q.build(ctx)
   tab(ctx,v,"description","Description",active)
   tab(ctx,v,"chain","Chain",active)
   local narrative=false
+  -- The journal can omit both relationship lists for a quest on the
+  -- opposite faction. A link from the chain browser still names its route.
+  local fromRoute=tostring(ctx.variant):match("^route:")
+  local hasChain=fromRoute
   for _,s in ipairs(m.sections) do
+    if s.questFold and #s.rows>0 then hasChain=true end
     if s.title=="Quest text" then narrative=true end
     if s.kind=="list" and (s.title=="Where it is taken, done and handed in" or (s.rows[1] and s.rows[1].who)) then
       where(v,s)
@@ -297,6 +299,7 @@ function Q.build(ctx)
       elseif (active=="objectives" or active=="chain") and not (narrative and s.kind=="text") then objectives(v,s) end
     end
   end
+  if active=="objectives" or active=="chain" then objectiveProgress(v,q,env) end
   if active=="chain" then
     v.body,v.rows=v.rows,{}
     chain(ctx,v,env)
@@ -316,32 +319,50 @@ function Q.build(ctx)
       end
     end
   end
-  -- Ordinary quest tabs keep the same fork numbering as the full tree.
-  -- Only the tree view draws the graph and all the giver pins.
+  -- Reuse the selected route on every quest tab. A leg has its own
+  -- pager so that advancing Panther Mastery never jumps into Tiger Mastery.
   local nav=v
   if active~="chain" then
     nav={rows={},detail={lines={}}}
-    for _,s in ipairs(m.sections) do
-      if s.questFold and #s.rows>0 then
-        chain(ctx,nav,env,true)
+    if hasChain then chain(ctx,nav,env) end
+  end
+  v.route=nav.route
+  local route=v.route
+  if route and route.step.ordinal and #nav.track>1 and not route.summary.unequalPaths then
+    local step=route.step
+    local series=step.leg
+    if not series then
+      series={}
+      for _,n in ipairs(route.summary.nodes) do if not n.omit then series[n.ordinal]=n end end
+      series[step.ordinal]=step
+    end
+    local function target(node)
+      if node then return {kind="quest",id=node.id,variant=route and route.variant,tab=active} end
+    end
+    for i,n in ipairs(series) do
+      if n==step then
+        local previous,following=series[i-1],series[i+1]
+        v.pager={previous=target(previous),following=target(following),
+          previousName=previous and previous.name,nextName=following and following.name,
+          number=i.." of "..#series}
         break
       end
     end
   end
-  if nav.track and #nav.track>1 then
-    for i,n in ipairs(nav.track) do
-      if n.selected then
-        local function target(node)
-          if node then return {kind="quest",id=node.id,variant=delivery and ctx.variant,tab=active} end
-        end
-        local first=nav.detail.lines[1]
-        v.pager={previous=target(nav.track[i-1]),following=target(nav.track[i+1]),
-          previousName=nav.track[i-1] and nav.track[i-1].name,nextName=nav.track[i+1] and nav.track[i+1].name,
-          number=first and first.label=="Step" and first.value or (n.number.." of "..#nav.track)}
-        break
-      end
+  if route and #route.summary.nodes>1 then
+    v.tabs[#v.tabs+1]={label=ctx.state.hideTrack and "Show steps" or "Hide steps",action=function()
+      ctx.state.hideTrack=not ctx.state.hideTrack
+      ctx.refresh()
+    end}
+    if not ctx.state.hideTrack then
+      Chains.sidebar(ctx,v,route.summary,env,route.key,route.current)
     end
   end
+  local zone=q and WQ.zoneOf(q,env)
+  local key=route and route.key or zone and zone.key
+  local fromChain=fromRoute or active=="chain"
+  v.barTabs=NS.CompendiumQuestTabs(key,fromChain and "chains" or "all")
+  Chains.detailBar(v)
   Q.presentation(ctx,v,active,state)
   return v
 end
@@ -451,19 +472,31 @@ local function paint(host,w,h,v,ctx)
       call(b.bg,"SetAllPoints",b)
       b.fs=Sk.text(b,"line")
       call(b,"SetScript","OnEnter",function()
+        ui.hover=b
         if b.pick then Sk.fill(b.bg,highlight) end
-        if b.hint then Sk.tipShow(b,b.hint) end
+        if not NS.CompendiumItemActions.enter(b) and b.hint then Sk.tipShow(b,b.hint) end
       end)
       call(b,"SetScript","OnLeave",function()
+        if ui.hover==b then ui.hover=nil end
         Sk.fill(b.bg,b.fill,b.fill and 1 or 0)
-        Sk.tipHide()
+        if not NS.CompendiumItemActions.leave(b) then Sk.tipHide() end
       end)
-      call(b,"SetScript","OnClick",function()
+      call(b,"SetScript","OnHide",function()
+        if ui.hover==b then Sk.tipHide() ui.hover=nil end
+        NS.CompendiumItemActions.leave(b)
+      end)
+      NS.CompendiumItemActions.wire(b,function()
         Sk.tipHide()
         if b.pick then NS.Redesign.activate(b.pick) end
       end)
     end
+    if ui.hover==b and b.pick~=action then
+      Sk.tipHide()
+      NS.CompendiumItemActions.leave(b)
+      ui.hover=nil
+    end
     b.fill,b.pick,b.hint=bg,action,type(tip)=="table" and tip or {tip or label}
+    NS.CompendiumItemActions.bindRow(b,{action=action,tip=b.hint})
     place(b,host,x,y,width,height)
     Sk.fill(b.bg,bg,bg and 1 or 0)
     local file=icon and NS.WikiPage.icon(icon)
@@ -474,132 +507,23 @@ local function paint(host,w,h,v,ctx)
       place(b.pic,b,2,2,height-4,height-4)
       inset=height+4
     elseif b.pic then call(b.pic,"Hide") end
-    place(b.fs,b,label=="" and 0 or inset,0,label=="" and width or width-inset-2,height)
+    local available=label=="" and width or width-inset-2
+    Chains.fitLabel(b.fs,label,available,"line",type(action)=="table" and action.kind=="quest" and action.id)
+    place(b.fs,b,label=="" and 0 or inset,0,available,height)
     call(b.fs,"SetJustifyH",centre and "CENTER" or "LEFT")
     Sk.ink(b.fs,ink or ivory)
-    call(b.fs,"SetText",label or "")
     return b
   end
 
-  -- Consecutive depths share a horizontal lane. Forks receive separate
-  -- badges and join each other only at their actual successor.
-  local top=0
-  local state=ctx.state
-  local track=v.track or {}
-  if #track>0 then
-    local tile=ctx.small and 35 or 46
-    local rewards=v.endRewards or {}
-    local span=w-54-#rewards*(tile+5)
-    local depths=track[#track].depth
-    local cap=max(3,floor(span/142))
-    if ctx.small and depths>5 and depths<=10 then cap=math.ceil(depths/2) end
-    local lines,coords={},{}
-    local total=0
-    local batch,prevDepth=0,nil
-    local selected=1
-    for i,n in ipairs(track) do
-      if prevDepth~=n.depth then batch=batch+1 end
-      prevDepth=n.depth
-      local line=floor((batch-1)/cap)+1
-      local bucket=lines[line] or {count=0,lanes=1}
-      lines[line]=bucket
-      local col=(batch-1)%cap+1
-      bucket.count=max(bucket.count,col)
-      bucket.lanes=max(bucket.lanes,n.lane)
-      if n.selected then selected=i end
-      coords[n.id]={col=col,line=line,done=n.state=="Done"}
-    end
-    local laneHeight=ctx.small and 43 or 54
-    for _,line in ipairs(lines) do
-      line.top=total
-      total=total+line.lanes*laneHeight
-    end
-    local visible=min(total,floor((h*.42)/laneHeight)*laneHeight)
-    local offset=0
-    local function yFor(n)
-      return lines[coords[n.id].line].top+(n.lane-1)*laneHeight
-    end
-    local maxOffset=total-visible
-    offset=max(0,min(maxOffset,state.trackOffset or yFor(track[selected])-visible+laneHeight))
-    rect(0,0,w,visible+8,card)
-    for _,n in ipairs(track) do
-      local c=coords[n.id]
-      local line=lines[c.line]
-      c.y=yFor(n)-offset+5
-      c.width=span/line.count
-      c.x=27+(c.col-.5)*c.width
-      c.visible=c.y>=5 and c.y<visible
-    end
-    local function stroke(x,y,len,vertical,done)
-      if len<=0 then return end
-      -- Bound the number of pooled textures even on wide one-step rows.
-      local stride=done and len or max(9,math.ceil(len/7))
-      for d=0,len-1,stride do
-        local size=done and len or min(len-d,floor(stride/2))
-        rect(x+(vertical and 0 or d),y+(vertical and d or 0),vertical and 2 or size,
-          vertical and size or 2,done and gold or rule)
-      end
-    end
-    for _,n in ipairs(track) do
-      local c=coords[n.id]
-      for _,parentId in ipairs(n.before) do
-        local p=coords[parentId]
-        if p and p.line~=c.line then
-          -- Wrapped rows carry the edge off the right and back in on the left.
-          if p.visible then stroke(p.x+17,p.y+10,span+27-p.x-17,false,p.done) end
-          if c.visible then stroke(27,c.y+10,c.x-44,false,p.done) end
-        elseif p and p.x<c.x and (p.visible or c.visible) then
-          local mx=floor(c.x-c.width/2)
-          if p.visible then stroke(p.x+17,p.y+10,mx-p.x-17,false,p.done) end
-          local y=max(2,min(c.y,p.y)+10)
-          stroke(mx,y,min(visible+6,max(c.y,p.y)+10)-y,true,p.done)
-          if c.visible then stroke(mx,c.y+10,c.x-mx-17,false,p.done) end
-        end
-      end
-    end
-    local last=coords[track[#track].id]
-    if last.visible and #rewards>0 then
-      stroke(last.x+17,last.y+10,span+27-last.x-17,false,last.done)
-      for i,r in ipairs(rewards) do
-        button(span+29+(i-1)*(tile+5),last.y,tile,tile,"",r.link,gold,rule,
-          {r.value,r.label,track[#track].name},false,{item=r.link.id,fallback=134400})
-      end
-    end
-    for _,n in ipairs(track) do
-      local c=coords[n.id]
-      if c.visible then
-        local ink=n.selected and gold or n.state=="Done" and green or n.state=="Locked" and dim or ivory
-        local link=n.action
-        if n.selected and n.id==tonumber(ctx.id) then link=nil end
-        if n.state=="In your log" or n.state=="Ready to turn in" then rect(c.x-16,c.y-3,32,2,gold) end
-        if n.state=="Done" then rect(c.x-16,c.y-3,32,2,green) end
-        button(c.x-16,c.y,32,21,n.number,link,n.selected and dark or ink,n.selected and gold or dark,n.tip,true)
-        local title=(n.level and n.level>0 and (n.level.." ") or "")..n.name
-        button(c.x-c.width/2,c.y+21,c.width,20,title,link,ink,nil,n.tip,true)
-      end
-    end
-    local function change(delta)
-      state.trackOffset=max(0,min(maxOffset,offset+delta))
-      ctx.refresh()
-    end
-    if offset>0 then button(1,5,23,23,"^",function() change(-laneHeight) end,gold,dark,"Earlier stages",true) end
-    if offset<maxOffset then button(w-24,5,23,23,"v",function() change(laneHeight) end,gold,dark,"Later stages",true) end
-    top=visible+14
-  end
-
-  local left=v.zone and floor(w*(#track>0 and .55 or .47)) or w
+  local top,state=0,ctx.state
+  -- At minimum width the route and quest each get a readable column.
+  -- Hiding steps expands this body, including the complete interactive map.
+  local zone=v.zone and (not v.sidePanel or w>=700 or v.choices) and v.zone
+  local left=zone and floor(w*(v.choices and w<700 and .42 or .52)) or w
   local x,rw=left+7,w-left-7
-  local height=h-top
+  local height,inset=h,4
   rect(0,top,left,height,dark)
-  if v.zone then rect(x,top,rw,height,card) end
-  local nav=v.pager
-  local inset=nav and 30 or 4
-  if nav then
-    button(1,top,left-163,27,#track>0 and v.title or "Quest chain",v.tabs[#track>0 and 1 or 4].action,blue,card)
-    button(left-161,top+1,26,25,"<",nav.previous,nav.previous and gold or dim,dark,nav.previousName or "First quest",true)
-    button(left-135,top+1,107,25,"Step "..nav.number,v.tabs[4].action,gold,dark,"Quest chain",true)
-    button(left-28,top+1,26,25,">",nav.following,nav.following and gold or dim,dark,nav.nextName or "Last quest",true)
-  end
+  if zone then rect(x,top,rw,height,card) end
   local count=floor((height-inset-2)/23)
   local start=max(0,min(state.scroll or 0,#v.content-count))
   ui.scroll=function(delta)
@@ -612,7 +536,8 @@ local function paint(host,w,h,v,ctx)
     local r=v.content[start+i]
     local y=top+inset+(i-1)*23
     local value=r.cells and r.cells[1]
-    local width=value and value~="" and floor(left*(#value>28 and .54 or .64)) or left-9
+    local width=left-9
+    if value and value~="" then width=left-10-min(floor(left*.44),max(95,#value*6+12)) end
     local selected=state.questLine==start+i
     local bg=selected and highlight or r.section and card or nil
     local ink=r.section and gold or r.action and blue or ivory
@@ -629,6 +554,7 @@ local function paint(host,w,h,v,ctx)
     for i=nb+1,#ui.buttons do
       local b=ui.buttons[i]
       call(b,"Hide")
+      NS.CompendiumItemActions.bind(b,nil)
       b.pick,b.hint=nil,nil
     end
     for i=nr+1,#ui.rects do call(ui.rects[i],"Hide") end
@@ -636,7 +562,6 @@ local function paint(host,w,h,v,ctx)
   end
   -- Group the recorded locations by zone and use Candle's own map and
   -- projection. A missing position remains unplotted.
-  local zone=v.zone
   call(ui.map,"Hide")
   if not zone then return finish() end
   button(x+2,top+1,80,28,"Where",nil,gold)
@@ -645,7 +570,8 @@ local function paint(host,w,h,v,ctx)
     button(x+rw-4-(#v.zones-i+1)*tw,top+3,tw-2,23,z.zone,z.choose,
       z==zone and gold or dim,z==zone and highlight or dark,z.zone,true)
   end
-  local mapHeight=height-93
+  local available=height-93
+  local mapHeight=min(available,floor((rw-10)*2/3))
   local shown
   if not v.choices and mapHeight>50 then
     local spec={map=zone.map,zone=zone.zone,label=zone.zone}
@@ -656,7 +582,31 @@ local function paint(host,w,h,v,ctx)
       ui.unbind=NS.CompendiumPlaces.bind(ui.map,v.pickPin)
     end
   end
-  if not shown then
+  if shown and available-mapHeight>=49 then
+    -- Fill the area below the map with the same clickable stops. A
+    -- tall window no longer adds large empty bars above and below it.
+    local y=top+31+mapHeight
+    local capacity=floor((available-mapHeight)/23)-1
+    local points=zone.points
+    local start=min(state.pointStart or 0,max(0,#points-capacity))
+    button(x+6,y,rw-90,23,"Quest stops",nil,gold,dark)
+    if #points>capacity then
+      local function move(amount)
+        return function() state.pointStart=max(0,start+amount) ctx.refresh() end
+      end
+      local more=start+capacity<#points
+      button(w-78,y,32,22,"<",start>0 and move(-capacity),start>0 and gold or dim,dark,"Earlier stops",true)
+      button(w-43,y,32,22,">",more and move(capacity),more and gold or dim,dark,"More stops",true)
+    end
+    for i=1,min(#points-start,capacity) do
+      local p=points[start+i]
+      local at=string.format("%.1f, %.1f",p.x,p.y)
+      button(x+6,y+i*23,27,22,p.number,p.link,gold,dark,p.tip,true)
+      button(x+33,y+i*23,rw-129,22,p.name,p.link,p.link and blue or ivory,nil,p.tip)
+      button(w-94,y+i*23,88,22,at,{kind="place",id=zone.map},dim,nil,p.tip)
+    end
+  elseif not shown then
+    mapHeight=available
     call(ui.map,"Hide")
     if #zone.points>0 then
       rect(x+6,top+31,rw-12,mapHeight,dark)
@@ -733,7 +683,7 @@ local function nextAction(ctx,v,state,heading)
         end
       end
     end
-    if known>0 and known==total then
+    if known>1 and known==total then
       heading("In progress")
       add(out,done.." of "..total.." objectives complete")
     end
@@ -759,7 +709,10 @@ end
 
 function Q.presentation(ctx,v,active,statusText)
   locations(ctx,v)
-  v.icon="Interface\\GossipFrame\\"..(statusText=="Can take" and "AvailableQuestIcon" or "ActiveQuestIcon")
+  if ctx.small and v.choices then v.sidePanel=nil end
+  -- Use the same section icon on the index, chain and quest. The subtitle
+  -- already distinguishes active, locked, complete and turn-in states.
+  v.icon="Interface\\Icons\\INV_Misc_Book_09"
   v.activeLabel=({objectives="Objectives",chain="Quest chain",rewards="Rewards",description="Description"})[active]
   local content={}
   v.content=content
@@ -767,7 +720,7 @@ function Q.presentation(ctx,v,active,statusText)
   local isObjective=active=="objectives" or active=="chain"
   if isObjective then
     nextAction(ctx,v,statusText,heading)
-    if active=="chain" or #content>0 then heading("Objectives") end
+    if active=="chain" or #content>0 or statusText=="In your log" then heading("Objectives") end
   end
   local related,secondary={},false
   for i,r in ipairs(v.body or v.rows) do
@@ -779,9 +732,10 @@ function Q.presentation(ctx,v,active,statusText)
   end
   if active=="chain" then
     for _,r in ipairs(v.rows) do
-      if not r.node then content[#content+1]=r end
+      if not r.node and not (r.relationship and ctx.state.hideLinks) then content[#content+1]=r end
     end
-    if #(v.track or {})==0 then add(content,v.empty) end
+    if #(v.track or {})==0 then add(content,v.chainEmpty or v.empty) end
+    if v.relationships and #v.relationships.rows==0 then add(content,v.relationships.empty) end
   end
   if #content==0 then add(content,v.empty) end
   if isObjective and (not ctx.small or active=="chain") and #(ctx.model.facts or {})>0 then
@@ -803,19 +757,55 @@ function Q.presentation(ctx,v,active,statusText)
   for _,r in ipairs(related) do content[#content+1]=r end
   heading("Quest information")
   for _,l in ipairs(v.detail.lines) do add(content,l.label,l.value,l.action) end
+  -- Giver lists, direct prerequisites and quest information can also
+  -- lead to a step. Keep the same origin zone and faction on those links.
+  if v.route then
+    for _,row in ipairs(content) do
+      local a=row.action
+      if type(a)=="table" and a.kind=="quest" and not a.variant and v.route.summary.byId[a.id] then
+        row.action={kind="quest",id=a.id,tab=a.tab,variant=v.route.variant}
+      end
+    end
+  end
+  -- Only the focused field owns navigation. Keep the map and prerequisite
+  -- diagram available when narrowing long quest and contact lists.
+  local state=ctx.state
+  local term=state.findQuest or ""
+  if term~="" then
+    local matches={}
+    local fold=NS.Names and NS.Names.fold or string.lower
+    local needle=fold(term) or ""
+    for _,r in ipairs(content) do
+      local caption=r.label.." "..table.concat(r.cells or {}," ")
+      if (fold(caption) or ""):find(needle,1,true) then matches[#matches+1]=r end
+    end
+    if #matches==0 then add(matches,"No matching details.") end
+    content,v.content=matches,matches
+  end
+  v.filter={value=term,placeholder="Find in quest",change=function(value)
+    state.findQuest,state.questLine,state.scroll=value,nil,0
+    ctx.refresh()
+  end}
   v.customKey="QuestDetail"
   v.custom=function(host,w,h) paint(host,w,h,v,ctx) end
   v.onKey=function(k)
-    local state=ctx.state
     if (k=="LEFT" or k=="RIGHT") and v.pager then
       local other=v.pager[k=="LEFT" and "previous" or "following"]
       if other then return ctx.activate(other) end
     elseif k=="ENTER" then
       local r=content[state.questLine or 0]
+      if not r and term~="" then
+        for _,item in ipairs(content) do if item.action then r=item break end end
+      end
       if r and r.action then return ctx.activate(r.action) end
-    elseif k=="UP" or k=="DOWN" then
-      local delta=k=="UP" and -1 or 1
-      local i=(state.questLine or (state.scroll or 0))+delta
+    elseif k=="UP" or k=="DOWN" or k=="HOME" or k=="END" or k=="PAGEUP" or k=="PAGEDOWN" then
+      local delta=(k=="UP" or k=="PAGEUP" or k=="END") and -1 or 1
+      local step=(k=="PAGEUP" or k=="PAGEDOWN") and (v.visible or 1) or 1
+      local i=(state.questLine or (state.scroll or 0))+delta*step
+      if k=="HOME" then i=1 elseif k=="END" then i=#content end
+      if step>1 then
+        if i<1 then i,delta=1,1 elseif i>#content then i,delta=#content,-1 end
+      end
       while content[i] and not content[i].action do i=i+delta end
       if content[i] then
         state.questLine=i
@@ -824,6 +814,7 @@ function Q.presentation(ctx,v,active,statusText)
       end
     end
   end
+  v.filter.navigate=v.onKey
 end
 
 NS.Redesign.register("QuestDetail",Q.build)

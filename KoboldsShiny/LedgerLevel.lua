@@ -148,6 +148,7 @@ local PICK_TIP = { "Got by", "Auto takes the cheaper way. Buy and Make force one
 local SELL_TIP = { "Sells at", "Auto follows the plan's Sells at; gear on Auto goes to a vendor.",
   "Vendor: counted at vendor value only, for things that do not sell reliably.",
   "Auction house: counted at the cheapest real listing less the cut, up to the AH sales cap share of what is listed; needs it scanned.",
+  "Disenchant uses expected proceeds after the cut for eligible gear with material prices.",
   "The choice is kept, and the route is planned again with it." }
 
 local function pickControl(item, text)
@@ -444,6 +445,15 @@ local function pickStep(segs, here)
   return same or first or (segs[1] and 1 or nil)
 end
 
+-- Share the amount displayed in the guide with the amount the step sends to Shopping.
+function NS.stepCounts(s)
+  local pr = s.progress
+  if pr and (pr.finished or s.i < (pr.step or 1)) then return 0, 0 end
+  if pr and pr.step == s.i and pr.left and not s.g.stock then return pr.left, pr.safeLeft or pr.left end
+  local buf = NS.stepBuffer and s.ctx and NS.stepBuffer(s.ctx, s.g)
+  return s.n, buf and buf.safe or s.n
+end
+
 local function addStepToShopping()
   local s = shownStep
   if not (s and s.r) then return end
@@ -454,9 +464,10 @@ local function addStepToShopping()
   -- a step of parts made ahead is marked: the Shopping list then counts its crafts once, not once here and once
   -- more under the steps that use the parts
   -- Buy for bad luck (Route settings): the count that covers bad luck 9 times out of 10, and the notice says so
-  local n, note = s.n, ""
-  local buf = (settings().routeSafe == true and NS.stepBuffer and s.ctx) and NS.stepBuffer(s.ctx, s.g) or nil
-  if buf and buf.safe > n then n, note = buf.safe, " Enough for bad luck: " .. buf.safe .. " crafts, where " .. s.n .. " are expected." end
+  local expected, safe = NS.stepCounts(s)
+  local n, note = expected, ""
+  if n < 1 then NS.notice("This step is already complete.") return end
+  if settings().routeSafe and safe > n then n, note = safe, " Enough for bad luck: " .. safe .. " crafts, where " .. n .. " are expected." end
   local ok, err = NS.shopAdd({ kind = "step", prof = s.prof, id = s.r.id, n = n, from = s.g.from, to = s.g.to, stock = s.g.stock and true or nil })
   if ok then
     NS.notice(n .. "x " .. s.r.name .. " (" .. s.g.from .. "-" .. s.g.to .. ") is on the Shopping list." .. note, "info")
@@ -646,9 +657,18 @@ local function stepRows(out, ctx, st, prof, rec, route, P, prog)
 
   -- the other recipes that give points here
   if NS.stepAlternates and not g.stock then
-    local alts = NS.stepAlternates(ctx, st, prof, route, g)
+    local expanded = sel.compare == r.id and sel.compareFrom == g.from
+    local alts, total = NS.stepAlternates(ctx, st, prof, route, g, expanded and math.huge or nil)
+    local compare
+    if total and total > 4 then
+      compare = { kind = "button", text = expanded and "Show fewer" or "Compare all", w = 105, func = function()
+        sel.compare, sel.compareFrom = not expanded and r.id or nil, g.from
+        NS.refresh()
+      end, tip = { "Other recipes", "Compare all " .. total .. " choices for this skill range at the current prices." } }
+    end
     add({ left = "" })
     add({ left = GOLD .. "Other recipes for this range|r", need = DIM .. "crafts|r", c1 = DIM .. "after sales|r", band = true, altHead = true,
+      compare = compare, total = total,
       tip = { "The next best recipes that give points from " .. g.from .. ", each priced on its own at today's listings, against this step's recipe priced the same way.",
         "Use instead puts one in this step's place and leaves every other step alone." } })
     if #alts == 0 then add({ left = DIM .. "   No other recipe you can get gives points here.|r" }) end
@@ -1015,6 +1035,7 @@ local function buildRoute()
   -- the whole route's buy list: a started plan's is the one it was saved with
   local whole = firstStep and ((P and NS.unpackShop(P.shop)) or ctx.shopping(route.segs)) or nil
   cur.recs, cur.whole, cur.ranks = recs, whole, ranks   -- what Start this plan saves (LedgerRoute.lua)
+  cur.learnCost, cur.unknownLearn = learn, unknownLearn
 
   -- the six figures, and how they relate
   do
@@ -1147,7 +1168,7 @@ local function buildRoute()
         right = (target and NS.pin) and "Pin on map" or "", where = where or "", pin = target,
         control = (target and NS.pin) and { kind = "button", text = "Pin on map", func = function() NS.pin(target) end,
           tip = { "Pin on map", "Puts a pin on the map at the " .. word .. ": " .. where .. "." } } or nil,
-        item = lr.pat > 0 and lr.pat or nil, recipe = lr.id, learnRow = true, tip = tip }
+        item = lr.pat > 0 and lr.pat or nil, recipe = lr.id, learnRow = true, lesson = e, tip = tip }
     end
   end
 
@@ -1155,7 +1176,7 @@ local function buildRoute()
   local at = pickStep(route.segs, prog and not prog.finished and prog.step or nil)
   if at then
     local g = route.segs[at]
-    shownStep = { i = at, g = g, r = g.r, n = g.r and (g.all or g.crafts) or 0, prof = prof, ctx = ctx }
+    shownStep = { i = at, count = #route.segs, g = g, r = g.r, n = g.r and (g.all or g.crafts) or 0, prof = prof, ctx = ctx, progress = prog }
     stepRows(out, ctx, st, prof, recs[at], route, P, prog)
   end
   return out, title
@@ -1291,12 +1312,37 @@ local function withControls(t)
 end
 
 -- The step pane: a head (icon, the step, one line of facts), the step's lines, three buttons.
+NS.levelControls = withControls
 local function buildPane(host)
   local p = CreateFrame("Frame", "KoboldsShinyStepPane", host)
   p:SetPoint("TOPLEFT", host, "TOPLEFT", 0, 0)
   p:SetSize(NS.WIN.detail, 300)
   p.caption = UI.text(p, "dim", "This step")
   p.caption:SetPoint("TOPLEFT", 4, -2)
+  local function move(delta)
+    local s = shownStep
+    if not s or not NS.levelSelect(s.i + delta) or viewOf() ~= "steps" then return end
+    local t = page.table
+    for i, row in ipairs(t.rows) do
+      if row.step == shownStep.i then
+        if i <= t:GetOffset() or i > t:GetOffset() + t:Visible() then t:SetOffset(max(0, i - 2)) end
+        break
+      end
+    end
+  end
+  p.prev = UI.button(p, "<", 22, function() move(-1) end, "Previous step", true)
+  p.next = UI.button(p, ">", 22, function() move(1) end, "Next step", true)
+  p.next:SetPoint("TOPRIGHT", -6, -8)
+  p.prev:SetPoint("RIGHT", p.next, "LEFT", -3, 0)
+  p.reached = UI.button(p, "Reached 300", 92, function()
+    local s = shownStep
+    local pr = s and s.progress
+    if not (pr and pr.manual and pr.step == s.i) then return end
+    NS.levelFollow(true)
+    NS.planAt(s.prof, s.g.to)
+  end, { "Record progress", "Mark this step complete on a manual plan. You can correct the skill in the list." })
+  p.reached:SetPoint("TOPRIGHT", -6, -31)
+  p.reached:Hide()
   p.icon = p:CreateTexture(nil, "ARTWORK")
   p.icon:SetSize(32, 32)
   p.icon:SetPoint("TOPLEFT", 4, -17)
@@ -1325,12 +1371,21 @@ local function buildPane(host)
   function p:Layout(w, h)
     self.w, self.h = w, h
     self:SetSize(w, h)
-    self.name:SetWidth(w - 46)
-    self.sub:SetWidth(w - 46)
+    self.name:SetWidth(w - 104)
+    self.sub:SetWidth(w - 150)
     self.list:Layout(w, max(40, h - PANE_HEAD - PANE_FOOT))
   end
   -- rows: the model's lines of the selected step; s = the step they are for (nil: nothing to show)
   function p:Fill(rows, s)
+    if s and self.stepIndex ~= s.i then self.list:SetOffset(0) end
+    self.stepIndex = s and s.i or false
+    self.prev:SetEnabled(s and s.i > 1, "First step")
+    self.next:SetEnabled(s and s.i < s.count, "Last step")
+    self.caption:SetText(s and ("Step " .. s.i .. " of " .. s.count) or "This step")
+    if s and s.progress and s.progress.manual and s.progress.step == s.i then
+      self.reached:SetLabel("Reached " .. s.g.to)
+      self.reached:Show()
+    else self.reached:Hide() end
     local view = {}
     for _, row in ipairs(rows) do
       if row.lv == "step" and not row.button and not row.stepHead then view[#view + 1] = row end
@@ -1355,7 +1410,7 @@ local function buildPane(host)
       self.sub:SetText("")
     elseif r then
       self.name:SetText(s.n .. "x " .. r.name)
-      self.sub:SetText("skill " .. s.g.from .. " to " .. s.g.to .. " \194\183 step " .. s.i)
+      self.sub:SetText("Skill " .. s.g.from .. " to " .. s.g.to)
     else
       self.name:SetText(RED .. "No usable recipe|r")
       self.sub:SetText("skill " .. s.g.from .. " to " .. s.g.to)
@@ -1387,6 +1442,12 @@ local function place(pg, w)
     cell:SetSize(cw, SUM_H)
     cell.value:SetWidth(cw - 10)
     cell.label:SetWidth(cw - 10)
+    if cell.key == "points" then
+      if type(cell.fraction) == "number" and cell.fraction > 0 then
+        cell.track:SetWidth(max(1, floor((cw - 10) * cell.fraction)))
+        cell.track:Show()
+      else cell.track:Hide() end
+    end
   end
   local s = pg.split
   if type(pg.pane) == "table" and type(s) == "table" and s.rightW > 0 then pg.pane:Layout(s.rightW, s.h) end
@@ -1493,7 +1554,14 @@ page = NS.page({ key = "route", title = "Level", order = 1, icon = BOOK,
       cell.key, cell.sumRow = key, false
       local bg = cell:CreateTexture(nil, "BACKGROUND")
       bg:SetAllPoints()
-      bg:SetColorTexture(1, 1, 1, 0.05)
+      bg:SetColorTexture(0.151, 0.119, 0.092, 1)
+      if key == "points" then
+        cell.track = cell:CreateTexture(nil, "ARTWORK")
+        cell.track:SetPoint("BOTTOMLEFT", 5, 3)
+        cell.track:SetHeight(2)
+        cell.track:SetColorTexture(0.96, 0.72, 0.28, 1)
+        cell.track:Hide()
+      end
       cell.label = UI.text(cell, "dim")
       cell.label:SetPoint("TOPLEFT", 6, -5)
       cell.label:SetJustifyH("LEFT")
@@ -1541,7 +1609,9 @@ page = NS.page({ key = "route", title = "Level", order = 1, icon = BOOK,
   footer = function(pg) return pg.footLine or "" end,
   footScan = true,
   marks = { "~", "*", "?" },
-  layout = function(pg, w) place(pg, w) end,
+  layout = function(pg, w)
+    if not pg.useGuide then place(pg, w) end
+  end,
   paint = function(pg, rows)
     local S = settings()
     local v = viewOf()
@@ -1554,6 +1624,7 @@ page = NS.page({ key = "route", title = "Level", order = 1, icon = BOOK,
     -- a started plan or not; what the route is planned by
     local started = NS.startedPlan ~= nil and NS.startedPlan() ~= nil
     pg.bStart:SetLabel(started and "Forget plan" or "Start this plan")
+    pg.bAddRoute:SetLabel(started and "Add remaining" or "Add route to shopping")
     -- The Route settings button says the choice in words, so its label changes ("Route: time at 25g an hour,
     -- limit"): the button is as wide as the label needs, up to the room its row has left (the row must stay one
     -- line: the strip of figures is right under it); with no room for the words it says them shorter
@@ -1608,6 +1679,20 @@ page = NS.page({ key = "route", title = "Level", order = 1, icon = BOOK,
     local text = status and status.left or ""
     if status and status.status == "gap" and ranges > 1 then text = text .. DIM .. "  (and " .. (ranges - 1) .. (ranges == 2 and " more range)|r" or " more ranges)|r") end
     pg.footLine = text   -- the shell puts it into the footer after this
+    -- Keep plan totals fixed. Only this first cell follows skill progress.
+    local first, current = pg.cells[1], NS.current()
+    if current and current.started then
+      local plan = current.started
+      local pr = NS.planProgress(plan, current.st)
+      local earned, total = pr.skill - plan.from, plan.to - plan.from
+      first.label:SetText("Progress")
+      first.value:SetText(earned .. " / " .. total)
+      first.sumRow = { tip = { "Progress", "Skill " .. pr.skill .. " of " .. plan.to .. ". " .. pr.done .. " of " .. pr.n .. " steps complete.",
+        pr.finished and "Plan complete." or (pr.manual and "Enter your skill in the list or mark this step reached." or "Follows your profession skill.") } }
+      first.fraction = earned / max(1, total)
+    else
+      first.fraction = 0
+    end
     -- a range that needs more recipes gets its button beside the scans; missing prices are fixed by Scan this plan,
     -- which is there already
     pg.bFix.footOff = not (status and status.fix == "recipes")
@@ -1615,13 +1700,16 @@ page = NS.page({ key = "route", title = "Level", order = 1, icon = BOOK,
     pg.bAddRoute:SetEnabled(cur ~= nil and cur.route ~= nil and shownStep ~= nil and NS.shopAdd ~= nil,
       NS.shopAdd == nil and "The Shopping list is not loaded." or "There is no route to add.")
     pg.bStart:SetEnabled(started or (cur ~= nil and cur.route ~= nil and shownStep ~= nil and NS.startPlan ~= nil), "There is no route to start.")
-    place(pg, pg.w or 700)
+    if not pg.useGuide then place(pg, pg.w or 700) end
     -- the pane: the selected step, unless a recipe's own details were asked for
     local s = pg.split
     local open = type(s) == "table" and s.rightW > 0
     local recipe = paneMode == "recipe" and NS.detailRecipe ~= nil and NS.detailRecipe() ~= nil
     if not recipe then paneMode = "step" end
-    if open and not recipe then   -- (the recipe's pane was left hidden by NS.detailAttach: page.detailMine)
+    if pg.useGuide then
+      pg.pane:Hide()
+      pg.guide:Fill(rows, cur, shownStep, open and not recipe)
+    elseif open and not recipe then   -- (the recipe's pane was left hidden by NS.detailAttach: page.detailMine)
       pg.pane:Layout(s.rightW, s.h)
       pg.pane:Fill(rows, shownStep)
       pg.pane:Show()

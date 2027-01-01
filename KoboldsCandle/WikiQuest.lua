@@ -153,13 +153,22 @@ local function questHidden(id, env)
 end
 WQ.questHidden = questHidden
 
--- a quest's name, told apart from same-named quests (CLAUDE.md: Model.taggedName wherever a quest is shown)
-function WQ.questName(id, env)
+-- Model.sameName intentionally ignores the other side. A cross-faction
+-- directory needs each title's own family of names. Only the name lookup
+-- changes sides, never the character used for requirements and progress.
+local titleEnv = { A = { side = "A" }, H = { side = "H" } }
+function WQ.questName(id, env, q)
+  q = q or questRec(id, env and env.side)
+  if q and titleEnv[q.side] and env and q.side ~= env.side then env = titleEnv[q.side] end
   local M = NS.Model
   local n = isTable(M) and call(M.taggedName, id, env) or nil
   if type(n) == "string" then return n end
-  local q = questRec(id, env and env.side)
   return q and q.name or ("quest " .. tostring(id))
+end
+
+-- Finish the existing faction indexes in slices before painting a mixed list.
+function WQ.warmNames(side, budget)
+  return NS.Model.warmNames(side, budget) and NS.Model.warmNames(side == "H" and "A" or "H", budget)
 end
 
 -- a place left out of Forever (a closed dungeon or raid: Model.placeHidden, the Compendium part's list): never named,
@@ -392,15 +401,22 @@ local function objectiveRows(q, env, zoneMap, counts)
         local d = DB()
         local it = d and call(d.item, o.id, side) or nil
         local from = {}
-        for _, nid in ipairs(list(it and it.drops)) do
-          if not hidden("creature", nid) then
-            local nr = npcRec(nid, side)
-            from[#from + 1] = { kind = "npc", id = nid, name = nr and nr.name or ("creature " .. tostring(nid)), rec = nr }
+        local function givers(rec)
+          for _, nid in ipairs(list(rec and rec.drops)) do
+            if not hidden("creature", nid) then
+              local nr = npcRec(nid, side)
+              from[#from + 1] = { kind = "npc", id = nid, name = nr and nr.name or ("creature " .. tostring(nid)), rec = nr }
+            end
+          end
+          for _, oid in ipairs(list(rec and rec.objects)) do
+            local orr = objRec(oid, side)
+            from[#from + 1] = { kind = "object", id = oid, name = orr and orr.name or ("object " .. tostring(oid)), rec = orr }
           end
         end
-        for _, oid in ipairs(list(it and it.objects)) do
-          local orr = objRec(oid, side)
-          from[#from + 1] = { kind = "object", id = oid, name = orr and orr.name or ("object " .. tostring(oid)), rec = orr }
+        givers(it)
+        -- an item the player makes has no giver of its own: the items the quest needs lead to it (Where.targets' rule)
+        if #from == 0 then
+          for _, nid in ipairs(list(q.needItems)) do givers(d and call(d.item, nid, side) or nil) end
         end
         r.from = from
         for _, source in ipairs(from) do
@@ -543,7 +559,7 @@ function WQ.facts(id, env, opts)
   local q = opts.record or questRec(id, env.side)
   f.q = q
   if not q then return f end
-  f.name = f.delivery and (q.name .. " (" .. id .. ")") or WQ.questName(id, env)
+  f.name = f.delivery and (q.name .. " (" .. id .. ")") or WQ.questName(id, env, q)
   f.zone = WQ.zoneOf(q, env)
   local zmap = f.zone and f.zone.map
   f.givers = WQ.people(q.starts, env, zmap)
@@ -1118,6 +1134,14 @@ end
 -- the zone a quest page sits under (its crumb: the table of that zone)
 function WQ.crumbs(id, variant)
   local env = WQ.env()
+  local key, anchor = tostring(variant):match("^route:([%w_%-]+):(%d+)$")
+  if key and not placeHidden(key) then
+    local z = call(DB().zone, key, env.side)
+    if z and z.name then
+      return { { text = z.name, kind = "quests", variant = key },
+        { text = "Quest chains", kind = "questTrees", id = key, variant = "step:" .. anchor } }
+    end
+  end
   local visit = deliveryVisit(tonumber(id), variant, env)
   local q = visit and visit.record or questRec(tonumber(id), env.side)
   local z = q and WQ.zoneOf(q, env)
@@ -1129,7 +1153,7 @@ function WQ.name(id)
   local env = WQ.env()
   local q = questRec(tonumber(id), env.side)
   if not q then return nil end
-  return WQ.questName(tonumber(id), env)
+  return WQ.questName(tonumber(id), env, q)
 end
 
 function WQ.build(id, variant, ctx)
@@ -1212,19 +1236,22 @@ local function matchingItem(r, term)
 end
 
 function WQ.rewardMatches(r, key, faction)
+  -- The native directory keeps the source quest rather than materialising
+  -- every detailed Query row. Both representations use the same rules.
   if key == "rep" or faction then
     local found = false
-    for _, rep in ipairs(r.visibleReps or EMPTY) do
-      if rep.amount > 0 and (not faction or rep.faction == faction) then found = true break end
+    for _, rep in ipairs(r.visibleReps or WQ.visibleReps(r.q and r.q.repReward)) do
+      if (rep.amount or rep[2] or 0) > 0 and (not faction or (rep.faction or rep[1]) == faction) then found = true break end
     end
     if not found then return false end
   end
   if not key or key == "rep" then return true end
   if key == "xp" then return (NS.Xp.full(r.q) or 0) > 0 end
-  if not r.rewardKnown then return false end
-  if key == "money" then return (r.money or 0) > 0 end
-  if key == "cost" then return (r.money or 0) < 0 end
-  local fixed, choice = #r.items > 0, #r.choices > 0
+  local reward = r.rewardKnown == nil and r.q and r.q.reward or r
+  if reward == r and not r.rewardKnown then return false end
+  if key == "money" then return (reward.money or 0) > 0 end
+  if key == "cost" then return (reward.money or 0) < 0 end
+  local fixed, choice = #list(reward.items) > 0, #list(reward.choices) > 0
   if key == "items" then return fixed or choice end
   if key == "mixed" then return fixed and choice end
   if key == "fixed" then return fixed end
@@ -1621,9 +1648,7 @@ local tagged = setmetatable({}, { __mode = "k" })
 local function qText(r)
   local t = tagged[r]
   if not t then
-    local env = T.env or WQ.env()
-    if r.sideKey and r.sideKey ~= "both" and r.sideKey ~= env.side then env = { side = r.sideKey } end
-    t = WQ.questName(r.id, env) or r.name or ("quest " .. tostring(r.id))
+    t = WQ.questName(r.id, T.env or WQ.env(), r.q) or r.name or ("quest " .. tostring(r.id))
     tagged[r] = t
   end
   return t
@@ -1860,15 +1885,31 @@ end
 ---------------------------------------------------------------------------------------------------------------
 -- Zone trees. A home is the journal zone, independent of where a quest
 -- starts. Only the small bookmark survives navigation, never this graph.
-local function describeStep(n, q, env, key)
+local function describeStep(n, q, env, key, zone, deferTag)
   local z = WQ.zoneOf(q, env) or EMPTY
   local people = WQ.people(q.starts, env, z.map)
   local p = people[1]
   n.giver = p and p.name or "Unknown starter"
   if p and p.spot and p.spot.map ~= z.map and not placeHidden("m" .. p.spot.map) then n.start = p.spot.zone end
   n.outside = z.key ~= key and (z.name or "Unknown zone") or nil
+  -- A journal category and a pickup map are different facts. For instance,
+  -- two Booty Bay quests live under Desolace in the journal. Keep the
+  -- original journal fields for callers that use the journal definition.
+  n.zoneKey, n.zoneName = key, z.name
+  n.pickup = n.start or z.name
+  n.here = not n.outside
+  if zone and zone.kind == "zone" and p and p.spot and p.spot.map and (p.spot.map == z.map or n.start) then
+    n.here = p.spot.map == zone.map
+  end
+  n.pickupHere = p and p.spot and p.spot.map == (zone and zone.map) or false
+  if not (p and p.spot and p.spot.map) then n.pickupHere = not n.outside end
   n.level = q.level and q.level > 0 and q.level or nil
-  n.name = WQ.questName(n.id, env)
+  -- The browser displays one route at a time. Resolving the duplicate
+  -- name tags for every quest in a large zone can unpack thousands of
+  -- unrelated records. Search the real title now and tag visible steps.
+  n.baseName = q.name
+  n.deferTag = deferTag and q.name ~= nil
+  n.name = n.deferTag and q.name or WQ.questName(n.id, env)
   n.search = fold(concat({ n.name, tostring(n.id), peopleText(people) or "", z.name or "", n.start or "" }, " "))
 end
 
@@ -1887,10 +1928,20 @@ local function describeGroup(g)
   local title = g.nodes[1]
   if first and first.join == "either" then title = g.rows[2][1][1]
   elseif first and first.join == "both" then title = g.nodes[#g.nodes] end
-  g.name = g.single and "Standalone quests" or title.name
+  -- A part number distinguishes one quest, never the entire chain. Keep
+  -- the group title identical in the zone preview and the chain browser.
+  g.name = g.single and "Standalone quests" or title.baseName or title.name
 end
 
-local function buildGroups(t, key, zone, env, side)
+-- Opening one quest only needs its connected component. Use the same
+-- pickup labels and zone boundaries as browsing all chains in that zone.
+function WQ.describeChain(g, key, env, records)
+  local zone = key and call(DB().zone, key, env.side)
+  for _, n in ipairs(g.nodes) do describeStep(n, records[n.id], env, key, zone) end
+  describeGroup(g)
+end
+
+local function buildGroups(t, key, zone, env, side, includeStarts, deferTag)
   local seeds, data = {}, {}
   local function visible(id)
     local q = questRec(id, side)
@@ -1899,12 +1950,15 @@ local function buildGroups(t, key, zone, env, side)
   if zone then
     for _, id in ipairs(list(zone.quests)) do seeds[#seeds + 1] = id end
     for _, id in ipairs(list(WQ.refiled(side)[key])) do seeds[#seeds + 1] = id end
+    if includeStarts then
+      for _, id in ipairs(list(zone.startsHere)) do seeds[#seeds + 1] = id end
+    end
   end
   local singles = { single = true, key = "singles", nodes = {} }
   local names = {}
   for _, g in ipairs(NS.Chains.forest(seeds, visible)) do
     for _, n in ipairs(g.nodes) do
-      describeStep(n, data[n.id], env, key)
+      describeStep(n, data[n.id], env, key, zone, deferTag)
       names[n.name] = (names[n.name] or 0) + 1
       if n.outside then t.away = t.away + 1 else t.home = t.home + 1 end
     end
@@ -1931,13 +1985,13 @@ local function buildGroups(t, key, zone, env, side)
   return data, chains, singles, names
 end
 
-function WQ.zoneGroups(key, zone, env)
+function WQ.zoneGroups(key, zone, env, includeStarts)
   local t = { groups = {}, home = 0, away = 0 }
-  buildGroups(t, key, zone, env, WQ.side(env))
+  buildGroups(t, key, zone, env, WQ.side(env), includeStarts)
   return t.groups
 end
 
-function WQ.treeModel(key, mark)
+function WQ.treeModel(key, mark, includeStarts)
   local env, d = WQ.env(), DB()
   local side = WQ.side(env)
   mark = mark or {}
@@ -1970,7 +2024,7 @@ function WQ.treeModel(key, mark)
   local zone = key and not placeHidden(key) and d and call(d.zone, key, side)
   mark.zone = key
   local t = { groups = {}, mark = mark, zones = zones, home = 0, away = 0, zone = zone and zone.name or "Choose a zone" }
-  local data, chains, singles, names = buildGroups(t, key, zone, env, side)
+  local data, chains, singles, names = buildGroups(t, key, zone, env, side, includeStarts, includeStarts)
   for _, group in ipairs(t.groups) do
     local alternatives = {}
     for _, n in ipairs(group.nodes) do
@@ -1978,13 +2032,13 @@ function WQ.treeModel(key, mark)
     end
     for _, n in ipairs(group.nodes) do
       if alternatives[n.id] and data[n.id].side then n.side = sideWord(data[n.id].side) end
-      if names[n.name] > 1 then
+      if not n.deferTag and names[n.name] > 1 then
         local pos = call(NS.Chains.pos, n.id, env)
         n.number = pos and ("Step " .. pos.index) or ("#" .. n.id)
       end
     end
   end
-  return { title = "Quest trees", questTrees = t, sub = plural(t.home, "quest") .. SEP .. plural(chains, "chain")
+  return { title = "Quest chains", questTrees = t, sub = plural(t.home, "quest") .. SEP .. plural(chains, "chain")
     .. SEP .. #singles.nodes .. " standalone" .. SEP .. t.away .. " in other zones" }
 end
 
@@ -2429,14 +2483,14 @@ end
 WQ.EVENTS = { "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED", "PLAYER_LEVEL_UP" }
 WQ.REFRESH_DELAY = 0.5
 WQ.ERR_CAP = 5
-local QUEST_KINDS = { quest = true, quests = true, questProgress = true, questTrees = true }
+local QUEST_KINDS = { quest = true, quests = true, questProgress = true, questTrees = true, offers = true }
 local ev = { pending = false, errors = 0, off = false, heard = {}, runs = 0, marked = 0 }
 WQ.eventState = ev
 
 local function questPageCurrent()
   local Wk = W()
   local c = isTable(Wk) and isFn(Wk.current) and Wk.current() or nil
-  return c and QUEST_KINDS[c.kind] or false
+  return c and (QUEST_KINDS[c.kind] or c.kind == "place" and c.tab == "quests") or false
 end
 local function windowShown()
   local Cp = NS.Compendium
@@ -2499,7 +2553,7 @@ local function register()
   Wk.register("quests", {
     crumbs = function() return {} end,
     children = { { title = "Quest index", kind = "quests" },
-      { title = "Quest trees", kind = "questTrees", allIds = true },
+      { title = "Quest chains", kind = "questTrees", allIds = true },
       { title = "Progress by zone", kind = "questProgress", variant = "zone" },
       { title = "Endgame chains", kind = "questProgress", variant = "chains" } },
     build = function(id, variant, ctx)
@@ -2507,20 +2561,26 @@ local function register()
       -- The redesign owns its filters. Keep legacy saved searches on Query.
       if NS.CompendiumQuestIndex and not next(picks)
         and NS.DB and NS.DB.questIds and NS.DB.quest then
-        return NS.CompendiumQuestIndex(tableEnv())
+        return NS.CompendiumQuestIndex(tableEnv(),variant,ctx and ctx.tab)
       end
       local m = WQ.tableModel(picks, variant, ctx and ctx.bookmark)
       if not T.ready or T.restate then Wk.wait(tableWork()) end
       return m
     end })
-  Wk.register("questTrees", { section = "quests", title = function() return "Quest trees" end,
+  Wk.register("questTrees", { section = "quests", title = function() return "Quest chains" end,
+    crumbs = function(key)
+      local d = DB()
+      local z = key and d and not placeHidden(key) and call(d.zone, key, WQ.side())
+      if z and z.name then return { { text = z.name, kind = "quests", variant = key } } end
+      return {}
+    end,
     build = function(key, variant, ctx)
       local side = WQ.side()
-      local function warm() return not NS.Model.warmNames(side, 200) end
+      local function warm() return not WQ.warmNames(side, 200) end
       if NS.Model and NS.Model.warmNames and warm() and Wk.wait({ step = warm }) then
-        return { title = "Quest trees", sections = { { kind = "loading" } } }
+        return { title = "Quest chains", sections = { { kind = "loading" } } }
       end
-      return WQ.treeModel(key, ctx and ctx.bookmark)
+      return WQ.treeModel(key, ctx and ctx.bookmark, true)
     end })
   Wk.register("questProgress", { section = "quests",
     title = function(id, variant) return variant == "chains" and "Endgame chains" or "Progress by zone" end,

@@ -596,7 +596,7 @@ local function objectivesOf(r, q, env)
       objective = index,    -- same index as the map spot even when the log orders its lines differently
       creature = index and q.objectives[index].kind == "npc" and o.kind == "kill" and o.id or nil,
       text = tostring(o.name or "Objective"), item = o.item,
-      buy = o.item and try(NS.Where and NS.Where.vendorItem, o.item, env) or nil,
+      buy = o.item and try(NS.Where and NS.Where.buyItem, o.item, env) or nil,
       count = type(o.text) == "string" and o.text or nil,          -- "14 / 15", "? / 5", "2 in bags"
       have = tonumber(o.have), need = tonumber(o.need),
       done = o.done == true,

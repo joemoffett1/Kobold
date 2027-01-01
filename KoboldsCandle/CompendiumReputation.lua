@@ -1,5 +1,6 @@
 -- The directory reads the same live standings and reward index as WikiFaction.
 local NS=KoboldsCandleNS
+local ItemActions=NS.CompendiumItemActions
 local Rep={}
 NS.CompendiumReputation=Rep
 local jobs={}
@@ -101,7 +102,7 @@ local function standing(p)
 end
 local trade={[2587]="H",[2586]="A"}
 local function tradeLink(id)
-  return trade[id] and {label="Writs and crates",action={kind="writs",variant=trade[id]}}
+  return trade[id] and {label="Merchant's Favor",action={kind="writs",variant=trade[id]}}
 end
 local function nextStanding(F,p)
   if not p or not p.value then return end
@@ -184,6 +185,36 @@ local function card(host)
   end)
   return c
 end
+-- Both trade factions offer a direct route from the card as well as their
+-- faction record. The button follows the card as the grid recycles rows.
+local function tradeButton(c,pad,y,usable,r)
+  if not r.trade then
+    if c.trade then call(c.trade,"Hide") end
+    return
+  end
+  if not c.trade then
+    local b=CreateFrame("Button",nil,c.b)
+    c.trade=b
+    local pic=Skin.rect(b,{1,1,1},"ARTWORK")
+    call(pic,"SetTexture",236994)
+    call(pic,"SetTexCoord",.06,.94,.06,.94)
+    place(pic,b,2,1,16,16)
+    local title=Skin.text(b,"chip",{.44,.74,1})
+    call(title,"SetText",r.trade.label.."  ›")
+    place(title,b,22,0,108,18)
+    call(Skin.rect(b,gold,"HIGHLIGHT",0,.13),"SetAllPoints",b)
+    call(b,"SetScript","OnEnter",function()
+      if c.row and c.row.trade then Skin.tipShow(b,{c.row.trade.label,c.row.label,"Crates, writs and delivery quests"}) end
+    end)
+    call(b,"SetScript","OnLeave",Skin.tipHide)
+    call(b,"SetScript","OnClick",function()
+      Skin.tipHide()
+      if c.row and c.row.trade then c.activate(c.row.trade.action) end
+    end)
+  end
+  place(c.trade,c.b,pad+usable-130,y-1,130,18)
+end
+
 local function grid(ctx,model,host,w,h)
   local rows=model.rows
   local cols=math.max(1,math.min(4,math.floor(w/202)))
@@ -200,9 +231,17 @@ local function grid(ctx,model,host,w,h)
   local limit=math.max(0,pages-height)
   local pool=pools[host]
   if not pool then
-    pool={grip=Skin.rect(host,dim)}
+    pool={}
     pools[host]=pool
+    pool.grip=NS.CompendiumShell.scrollThumb(host,function() return pool.top end,function(start,dy)
+      if pool.drag then pool.drag(start,dy) end
+    end)
     call(host,"EnableMouseWheel",true)
+    call(host,"SetScript","OnHide",function()
+      pool.drag=nil
+      call(host,"SetScript","OnMouseWheel",nil)
+      Skin.tipHide()
+    end)
   end
   local cursor
   for i,row in ipairs(rows) do
@@ -210,14 +249,15 @@ local function grid(ctx,model,host,w,h)
   end
   local function paint(offset)
     local top=math.max(0,math.min(offset,limit))
-    ctx.state.scroll=top*pitch
+    pool.top=top
+    ctx.state.scroll,ctx.state.repTop=top*pitch,top
     local first=top*cols+1
     local last=math.min(#rows,(top+height)*cols)
     if not cursor or cursor<first or cursor>last then cursor=first end
     ctx.state.focusId=rows[cursor].id
     if limit>0 then
       local grip=math.floor(h*height/pages)
-      place(pool.grip,host,w-5,math.floor((h-grip)*top/limit),4,grip)
+      place(pool.grip,host,w-7,math.floor((h-grip)*top/limit),7,grip)
     else call(pool.grip,"Hide") end
     local n=math.min(#rows-top*cols,cols*height)
     for i=1,n do
@@ -260,28 +300,47 @@ local function grid(ctx,model,host,w,h)
         Skin.fill(c.fill,colour)
         place(c.fill,c.b,pad,bar,math.max(1,math.floor(usable*math.min(1,r.progress))),8)
       else call(c.fill,"Hide") end
-      place(c.stats,c.b,pad,stats,usable/2,16)
-      place(c.goods,c.b,pad+usable/2,stats,usable/2,16)
+      place(c.stats,c.b,pad,stats,r.trade and usable-130 or usable/2,16)
       call(c.stats,"SetText",count(r.quests,"quest"))
-      call(c.goods,"SetText",count(r.rewards,"reward"))
+      if r.trade then call(c.goods,"Hide")
+      else
+        place(c.goods,c.b,pad+usable/2,stats,usable/2,16)
+        call(c.goods,"SetText",count(r.rewards,"reward"))
+      end
+      tradeButton(c,pad,stats,usable,r)
     end
-    for i=n+1,#pool do call(pool[i].b,"Hide") end
+    for i=n+1,#pool do
+      call(pool[i].b,"Hide")
+      pool[i].row,pool[i].activate,pool[i].preview=nil,nil,nil
+    end
   end
-  call(host,"SetScript","OnMouseWheel",function(_,delta)
+  local function move(to)
     local old=cursor
-    paint(math.floor(ctx.state.scroll/pitch)-delta)
+    paint(to)
     if old~=cursor and model.selectFaction then model.selectFaction(rows[cursor].id) end
-  end)
+  end
+  pool.drag=function(start,dy)
+    local span=h-math.floor(h*height/pages)
+    if span>0 then move(math.floor(start+dy*limit/span+.5)) end
+  end
+  call(host,"SetScript","OnMouseWheel",function(_,delta) move(pool.top-delta) end)
   model.onKey=function(key)
     if key=="ENTER" then return ctx.activate(rows[cursor].action) end
-    local step=({UP=-cols,DOWN=cols,LEFT=-1,RIGHT=1})[key]
+    local step=({UP=-cols,DOWN=cols,LEFT=-1,RIGHT=1,PAGEUP=-cols*height,PAGEDOWN=cols*height,
+      HOME=-#rows,END=#rows})[key]
     if not step then return end
     cursor=math.max(1,math.min(#rows,cursor+step))
     local line=math.floor((cursor-1)/cols)
     paint(math.max(line-height+1,math.min(line,math.floor(ctx.state.scroll/pitch))))
     if model.selectFaction then model.selectFaction(rows[cursor].id) end
   end
-  paint(math.floor((ctx.state.scroll or 0)/pitch))
+  model.filter.navigate=model.onKey
+  local top=ctx.state.repTop or math.floor((ctx.state.scroll or 0)/pitch)
+  if cursor then
+    local line=math.floor((cursor-1)/cols)
+    top=math.max(line-height+1,math.min(line,top))
+  end
+  paint(top)
 end
 
 local function previewFaction(row,F,visibility)
@@ -350,7 +409,7 @@ local function directory(ctx,F,e)
   local st,rows=ctx.state,{}
   local function set(key,value)
     st.choosing=nil
-    st[key],st.scroll,st.focusId=value,0,nil
+    st[key],st.scroll,st.repTop,st.focusId=value,0,0,nil
     ctx.refresh()
   end
   local fold=NS.Names and NS.Names.fold or string.lower
@@ -366,9 +425,13 @@ local function directory(ctx,F,e)
   for _,f in ipairs(list) do
     local name=f.name or tostring(f.id)
     local side=trade[f.id] or f.side
-    if Rep.allowed(f.id) and (ctx.kind~="repGroup" or F.groupKey(f,list)==tostring(ctx.id))
+    local groupKey=F.groupKey and F.groupKey(f,list)
+    local group=groupKey and F.group(groupKey)
+    local groupName=group and F.groupName(group)
+    if Rep.allowed(f.id) and (ctx.kind~="repGroup" or groupKey==tostring(ctx.id))
       and (not side or not st.side or st.side=="both" or st.side==side)
-      and (query=="" or (fold(name) or ""):find(query,1,true)) then
+      and (query=="" or (fold(name) or ""):find(query,1,true) or
+        groupName and fold(groupName)==query) then
       local p=F.mine(f.id,e)
       local q,rewards
       if visibility then q,rewards=F.counts(f.id,visibility) end
@@ -377,7 +440,7 @@ local function directory(ctx,F,e)
       local goodsOK=not st.rewards or (st.rewards=="yes" and rewards and rewards>0) or (st.rewards=="no" and rewards==0)
       if (not st.mine or p) and goodsOK and (not st.rank or rank==st.rank) then
         rows[#rows+1]={id=f.id,label=name,side=side,icon=icon(name),action={kind="faction",id=f.id},
-          nextStanding=nextStanding(F,p),
+          nextStanding=nextStanding(F,p),trade=tradeLink(f.id),groupKey=groupKey,
           rank=rank,standing=p and p.standing or "Unknown",points=p and num(p.within).." / "..num(p.cap) or "",
           quests=q,rewards=rewards,info=standing(p),value=p and p.value,progress=p and p.cap>0 and p.within/p.cap or nil,
           stats=count(q,"quest").."     "..count(rewards,"reward")}
@@ -403,10 +466,10 @@ local function directory(ctx,F,e)
   for i,row in ipairs(rows) do ids[i]=row.id end
   local variant="reps:"..table.concat(ids,",")
   for _,row in ipairs(rows) do row.action.variant=variant end
-  local v={title="Reputation",subtitle=count(#rows,"faction"),rows=rows,compactHeader=2,
+  local v={title="Reputation",subtitle=count(#rows,"faction"),rows=rows,
     filter={value=st.q,placeholder="Search factions",change=function(q) set("q",q) end},
     sides=NS.CompendiumShell.sides(st.side,function(side) set("side",side) end),
-    tabs={{label="All",active=not st.mine,action=function() set("mine",false) end},
+    tabs={{label="All factions",active=not st.mine,action=function() set("mine",false) end},
       {label="My standings",active=st.mine,action=function() set("mine",true) end},
       {label=st.rewards=="yes" and "With rewards" or st.rewards=="no" and "No rewards" or "All rewards",
         active=st.rewards~=nil,action=choose("rewards")},
@@ -418,6 +481,10 @@ local function directory(ctx,F,e)
         set("rewards",nil)
       end}},
     empty=not F.hasPart() and "Reputation data unavailable" or st.rewards and not visibility and "Loading rewards…" or st.mine and "No matching standings recorded" or "No matching factions"}
+  if ctx.kind=="repGroup" and F.group then
+    local group=F.group(ctx.id)
+    if group then v.title="Reputation  ·  "..F.groupName(group) end
+  end
   -- Reuse the shell's button pool. Keep every choice accessible even with zero matches.
   if st.choosing then
     local field=st.choosing
@@ -476,11 +543,9 @@ local function rewardButton(parent)
   call(tile.icon,"SetAllPoints",b)
   call(tile.icon,"SetTexCoord",.07,.93,.07,.93)
   call(Skin.rect(b,gold,"HIGHLIGHT",0,.22),"SetAllPoints",b)
-  call(b,"SetScript","OnEnter",function() Skin.tipShow(b,{tile.row.name,"Open item"}) end)
-  call(b,"SetScript","OnLeave",Skin.tipHide)
-  call(b,"SetScript","OnClick",function()
-    Skin.tipHide()
-    tile.activate({kind="item",id=tile.row.item})
+  ItemActions.target(b,function()
+    ItemActions.leave(b)
+    if tile.row then tile.activate({kind="item",id=tile.row.item}) end
   end)
   return tile
 end
@@ -510,16 +575,22 @@ local function ladder(host,w,h,ranks,active,activate,selectRank)
     for j=1,n do
       local t=c.tiles[j] or rewardButton(c.b)
       c.tiles[j],t.row,t.activate=t,r.icons[j],activate
+      ItemActions.bind(t.b,t.row.item,{t.row.name,r.name,"Open item"},nil,r.name)
       local ico=NS.WikiPage.icon(rewardIcon(t.row.item))
       place(t.b,c.b,4+(j-1)*26,46,23,23)
       call(t.icon,"SetTexture",ico and ico.file or icons.."INV_Misc_Book_09")
     end
-    for j=n+1,#c.tiles do call(c.tiles[j].b,"Hide") end
+    for j=n+1,#c.tiles do
+      local tile=c.tiles[j]
+      ItemActions.bind(tile.b,nil)
+      tile.row,tile.activate=nil,nil
+      call(tile.b,"Hide")
+    end
     if n>0 and r.count>n then
       place(c.count,c.b,4+26*n,47,step-9-26*n,20)
       call(c.count,"SetText","+"..(r.count-n))
     else call(c.count,"Hide") end
-    c.select=n>0 and function() selectRank(i) end or nil
+    c.select=r.count>0 and function() selectRank(i) end or nil
     c.tip={r.name,r.amount,r.first and (r.first.name.." · Filter rewards") or "No rewards"}
   end
 end
@@ -548,7 +619,8 @@ local function rewardPreview(r,rank,p,e,data)
     lines[#lines+1]={label=npc.name,action=npc.known and {kind="creature",id=npc.npc}}
     lines[#lines+1]={label=location(npc.spot),action=npc.spot and npc.spot.map and {kind="place",id=npc.spot.map}}
   end
-  return {title=r.name,key=r.item,icon=rewardIcon(r.item),lines=lines}
+  return {title=r.name,key=r.item,icon=rewardIcon(r.item),lines=lines,
+    item=r.item,itemAction=lines[1].action}
 end
 
 local statuses={active="In log",done="Done",ready="Ready",never="Ineligible",open="Available",
@@ -563,7 +635,7 @@ local function detail(ctx,F,e)
   local p=F.mine(id,e)
   local data=F.index() and F.details(id,F.visibility(e))
   local key=st.view or (data and data.items and #data.items==0 and #data.quests>0 and "quests" or "items")
-  local v={title=f.name,rowHeight=ctx.small and 20 or 22,icon=icon(f.name),tabs={},columns=views[key],rows={},
+  local v={title=f.name,rowHeight=ctx.small and 26 or 32,icon=icon(f.name),tabs={},columns=views[key],rows={},
     subtitle="Level "..(e.level or "—").."    ·    "..standing(p),
     empty=not F.hasPart() and "Reputation data unavailable" or not data and "Loading…" or
           data.missing and data.missing[key] and "Records unavailable" or "No records"}
@@ -595,15 +667,32 @@ local function detail(ctx,F,e)
     v.band=function(host,w,h)
       ladder(host,w,h,ranks,st.rewardRank,ctx.activate,function(i)
         st.rewardRank,st.reward,st.scroll=st.rewardRank~=i and i or nil,nil,0
+        st.view="items"
         ctx.refresh()
       end)
     end
   end
+  -- Keep the query and reading position of each pane in this visit.
+  st.queries=st.queries or {}
+  st.positions=st.positions or {}
+  local function query(text)
+    st.queries[key],st.scroll,st.view=text,0,key
+    ctx.refresh()
+  end
+  local words=st.queries[key] or ""
+  local fold=NS.Names and NS.Names.fold or string.lower
+  local needle=fold(words) or ""
+  v.cursorKey=key..":"..words..":"..tostring(key=="items" and st.rewardRank or "")
+  v.filter={value=words,change=query,placeholder=key=="items" and "Reward or standing" or
+    key=="quests" and "Quest, zone or giver" or "Vendor or zone"}
   local function tab(k,label)
     if data and data[k] then label=label.." "..#data[k] end
     v.tabs[#v.tabs+1]={label=label,active=key==k,action=function()
-      ctx.state.view,ctx.state.scroll=k,0
-      if k=="items" then st.rewardRank,st.reward=nil,nil end
+      if k~=key then
+        st.positions[key],st.view,st.scroll=st.scroll,k,st.positions[k] or 0
+      elseif k=="items" then
+        st.rewardRank,st.reward,st.scroll=nil,nil,0
+      end
       ctx.refresh()
     end}
   end
@@ -639,6 +728,12 @@ local function detail(ctx,F,e)
   if trade[id] then
     v.tabs[#v.tabs+1]=tradeLink(id)
   end
+  if words~="" or key=="items" and st.rewardRank then
+    v.tabs[#v.tabs+1]={label="Reset",action=function()
+      if key=="items" then st.rewardRank,st.reward=nil,nil end
+      query("")
+    end}
+  end
   local selected
   if key=="items" then
     v.columns={{label="Reward",width=4.6},{label="Standing",width=1.6},{label="Level",width=1},{label="Cost",width=1.8}}
@@ -651,7 +746,7 @@ local function detail(ctx,F,e)
         ctx.refresh()
       end}
     end
-    v.columns={field("Quest",4,"name"),field("Min level",1.2,"minLevel"),field("Standing",1.2,"amount"),
+    v.columns={field("Quest",ctx.small and 6.2 or 4.6,"name"),field("Min level",1.4,"minLevel"),field("Standing",1.2,"amount"),
         {label="Requires",width=2.3},field("Zone",2,"zoneName")}
     if not ctx.small then v.columns[#v.columns+1]=field("Starts",2.8,"giver") end
     v.columns[#v.columns+1]=field("Level",1,"level")
@@ -692,7 +787,8 @@ local function detail(ctx,F,e)
       row.action=r.known and {kind="creature",id=r.npc} or nil
     end
     row.tip=row.label.."   "..table.concat(row.cells,"   ")
-    if key~="items" or not st.rewardRank or r.standing==st.rewardRank then
+    if (key~="items" or not st.rewardRank or r.standing==st.rewardRank)
+      and (needle=="" or (fold(row.tip.." "..(r.giver or "")) or ""):find(needle,1,true)) then
       v.rows[#v.rows+1]=row
       if key=="items" and (not selected or r.item==st.reward) then selected=r end
     end
@@ -704,6 +800,7 @@ local function detail(ctx,F,e)
       return a.sort<b.sort
     end)
   end
+  if needle~="" and data and #v.rows==0 and v.empty=="No records" then v.empty="No matches." end
   if selected then
     v.detail=rewardPreview(selected,ranks[selected.standing],p,e,data)
     for _,row in ipairs(v.rows) do row.selected=row.item==selected.item end

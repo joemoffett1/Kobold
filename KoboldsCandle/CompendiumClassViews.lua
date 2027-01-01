@@ -2,13 +2,15 @@
 -- Keep visit state scalar. The cache owns only the most recent list, never a visit.
 local NS=KoboldsCandleNS
 local V={}
+local Sets=NS.CompendiumClassSets
 NS.CompendiumClassViews=V
 local last,records,slots,lastSide
 local colours={}
 local function filter(ctx,v,hint)
   local s=ctx.state
   v.filter={value=s.listQuery or "",placeholder=hint,change=function(text)
-    s.listQuery,s.scroll,s.shellTarget,s.shellCursor,s.pathQuery,s.galleryTop,s.groupTop=text,0,nil,nil,nil,1,nil
+    s.listQuery,s.scroll,s.shellTarget,s.shellCursor,s.pathQuery,s.galleryTop,s.groupTop=text,0,nil,nil,nil,nil,nil
+    s.setPeek=nil
     ctx.refresh()
   end}
   v.navigationState=s
@@ -24,7 +26,7 @@ local function cycle(ctx,key,options,width)
   local function advance(by)
     return function()
       s[key]=options[(i+by-1)%#options+1]
-      s.scroll,s.shellTarget,s.shellCursor,s.galleryTop,s.groupTop=0,nil,nil,1,nil
+      s.scroll,s.shellTarget,s.shellCursor,s.galleryTop,s.groupTop=0,nil,nil,nil,nil
       ctx.refresh()
     end
   end
@@ -170,7 +172,8 @@ local function quests(ctx,v)
   local path=g.paths[index] or g.paths[1]
   local lines={}
   local function add(label,value,action,icon)
-    lines[#lines+1]={label=label,value=value,action=action,icon=icon}
+    lines[#lines+1]={label=label,value=value,action=action,icon=icon,
+      item=type(action)=="table" and action.kind=="item" and action.id or nil}
   end
   if #g.paths>1 then
     local function change(by)
@@ -204,7 +207,6 @@ local tiers={
   [476]="Raid · Zul'Gurub",[501]="Raid tier 2.5 · Temple of Ahn'Qiraj",
   [502]="Raid · Ruins of Ahn'Qiraj",[527]="Raid tier 3 · Naxxramas"
 }
-local vendors={[12792]="PvP",[12799]="PvP",[227853]="Real Vendor"}
 local lowStanding={[0]="Hated","Hostile","Unfriendly"}
 local function tier(id,set)
   if not set then return "" end
@@ -214,61 +216,89 @@ local function tier(id,set)
   end
   return "Class set"
 end
-local function itemRecords(rows)
+local order={}
+for i,id in ipairs({1,2,3,16,5,20,4,19,9,10,6,7,8,11,12,21,13,17,22,23,15,25,26,28}) do order[id]=i end
+-- If the client has not cached a new crafted item, use the inventory-slot
+-- silhouette until its real icon arrives. Resolve it only for displayed rows.
+local slotArt={[1]=136516,[2]=136519,[3]=136526,[5]=136512,[6]=136529,[7]=136517,[8]=136513,
+  [9]=136530,[10]=136515,[11]=136514,[12]=136528,[20]=136512}
+local function sameSetOrder(a,b)
+  if a.slotOrder~=b.slotOrder then return a.slotOrder<b.slotOrder end
+  if a.itemLevel~=b.itemLevel then return (a.itemLevel or 0)>(b.itemLevel or 0) end
+  if a.name~=b.name then return a.name<b.name end
+  return a.id<b.id
+end
+local function covers(r,coverage)
+  return coverage=="All items" or (coverage=="Known sources")==(#r.sources>0)
+end
+local function itemRecords(rows,side)
   local K=rawget(_G,"KoboldDB")
-  local pack,world,craft=K.part("Items"),K.part("World"),K.part("Crafts")
+  local pack=K.part("Items")
   local D=NS.WikiData
-  local index=D.readyMade()
   local items,all,seen={}, {}, {}
+  local bySet,names,bySlot,itemNames={},{},{},{}
   for _,row in ipairs(rows) do
     local id=row.id
     local it=pack.item(id) or {}
-    local set=it.set and pack.set(it.set)
+    local setId=row.setId or it.set
+    local set=setId and pack.set(setId)
     local slot=NS.WikiItem.SLOT[it.slot] or NS.WikiItem.tagOf(row.class) or "Other"
     if not seen[slot] then all[#all+1],seen[slot]=slot,true end
-    local r={id=id,name=row.name,slot=slot,set=set,icon=it.icon,level=row.reqLevel or 0,
-      quality=row.quality,itemLevel=row.itemLevel,sources={},tier=tier(it.set,set),setId=it.set}
+    bySlot[slot]=math.min(bySlot[slot] or 100,order[it.slot] or 100)
+    local r={id=id,name=row.name,slot=slot,set=set,icon=row.icon or it.icon or {item=id,fallback=slotArt[it.slot]},
+      level=row.reqLevel or 0,
+      quality=row.quality,itemLevel=row.itemLevel,tier=row.tier or tier(setId,set),setId=setId,
+      slotOrder=order[it.slot] or 100,classSet=row.classSet}
+    itemNames[r.name]=(itemNames[r.name] or 0)+1
+    if set then
+      if not bySet[setId] then
+        bySet[setId]={id=setId,name=set.name}
+        names[set.name]=(names[set.name] or 0)+1
+      end
+      local group=bySet[setId]
+      group[#group+1]=r
+    end
     if it.rep_faction and it.rep_faction>0 and not D.hidden("faction",it.rep_faction) then
       r.faction=it.rep_faction
       r.rep=(K.faction and K.faction(r.faction)) or ("Faction "..r.faction)
       r.standing=NS.WikiItem.STANDING[it.rep_standing] or lowStanding[it.rep_standing] or tostring(it.rep_standing or "")
     end
     r.bind=it.bonding and it.bonding>0 and NS.WikiItem.BIND[it.bonding]
-    local words={r.name,tostring(id),slot,set and set.name or "",r.tier,r.rep or "",r.standing or ""}
-    local function source(method,kind,key,name)
-      if not key or D.hidden(kind,key) then return end
-      name=name or (kind.." "..key)
-      words[#words+1]=name.." "..method
-      r.sources[#r.sources+1]={label=name,value=method,action={kind=kind,id=key}}
-    end
-    for _,q in ipairs(index and index.questsOf and index.questsOf("item",id) or {}) do
-      if q.role=="choice" or q.role=="reward" then
-        source("Quest","quest",q.quest,(NS.DB.quest(q.quest) or {}).name)
+    local words={r.name,"#"..id,slot,set and set.name or "",r.tier,r.rep or "",r.standing or "",
+      set and ("set #"..setId) or ""}
+    -- The same source order, faction and uncertainty apply in all four item views.
+    r.sources=NS.CompendiumSources.list(id,set and Sets.side(r) or side)
+    for _,way in ipairs(r.sources) do
+      words[#words+1]=way.search
+      if way.kind=="Vendor" and not r.price then
+        r.price=way.price and NS.Wiki.money(way.price) or "Price unlisted"
+        if (way.stack or 1)>1 then r.price=r.price.." / "..way.stack end
       end
     end
-    for _,p in ipairs(craft and craft.sellers(id) or {}) do
-      local before=#r.sources
-      source(vendors[p.npc] or "Merchant","creature",p.npc,D.creatureName(p.npc))
-      if #r.sources>before then
-        words[#words+1]="vendor"
-        r.price=(it.buy or 0)>0 and NS.Wiki.money(it.buy) or "Price unlisted"
-        if (it.buy_count or 1)>1 then r.price=r.price.." / "..it.buy_count end
-      end
-    end
-    for _,p in ipairs(world and world.drops(id) or {}) do
-      if p.how=="kill" or p.how=="skin" or p.how=="pocket" then
-        source("Drop","creature",p.id,D.creatureName(p.id))
-      elseif p.how=="object" then source("Object","object",p.id)
-      elseif p.how=="item" then source("Container","item",p.id,NS.WikiItem.name(p.id)) end
-    end
-    local recipes=index and index.recipesOf and index.recipesOf(id)
-    for _,spell in ipairs(recipes and recipes.makes or {}) do
-      source("Craft","recipe",spell,(craft and craft.spell(spell) or {}).name)
-    end
+    if #r.sources==0 then words[#words+1]="No source recorded Unlisted" end
     r.search=table.concat(words," "):lower()
     items[#items+1]=r
   end
-  table.sort(all)
+  -- A set's canonical slot list omits alternative class variants. Index all
+  -- actual members once, keeping identically named sets distinct by ID.
+  for _,group in pairs(bySet) do
+    table.sort(group,sameSetOrder)
+    group.label=group.name..(names[group.name]>1 and (" #"..group.id) or "")
+    for _,piece in ipairs(group) do
+      piece.setLabel=group.label
+      if names[group.name]>1 then piece.search=piece.search.." "..group.label:lower() end
+    end
+  end
+  items.bySet=bySet
+  table.sort(all,function(a,b)
+    if bySlot[a]~=bySlot[b] then return bySlot[a]<bySlot[b] end
+    return a<b
+  end)
+  for i,name in ipairs(all) do bySlot[name]=i end
+  for _,piece in ipairs(items) do
+    piece.slotOrder=bySlot[piece.slot]
+    piece.duplicate=itemNames[piece.name]>1
+  end
   table.insert(all,1,"All slots")
   return items,all
 end
@@ -277,16 +307,15 @@ end
 -- Only paint buttons visible in either column, even with all variants enabled.
 local function groupedItems(ctx,v,tile,w,h)
   local s=ctx.state
-  local sets=v.mode=="Sets"
   local keys,groups,current={},{},nil
   local gold,dim={1,.81,.43},{.76,.67,.54}
   local face,active={.105,.087,.074},{.223,.165,.098}
   for _,row in ipairs(v.rows) do
     if row.item then
-      local key=sets and row.setId or row.cells[2]
+      local key=row.cells[2]
       if not groups[key] then
         keys[#keys+1]=key
-        groups[key]={name=sets and row.set.name or key}
+        groups[key]={name=key}
       end
       local g=groups[key]
       g[#g+1]=row
@@ -300,7 +329,7 @@ local function groupedItems(ctx,v,tile,w,h)
   end)
   local min,max,floor=math.min,math.max,math.floor
   local left=min(255,floor(w*.34))
-  local gh=sets and 75 or 43
+  local gh=43
   local count=max(1,floor((h-34)/gh))
   local pos=1
   for i,key in ipairs(keys) do if key==current then pos=i end end
@@ -320,7 +349,9 @@ local function groupedItems(ctx,v,tile,w,h)
     return low==high and tostring(low) or low.."-"..high
   end
   local function summary(g)
-    return "Level "..span(g,"level").." · Item level "..span(g,"itemLevel")
+    local complete=g
+    local levels=span(complete,"level")
+    return (levels~="-" and "Level "..levels.." · " or "").."Item level "..span(complete,"itemLevel")
   end
   for index=top,min(#keys,top+count-1) do
     local key=keys[index]
@@ -335,11 +366,8 @@ local function groupedItems(ctx,v,tile,w,h)
       tile(0,y+offset,left-7,height,{label=label,color=colour,role=role,bg=bg,
         tip={g.name,g[1].tier,summary(g),#g.." listed"},wrap=true,wheel=shift,action=choose})
     end
-    line(0,sets and 31 or 22,g.name,key==current and gold or nil,"line")
-    if sets then
-      line(31,24,g[1].tier,dim,"small")
-      line(55,17,#g.." listed · "..span(g,"itemLevel").." ilvl",dim,"small")
-    else line(22,18,#g.." listed",dim,"small") end
+    line(0,22,g.name,key==current and gold or nil,"line")
+    line(22,18,#g.." listed",dim,"small")
   end
   if limit>1 then
     local track=count*gh-3
@@ -349,25 +377,15 @@ local function groupedItems(ctx,v,tile,w,h)
   local g=groups[current]
   local body=w-left-6
   local lines={}
-  if sets then
-    lines[1]={label=g.name.." · "..#(g[1].set.items or {}).." pieces",height=24}
-    lines[2]={label=g[1].tier.." · "..summary(g),height=32,small=true}
-  else
-    table.sort(g,function(a,b)
-      local aName,bName=a.lead and a.lead.label or "",b.lead and b.lead.label or ""
-      if aName~=bName then return aName<bName end
-      if a.level~=b.level then return a.level<b.level end
-      return a.item<b.item
-    end)
-  end
   local prev
   for _,row in ipairs(g) do
     local lead=row.lead
-    if not sets and lead and prev~=lead.label then
-      lines[#lines+1]={label=lead.label,action=lead.action,height=28}
+    if lead and prev~=lead.label then
+      lines[#lines+1]={label=lead.label,action=lead.action,height=28,
+        item=lead.action and lead.action.kind=="item" and lead.action.id or nil}
       prev=lead.label
     end
-    local vendor=not sets and row.price
+    local vendor=row.price
     lines[#lines+1]={row=row,height=vendor and (row.rep and 86 or 70) or 55}
   end
   local total,last=0,1
@@ -376,6 +394,17 @@ local function groupedItems(ctx,v,tile,w,h)
     if last==1 and total>h-34 then last=i+1 end
   end
   local first=min(last,s.galleryTop or 1)
+  if not s.galleryTop then
+    local y=32
+    for i,line in ipairs(lines) do
+      y=y+line.height
+      if line.row and line.row.selected then
+        if y>h then first=min(last,max(1,i-1)) end
+        break
+      end
+    end
+    if first>1 then s.galleryTop=first end
+  end
   local function scroll(d)
     s.galleryTop=max(1,min(last,first-d))
     ctx.refresh()
@@ -387,22 +416,22 @@ local function groupedItems(ctx,v,tile,w,h)
     if l.row then
       local row=l.row
       local bg=row.selected and active or face
-      local tip={row.label,row.caption,"Select to preview. Click the icon to open."}
-      tile(left,y,body,l.height-3,{bg=bg,wheel=scroll,action=row.preview})
-      tile(left+4,y+5,40,40,{icon=row.icon,action=row.action,wheel=scroll,tip=tip})
+      local tip=row.tip
+      tile(left,y,body,l.height-3,{bg=bg,wheel=scroll,item=row.item,tip=tip,action=row.preview})
+      tile(left+4,y+5,40,40,{icon=row.icon,item=row.item,action=row.action,wheel=scroll,tip=tip})
       local function text(offset,height,label,colour,role)
         tile(left+47,y+offset,body-48,height,{label=label,bg=bg,wrap=true,role=role,
-          color=colour,action=row.preview,tip=tip,wheel=scroll})
+          color=colour,item=row.item,action=row.preview,tip=tip,wheel=scroll})
       end
       text(1,30,row.label,row.colour,"line")
       text(31,19,row.caption,dim,"small")
-      if not sets and row.price then
+      if row.price then
         text(50,16,"Base price  "..row.price,gold,"small")
         if row.rep then text(66,16,row.rep,dim,"small") end
       end
     else
       tile(left,y,body,l.height,{label=l.label,role=l.small and "small" or "line",
-        color=l.small and dim or gold,wrap=true,tip=l.label,action=l.action,wheel=scroll})
+        color=l.small and dim or gold,wrap=true,tip=l.label,item=l.item,action=l.action,wheel=scroll})
     end
     y=y+l.height
   end
@@ -413,9 +442,49 @@ local function groupedItems(ctx,v,tile,w,h)
   end
 end
 
+-- Use the same live item actions on the selected title and every related
+-- variant as on the catalogue. Keep the strip fixed while its facts scroll.
+local function itemHeader(host,w,h,d)
+  local _,tile,finish=d.canvas(host,d.ctx)
+  local compact=w<420
+  local size=compact and 40 or 49
+  local bg,ink,muted={.126,.102,.081},{1,.825,.49},{.78,.69,.55}
+  local function title(x,y,width,height,label,role,colour,icon)
+    tile(x,y,width,height,{label=label,role=role,color=colour,icon=icon,bg=bg,wrap=true,
+      item=d.item,tip=d.tip,action=d.open})
+  end
+  title(8,7,size,size,nil,nil,nil,d.icon)
+  title(12+size,3,w-20-size,32,d.title,compact and "body" or "pgHead",d.colour)
+  title(12+size,35,w-20-size,17,d.subtitle,"line",muted)
+  local y=58
+  if d.pieces and #d.pieces>0 then
+    tile(8,y,w-16,23,{label=d.setLabel,role="body",color=ink,tip=d.tier,action=d.jump})
+    tile(8,y+23,w-16,18,{label=d.tier,role="line",color=muted,tip=d.tier,action=d.jump})
+    tile(8,y+41,w-16,18,{label=d.setCount,role="line",color=muted,action=d.jump})
+    y=y+63
+    local cell=compact and 28 or 37
+    local n=math.max(1,math.floor((w-16)/cell))
+    local rows=math.ceil(#d.pieces/n)
+    for i,entry in ipairs(d.pieces) do
+      local x=9+((i-1)%n)*cell
+      local top=y+math.floor((i-1)/n)*cell
+      tile(x,top,cell-3,cell-3,{icon=entry.icon,item=entry.item,tip=entry.tip,
+        action=entry.preview,active=entry.selected,bg=entry.selected and ink or {.27,.22,.16}})
+    end
+    y=y+rows*cell+4
+  end
+  finish()
+  return y
+end
+
 -- Group the visible catalogue into slot rows. Draw only the viewport, even
 -- when All items includes hundreds of records without a listed source.
 function V.gallery(ctx,v,canvas)
+  if v.mode=="Sets" then return Sets.mount(ctx,v,canvas) end
+  if v.detail then
+    v.detail.header,v.detail.canvas,v.detail.ctx=itemHeader,canvas,ctx
+  end
+  if v.mode=="List" then return end
   local s=ctx.state
   local floor,min,max=math.floor,math.min,math.max
   local gold,dim,edge={1,.81,.43},{.76,.67,.54},{.32,.25,.16}
@@ -427,19 +496,36 @@ function V.gallery(ctx,v,canvas)
     local group=groups[key]
     group[#group+1]=row
   end
-  local firstSlot=v.mode=="Gallery" and v.rows[1] and v.rows[1].cells[1]
-  table.sort(keys,function(a,b)
-    if a==b then return false end
-    if a==firstSlot or b==firstSlot then return a==firstSlot end
-    return a<b
-  end)
+  -- Traverse the order on screen, skipping headings. This only runs while
+  -- the search box has focus, leaving normal game keys untouched.
+  local order,selected={},nil
+  local function step(row)
+    if not row.item then return end
+    order[#order+1]=row
+    if row.selected then selected=#order end
+  end
+  if v.mode=="Gallery" then
+    for _,key in ipairs(keys) do for _,row in ipairs(groups[key]) do step(row) end end
+  else
+    for _,row in ipairs(v.rows) do step(row) end
+  end
+  v.onKey=function(key)
+    if not selected then return end
+    if key=="ENTER" then return ctx.activate(order[selected].action) end
+    if key~="UP" and key~="DOWN" then return end
+    local row=order[selected+(key=="UP" and -1 or 1)]
+    if row then
+      s.galleryTop,s.groupTop=nil,nil
+      return row.preview()
+    end
+  end
   v.customKey,v.customDetail="ClassItemGallery",true
   v.custom=function(host,w,h)
     local _,tile,finish=canvas(host,ctx)
     local cols=max(1,floor((w-7)/(w<700 and 196 or 245)))
     local width=floor((w-7)/cols)
     local height=w<700 and 47 or 56
-    local rows,total={},0
+    local rows,total,chosenRow={},0,nil
     for _,key in ipairs(keys) do
       local group=groups[key]
       rows[#rows+1]={heading=key.."  "..#group,height=24}
@@ -447,6 +533,7 @@ function V.gallery(ctx,v,canvas)
       for i=1,#group,cols do
         rows[#rows+1]={group=group,start=i,height=height}
         total=total+height
+        for j=i,min(i+cols-1,#group) do if group[j].selected then chosenRow=#rows end end
       end
     end
     local top=1
@@ -455,24 +542,48 @@ function V.gallery(ctx,v,canvas)
       sum=sum+rows[i].height
       if sum>h-35 then top=min(#rows,i+1) break end
     end
+    if v.mode=="Gallery" and s.galleryColumns~=cols then
+      s.galleryColumns,s.galleryTop=cols,nil
+    end
     local first=min(top,max(1,s.galleryTop or 1))
+    if not s.galleryTop and chosenRow then
+      local space=h-35
+      for i=chosenRow,1,-1 do
+        space=space-rows[i].height
+        if space<0 then first=min(top,i+1) break end
+      end
+      if first>1 then s.galleryTop=first end
+    end
     local function scroll(d)
       s.galleryTop=min(top,max(1,first-d))
       ctx.refresh()
     end
     local function mode(name)
-      return function() s.classItemMode,s.galleryTop,s.scroll,s.groupTop=name,1,0,nil ctx.refresh() end
+      return function()
+        s.classItem=v.detail and v.detail.item
+        if name=="Sets" then s.setSlots=Sets.slotFilter(s.classSlot) end
+        s.revealClassItem=name=="List" and s.classItem or nil
+        s.classItemMode,s.galleryTop,s.scroll,s.groupTop=name,nil,0,nil
+        s.shellCursor,s.shellTarget=nil,nil
+        ctx.refresh()
+      end
     end
+    -- Keep the mode switch in the same place as Sets on the wide page.
+    -- This pane is narrower than the window because of its item preview.
+    local wide=(ctx.w or 0)>=1400
+    local barY,barHeight,gap=wide and 2 or 0,wide and 28 or 26,wide and 3 or 2
     local x=0
     for _,name in ipairs({"Gallery","Sets","Sources","List"}) do
-      local width=name=="List" and 42 or 64
-      tile(x,0,width-2,26,{label=name,align="CENTER",active=name==v.mode,role="line",action=mode(name)})
+      local width=name=="List" and (wide and 49 or 42) or (wide and 73 or 64)
+      local count=name=="Sets" and v.setCount or nil
+      tile(x,barY,width-gap,barHeight,{label=count and ("Sets  "..count) or name,modeName=name,align="CENTER",
+        active=name==v.mode,role="line",fontSize=wide and 15 or nil,action=mode(name),tip=count and (count.." matching sets") or nil})
       x=x+width
     end
     local remaining=floor((w-x)/2)
     for i=2,3 do
       local c=v.columns[i]
-      tile(x,0,remaining-2,26,{label=c.label,tip="Click to advance or scroll to cycle",role="line",bg=face,
+      tile(x,barY,remaining-gap,barHeight,{label=c.label,tip="Click to advance or scroll to cycle",role="line",bg=face,fontSize=wide and 15 or nil,
         wheel=function(d) if d>0 then c.preview() else c.action() end end,action=c.action})
       x=x+remaining
     end
@@ -483,7 +594,7 @@ function V.gallery(ctx,v,canvas)
     end
     if #keys==0 then
       tile(0,35,w,40,{label="No matching items. Clear filters >",action=function()
-        s.listQuery,s.classCoverage,s.classSlot,s.galleryTop,s.groupTop="","Known sources","All slots",1,nil
+        s.listQuery,s.classCoverage,s.classSlot,s.galleryTop,s.groupTop="","All items","All slots",nil,nil
         ctx.refresh()
       end})
     end
@@ -502,14 +613,14 @@ function V.gallery(ctx,v,canvas)
           local pic=height-14
           local textX=px+pic+7
           local textW=width-pic-14
-          local tip={row.label,row.caption,"Select to preview. Click the icon to open."}
-          tile(px,y,width-5,height-5,{bg=row.selected and gold or edge,wheel=scroll})
-          tile(px+1,y+1,width-7,height-7,{bg=bg,wheel=scroll,action=row.preview})
-          tile(px+4,y+4,pic,pic,{icon=row.icon,action=row.action,tip=tip,wheel=scroll})
+          local tip=row.tip
+          tile(px,y,width-5,height-5,{bg=row.selected and gold or edge,wheel=scroll,item=row.item,tip=tip,action=row.preview})
+          tile(px+1,y+1,width-7,height-7,{bg=bg,wheel=scroll,item=row.item,tip=tip,action=row.preview})
+          tile(px+4,y+4,pic,pic,{icon=row.icon,item=row.item,action=row.action,tip=tip,wheel=scroll})
           tile(textX,y+2,textW,height-25,{label=row.label,color=row.colour,bg=bg,role="line",wrap=true,
-            tip=tip,wheel=scroll,action=row.preview})
+            item=row.item,tip=tip,wheel=scroll,action=row.preview})
           tile(textX,y+height-23,textW,16,{label=row.caption,color=dim,bg=bg,role="small",
-            tip=tip,wheel=scroll,action=row.preview})
+            item=row.item,tip=tip,wheel=scroll,action=row.preview})
         end
       end
       y=y+group.height
@@ -529,26 +640,42 @@ local function items(ctx,v)
   local query=filter(ctx,v,"Find item, set or source")
   local a,mode=cycle(ctx,"classItemMode",{"Gallery","Sets","Sources","List"},53)
   local b,slot=cycle(ctx,"classSlot",slots,23)
-  local c,coverage=cycle(ctx,"classCoverage",{"Known sources","All items","No source"},24)
+  local c,coverage=cycle(ctx,"classCoverage",{"All items","Known sources","No source"},24)
   v.gallery,v.mode=mode~="List",mode
+  if mode=="List" then v.onCursor=function(row) if row.preview then row.preview() end end end
   v.columns={a,b,c}
   v.detailWidth=.37
+  if mode=="Sets" then return Sets.build(ctx,v,records,query,lastSide) end
   local matches={}
+  v.setCount=Sets.count(records,ctx.id,lastSide)
   for _,r in ipairs(records) do
-    if (mode~="Sets" or r.set) and (slot=="All slots" or slot==r.slot)
-        and (coverage=="All items" or (coverage=="Known sources")== (#r.sources>0))
+    if (slot=="All slots" or slot==r.slot)
+        and covers(r,coverage)
         and r.search:find(query,1,true) then
       matches[#matches+1]=r
     end
   end
   local function group(r)
-    if mode=="Sets" then return r.set.name end
     if mode=="Sources" then return (r.sources[1] or {}).value or "Unlisted" end
     return ""
   end
-  if mode~="Gallery" then
+  if mode=="Gallery" then
+    -- Follow equipment order, keeping sourced items first within each slot.
+    table.sort(matches,function(x,y)
+      if x.slotOrder~=y.slotOrder then return x.slotOrder<y.slotOrder end
+      if (#x.sources>0)~=(#y.sources>0) then return #x.sources>0 end
+      if (x.set~=nil)~=(y.set~=nil) then return x.set~=nil end
+      if x.level~=y.level then return x.level<y.level end
+      if x.name~=y.name then return x.name<y.name end
+      return x.id<y.id
+    end)
+  else
     table.sort(matches,function(x,y)
       if group(x)~=group(y) then return group(x)<group(y) end
+      if mode=="Sources" then
+        local a,b=x.sources[1],y.sources[1]
+        if a and b and a.label~=b.label then return a.label<b.label end
+      end
       if x.level~=y.level then return x.level<y.level end
       if x.name~=y.name then return x.name<y.name end
       return x.id<y.id
@@ -564,41 +691,60 @@ local function items(ctx,v)
     local open={kind="item",id=r.id,quality=r.quality}
     local quality=r.quality or 1
     if not colours[quality] then colours[quality]={NS.Skin.qualityColour(quality)} end
-    local row={label=r.name,key="item:"..r.id,item=r.id,icon=r.icon or {item=r.id},
+    local row={label=r.name,key="item:"..r.id,item=r.id,icon=r.icon,
       colour=colours[quality],
-      setId=r.setId,set=r.set,tier=r.tier,lead=lead,price=r.price,level=r.level,itemLevel=r.itemLevel,
+      setId=r.setId,set=r.set,setLabel=r.setLabel,allPieces=records.bySet[r.setId],
+      tier=r.tier,lead=lead,price=r.price,level=r.level,itemLevel=r.itemLevel,
       rep=r.rep and (r.rep.." · "..r.standing),
-      caption=r.slot..(r.level>0 and " · Level "..r.level or "")..
-        (mode=="Sets" and r.itemLevel and " · Item level "..r.itemLevel or mode=="Gallery" and " · "..(lead and lead.value or "Unlisted") or ""),
-      sub=(r.level>0 and "Level "..r.level or "Level -").."    "..(mode=="Sources" and lead and lead.label or r.set and r.set.name or ""),
+      caption=(mode=="Gallery" and r.duplicate and "#"..r.id or r.slot)..(r.level>0 and " · Level "..r.level or "")..
+        (mode=="Gallery" and " · "..(lead and lead.value or "Unlisted") or ""),
+      sub=(r.level>0 and "Level "..r.level.."   " or "")..(mode=="Sources" and lead and lead.label or r.setLabel or "")..
+        (r.duplicate and "  #"..r.id or ""),
       cells={r.slot,lead and lead.value or "Unlisted"},cellActions={[2]=lead and lead.action},
       action=open,preview=function() s.classItem=r.id ctx.refresh() end}
+    row.tip={row.label,row.caption,lead and lead.label or "No source recorded for this version.",
+      mode=="List" and "Click to open. Right-click to preview." or "Select to preview. Click the icon to open.",
+      "Shift-click to link in chat."}
     v.rows[#v.rows+1]=row
+    if mode=="List" and r.id==s.revealClassItem then
+      s.scroll=math.max(0,(#v.rows-3)*v.rowHeight)
+      s.shellHeight=v.rowHeight
+    end
     if not chosen or r.id==s.classItem then selected,chosen=row,r end
   end
+  s.revealClassItem=nil
   if not chosen then
     v.empty="No matches. Try All items or clear the filters."
     return
   end
   selected.selected=true
   local r=chosen
-  local lines={{label="Open item",value="#"..r.id,action=selected.action},
+  local lines={{label="Open item",value="#"..r.id,item=r.id,action=selected.action,tip=selected.tip},
     {label=r.slot,value=NS.WikiItem.QUALITY[r.quality]},
     {label="Required level",value=r.level>0 and r.level or "-"},{label="Item level",value=r.itemLevel}}
   if r.bind then lines[#lines+1]={label="Binding",value=r.bind} end
+  if r.classSet then
+    lines[#lines+1]={label="Class restriction",value="None",tip={r.name,
+      "Part of this class's dungeon set. Other classes can wear it with the right armor skill."}}
+  end
   local numbers=NS.WikiData.cp("itemNumbers",r.id) or {}
   if (numbers.armor or 0)>0 then lines[#lines+1]={label="Armor",value=numbers.armor} end
+  if (numbers.dps or 0)>0 then lines[#lines+1]={label="DPS",value=string.format("%.1f",numbers.dps)} end
   local data=NS.CompendiumItemsData
+  local speed=data and data.speed and data.speed[r.id]
+  if speed then lines[#lines+1]={label="Weapon speed",value=string.format("%.2f s",speed)} end
   local stats=data and data.fixed and data.fixed[r.id]
   if stats and NS.CompendiumItems then
     for _,stat in ipairs(NS.CompendiumItems.stats) do
       local amount=stats[stat[1]]
       if amount and amount~=0 then
-        lines[#lines+1]={label=stat[2],value=(amount>0 and "+" or "")..amount,delta=amount}
+        lines[#lines+1]={label=stat[2],value=(amount>0 and "+" or "")..amount,delta=amount,
+          tip=stat[1]==50 and {"Bonus armor","Already included in the armor total."} or nil}
       end
     end
   end
-  lines[#lines+1]={label="Listed sources",value=#r.sources}
+  lines[#lines+1]=#r.sources>0 and {label="Listed sources",value=#r.sources} or
+    {label="No source recorded for this version.",tip={"Source unknown","This entry does not confirm availability."}}
   for _,source in ipairs(r.sources) do lines[#lines+1]=source end
   if r.price then
     lines[#lines+1]={label="Base price",value=r.price,tip={"Before discounts","Other currencies or rank requirements may apply."}}
@@ -606,35 +752,51 @@ local function items(ctx,v)
   if r.rep then
     lines[#lines+1]={label=r.rep,value=r.standing,action={kind="faction",id=r.faction},tip={"Required reputation",r.rep,r.standing}}
   end
+  local d={key=r.id,item=r.id,title=r.name,icon=selected.icon,lines=lines,open=selected.action,
+    colour=selected.colour,tip=selected.tip,
+    subtitle=r.slot..(r.level>0 and " · Level "..r.level or "")..(r.itemLevel and " · Item level "..r.itemLevel or "")}
+  v.detail=d
+  d.afterHeader={lines[1],lines[2]}
+  for i=5,#lines do d.afterHeader[#d.afterHeader+1]=lines[i] end
   if r.set then
-    lines[#lines+1]={label=r.set.name}
+    local function related(id)
+      return function()
+        Sets.jump(s,id,records.paths,lastSide)
+        ctx.refresh()
+      end
+    end
+    d.pieces,d.setLabel,d.tier,d.jump={},r.setLabel,r.tier,related(r.id)
+    lines[#lines+1]={label=d.setLabel,action=d.jump}
     lines[#lines+1]={label=r.tier}
-    local variants=0
-    for _,piece in ipairs(records) do
-      if piece.setId==r.setId and (coverage=="All items" or (coverage=="Known sources")==(#piece.sources>0)) then
-        variants=variants+1
+    for _,piece in ipairs(selected.allPieces) do
+      if covers(piece,coverage) then
+        local id=piece.id
+        local extra=piece.itemLevel and " · Item level "..piece.itemLevel or ""
+        d.pieces[#d.pieces+1]={label=piece.name,item=id,icon=piece.icon,selected=id==r.id,
+          action={kind="item",id=id},preview=related(id),tip={piece.name,piece.slot..extra,
+            "Select this variant in Sets.","Shift-click to link in chat."}}
       end
     end
-    lines[#lines+1]={label=variants.." listed variants",value=#(r.set.items or {}).." pieces"}
-    for _,id in ipairs(r.set.items or {}) do
-      if not NS.WikiData.hidden("item",id) then
-        lines[#lines+1]={label=NS.WikiItem.name(id) or ("Item "..id),item=id,icon={item=id},
-          action={kind="item",id=id}}
-      end
-    end
+    local variants,pieces=#d.pieces,#(r.set.items or {})
+    d.setCount=pieces.." pieces · "..variants.." listed variants"
+    lines[#lines+1]={label=variants.." listed variants",value=pieces.." pieces"}
+    for _,piece in ipairs(d.pieces) do lines[#lines+1]=piece end
   end
-  v.detail={key=r.id,title=r.name,icon=selected.icon,lines=lines}
 end
 
 function V.build(ctx)
   local m=ctx.model
   local section=m and m.sections and m.sections[1]
-  if not section or section.kind~="list" or section.loading or not section.rows or #section.rows==0 then return end
+  if section and section.loading then
+    local label=ctx.tab=="quests" and "Loading class quests..." or "Loading class items..."
+    return {title=m.title,icon=m.icon,tabs={},rows={},empty=label}
+  end
+  if not section or section.kind~="list" or not section.rows or #section.rows==0 then return end
   local v={title=m.title,icon=m.icon,tabs={},rows={}}
   local env=NS.env() or {}
   if section.rows~=last or env.side~=lastSide then
     if ctx.tab=="quests" then records=questRecords(section.rows,env)
-    else records,slots=itemRecords(section.rows) end
+    else records,slots=itemRecords(section.rows,env.side) end
     last,lastSide=section.rows,env.side
   end
   if ctx.tab=="quests" then quests(ctx,v) else items(ctx,v) end

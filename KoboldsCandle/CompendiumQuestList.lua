@@ -8,6 +8,17 @@ local order = {"open","active","ready","done","locked","soon","lost","never","un
 local function tab(v,name,action,active)
   v.tabs[#v.tabs+1]={label=name,action=action,active=active}
 end
+-- Keep the primary destinations in one order across Quests and its chain
+-- browser. The zone being read takes priority over the player's location.
+function NS.CompendiumQuestTabs(zoneKey,active)
+  return {
+    {label="Home",action={kind="quests",tab="home"},active=active=="home"},
+    {label="Quest chains",action={kind="questTrees",id=zoneKey},active=active=="chains"},
+    {label="All quests",action={kind="quests",tab="all"},active=active=="all"},
+    {label="Quest map",action={kind="quests",tab="map"},active=active=="map"},
+    {label="My log",action={kind="quests",tab="log"},active=active=="log"},
+  }
+end
 local function col(label,width) return {label=label,width=width} end
 local function fold(text)
   return NS.Names and NS.Names.fold(text) or string.lower(text)
@@ -31,9 +42,52 @@ local recordMeta={__index=function(r,k)
     if root and ix.members[root] and #ix.members[root]>1 then r.group=root return root end
   end
 end}
-function NS.CompendiumQuestIndex(env)
+function NS.CompendiumQuestIndex(env,variant,mode)
   local W=NS.WikiQuest
   local side=W.side(env)
+  local function record(id,q,areas)
+    local zone=q.home and areas[q.home]
+    if not zone then
+      zone=W.zoneOf(q,env) or {}
+      if q.home and zone.key==q.home then areas[q.home]=zone end
+    end
+    local name=q.name or ("quest "..id)
+    return setmetatable({id=id,name=name,sortName=name:lower(),q=q,level=q.level,minLevel=q.minLevel,
+      zoneName=zone.name,zoneKey=zone.key,map=zone.map,sideKey=q.side or "both",playerSide=side,
+      state=NS.Rules.state(q,env)},recordMeta)
+  end
+  local function before(a,b)
+    if a.sortName~=b.sortName then return a.sortName<b.sortName end
+    return a.id<b.id
+  end
+  local function result(rows,pending)
+    local function title(r) return r.live and r.name or W.questName(r.id,env,r.q) end
+    return {title="Quests",sections={{kind="list",loading=pending,rows=rows,
+      columns={{key="name",text=title}},tip=function(r) return {{text=title(r).."  #"..r.id}} end}}}
+  end
+  -- Home and My log need just the active log, not the whole directory.
+  if not variant and (not mode or mode=="home" or mode=="log") then
+    local function warm() return not W.warmNames(side,200) end
+    local pending=warm() and NS.Wiki.wait({step=warm})
+    if mode~="log" or pending then return result({},pending) end
+    local rows,areas={},{}
+    for id,status in pairs(env.log or {}) do
+      local q=W.linkedQuest(id,env)
+      if q then rows[#rows+1]=record(id,q,areas)
+      else
+        local live=NS.CompendiumQuestDiscovery.liveEntry(id,env)
+        if live then
+          rows[#rows+1]={id=id,name=live.label,sortName=live.label:lower(),live=live,
+            sideKey="unknown",state=status=="ready" and "ready" or "active"}
+        end
+      end
+    end
+    table.sort(rows,function(a,b)
+      if a.level~=b.level then return (a.level or math.huge)<(b.level or math.huge) end
+      return before(a,b)
+    end)
+    return result(rows)
+  end
   local version=W.version()
   local hidden=KoboldDB and KoboldDB.hidden
   local job=W.tableState.directory
@@ -49,18 +103,10 @@ function NS.CompendiumQuestIndex(env)
           local id=ids[i]
           local q=NS.DB.quest(id,side)
           if q and not W.questHidden(id,env) then
-            local zone=q.home and areas[q.home]
-            if not zone then
-              zone=W.zoneOf(q,env) or {}
-              if q.home and zone.key==q.home then areas[q.home]=zone end
-            end
             local lv=q.level or math.huge
             local list=buckets[lv]
             if not list then list={} buckets[lv]=list levels[#levels+1]=lv end
-            local name=q.name or ("quest "..id)
-            list[#list+1]=setmetatable({id=id,name=name,sortName=name:lower(),q=q,level=q.level,minLevel=q.minLevel,
-              zoneName=zone.name,zoneKey=zone.key,map=zone.map,sideKey=q.side or "both",playerSide=side,
-              state=NS.Rules.state(q,env)},recordMeta)
+            list[#list+1]=record(id,q,areas)
           end
         end
         at=stop+1
@@ -70,38 +116,54 @@ function NS.CompendiumQuestIndex(env)
       -- Sort a single level per slice rather than all five thousand records.
       if bucket<=#levels then
         local list=buckets[levels[bucket]]
-        table.sort(list,function(a,b)
-          if a.sortName~=b.sortName then return a.sortName<b.sortName end
-          return a.id<b.id
-        end)
+        table.sort(list,before)
         for _,r in ipairs(list) do job.rows[#job.rows+1]=r end
         bucket=bucket+1
         return true
       end
-      if not NS.Model.warmNames(side,150) then return true end
+      if not W.warmNames(side,150) then return true end
       job.ready,job.step=true,nil
       return false
     end
   end
   if not job.ready then NS.Wiki.wait({step=job.step}) end
-  local function title(r)
-    return W.questName(r.id,env)
-  end
-  return {title="Quests",sections={{kind="list",loading=not job.ready,rows=job.ready and job.rows or {},
-    columns={{key="name",text=title}},tip=function(r) return {{text=title(r).."  #"..r.id}} end}}}
+  return result(job.ready and job.rows or {},not job.ready)
 end
 local function base(ctx,title)
-  local s=ctx.state
+  -- Level fields survive a visit. Holding the whole context here would
+  -- keep every row of the previous search alive through their callbacks.
+  local s,refresh=ctx.state,ctx.refresh
   local function change(key,value)
     s[key],s.scroll,s.cursor=value,0,nil
-    ctx.refresh()
+    s.shellCursor,s.shellTarget,s.previewQuest=nil,nil,nil
+    s.zoneQuestList,s.camp=0,nil
+    refresh()
   end
   local v={title=title,rows={},tabs={},scroll=s.scroll or 0,empty="No matching quests. Try Reset.",
     filter={value=s.text or "",placeholder="Quest name or ID",change=function(t) change("text",t) end}}
   return v,change
 end
 
+-- (P2-060) Every item the quest asks for is sold by a vendor or tradable between players: the one rule of the
+-- coin on quest rows (Labels.isBuyable). Remembered per quest record and side; a live row has no record to ask.
+local buyCache=setmetatable({},{__mode="k"})
+local function buyable(r,env)
+  local q=not r.live and r.q
+  local L=NS.Labels
+  if type(q)~="table" or type(L)~="table" or type(L.isBuyable)~="function" then return false end
+  local side=tostring(type(env)=="table" and env.side or "")
+  local hit=buyCache[q]
+  if not hit then hit={} buyCache[q]=hit end
+  if hit[side]==nil then
+    local ok,yes=pcall(L.isBuyable,q,env)
+    hit[side]=ok and yes==true
+  end
+  return hit[side]
+end
+
 -- Resolve the native same-name tags only for the rows in the viewport.
+-- One symbol a row: the chain link first; else the coin of a quest whose items can all be bought (P2-060). The
+-- hover says "Every item can be bought" on both.
 local rowMeta={__index=function(row,k)
   if k=="label" then
     local r=row.record
@@ -110,8 +172,11 @@ local rowMeta={__index=function(row,k)
   elseif k=="icon" and row.record.group then
     row.icon="Interface\\AddOns\\KoboldsCandle\\Art\\chain.tga"
     return row.icon
+  elseif k=="icon" and buyable(row.record,row.env) then
+    row.icon="Interface\\MoneyFrame\\UI-GoldIcon"
+    return row.icon
   elseif k=="action" then
-    row.action={kind="quest",id=row.record.id}
+    row.action=row.record.live and row.record.live.action or {kind="quest",id=row.record.id}
     return row.action
   elseif k=="cells" then
     local r=row.record
@@ -126,7 +191,8 @@ local rowMeta={__index=function(row,k)
     return row.preview
   elseif k=="tip" then
     row.tip=row.label.."  #"..row.record.id.."\n"..table.concat(row.cells," · ")..
-      (row.record.starts and "\nStarts with "..row.record.starts or "")..(row.preview and "\nRight-click to preview" or "")
+      (row.record.starts and "\nStarts with "..row.record.starts or "")..(row.preview and "\nRight-click to preview" or "")..
+      (buyable(row.record,row.env) and "\nEvery item can be bought" or "")
     return row.tip
   end
 end}
@@ -176,17 +242,35 @@ end
 local function preview(ctx,v,section)
   if section.tip then v.onCursor=function(row) if row and row.preview then row.preview() end end end
   if not section.tip or ctx.small and not ctx.state.previewQuest then return end
-  local chosen=v.rows[1]
-  if ctx.state.previewQuest then
-    if ctx.small then chosen=nil end
+  local s=ctx.state
+  local chosen
+  if s.previewQuest then
     for _,row in ipairs(v.rows) do
-      if row.record.id==ctx.state.previewQuest then chosen=row break end
+      if row.record.id==s.previewQuest then chosen=row break end
+    end
+    -- The selected quest can disappear while reading a detail page.
+    -- Match the shell's nearest surviving row when returning from it.
+    if not chosen then
+      if v.keepNearest and s.shellCursor and s.shellQuery==v.cursorKey then
+        chosen=v.rows[math.min(s.shellCursor,#v.rows)]
+      end
+      s.previewQuest=chosen and chosen.record.id
     end
   end
+  if not chosen and not ctx.small then chosen=v.rows[1] end
   if not chosen then return end
   chosen.selected=true
   local r=chosen.record
   local W=NS.WikiQuest
+  if r.live then
+    local lines={{label="Open in quest log  #"..r.id,action=chosen.action},r.live.progress,
+      "Quest details unavailable in the installed data."}
+    if ctx.small then
+      table.insert(lines,1,{label="Close preview",action=function() s.previewQuest=nil ctx.refresh() end})
+    end
+    v.detail={key="quest-"..r.id,title=chosen.label,lines=lines}
+    return
+  end
   local lines={{label="Open quest  #"..r.id.." · "..W.tagWord(r.q and r.q.tag),action=chosen.action},
     "Level "..chosen.cells[1].." · "..chosen.cells[3].." · "..chosen.cells[4],
     chosen.cells[2]}
@@ -272,9 +356,11 @@ local function label(b,i,x,w,text,colour,align)
   put(fs,b,x+3,0,w-6,b:GetHeight())
 end
 
--- Commit a typed level once, so typing "40" never rebuilds the index at 4.
+-- Commit a typed level once on Enter or focus loss. A side toggle or
+-- resize can repaint the band before the client delivers focus loss.
 local function criteria(ctx,v,change,level,counts)
   local s=ctx.state
+  s.levelDraft=s.levelDraft or {}
   v.bandHeight,v.bandKey=29,"questCriteria"
   v.band=function(host,w)
     host.buttons=host.buttons or {}
@@ -292,23 +378,30 @@ local function criteria(ctx,v,change,level,counts)
         S.call(e,"SetMaxLetters",2)
         S.call(e,"SetTextInsets",7,2,0,0)
         e:SetScript("OnEditFocusGained",function(box) box:HighlightText() end)
+        e:SetScript("OnTextChanged",function(box,user) if user then box.draft(box:GetText()) end end)
         e:SetScript("OnEnterPressed",function(box) box.submit() end)
-        e:SetScript("OnEscapePressed",function(box) box:ClearFocus() end)
-        e:SetScript("OnEditFocusLost",function(box) box:SetText(box.saved) end)
+        e:SetScript("OnEscapePressed",function(box) box.draft(nil) box:SetText(box.saved) box:ClearFocus() end)
+        e:SetScript("OnEditFocusLost",function(box) box.commit() end)
       end
       e.saved=tostring(value or "")
-      e:SetText(e.saved)
+      local drafts=s.levelDraft
+      e.draft=function(text) drafts[key]=text end
+      local text=s.levelDraft[key] or e.saved
+      if e:GetText()~=text then e:SetText(text) end
       put(e,host,x,0,38,24)
-      e.submit=function()
+      e.commit=function()
         local n=tonumber(e:GetText())
-        e:ClearFocus()
+        e.draft(nil)
+        local visit=NS.Wiki.visit()
+        if not visit or visit.redesign~=s or drafts~=s.levelDraft then return end
         if n then n=max(1,min(n,NS.Xp and NS.Xp.MAX_LEVEL or 60)) end
+        if n==value or key=="level" and not n then e:SetText(e.saved) return end
         if key=="level" then
-          if not n or n==level then return end
           s.zone,s.zoneScroll,s.camp=nil,nil,nil
         end
         change(key,n)
       end
+      e.submit=function() e.commit() e:ClearFocus() end
     end
     for _,k in ipairs({"level","lo","hi"}) do
       if host[k] and (k=="level")~=(s.bands==true) then host[k]:Hide() end
@@ -358,10 +451,8 @@ local function mapList(ctx,v,zones,zone,level)
   local s=ctx.state
   local grouped=not zone
   local map=tonumber((zone or ""):match("^m(%d+)$"))
-  local world=s.bands
-  local marks={}
   local data={zones={},env={level=level},sides=v.sides}
-  if world then
+  do
     -- Show the whole atlas when a filter removes every quest from a zone.
     -- The table remains a list of matches, including places without artwork.
     local pd=NS.WikiPlaceData
@@ -392,20 +483,6 @@ local function mapList(ctx,v,zones,zone,level)
         if k==zone then data.zone=pin end
       end
     end
-  elseif map and NS.Model then
-    for _,r in ipairs(v.rows) do
-      local q=r.record
-      local _,_,_,at,x,y=NS.Model.starterOf(q.q,map)
-      if at==map and x and y then
-        marks[#marks+1]={id=q.id,name=r.label,x=x,y=y,tip=(q.starts or "Unknown").." · "..r.label}
-      end
-    end
-    if s.camp then
-      local filtered={}
-      for _,r in ipairs(v.rows) do if s.camp[r.record.id] then filtered[#filtered+1]=r end end
-      v.rows=filtered
-      v.subtitle=v.subtitle.." · "..#filtered.." at pin"
-    end
   end
   if grouped and s.areaType then
     local filtered,total={},0
@@ -420,21 +497,24 @@ local function mapList(ctx,v,zones,zone,level)
     v.rows=filtered
     v.subtitle=total.." quests · Level "..level.." · Current status"
   end
-  v.world,v.marks=data,marks
+  v.world=data
   v.customKey="questlist"
   v.custom=function(host,w,h)
     host.buttons=host.buttons or {}
+    host:SetScript("OnHide",function(self)
+      self:SetScript("OnMouseWheel",nil)
+      self:SetScript("OnUpdate",nil)
+      self.dragTo=nil
+      for _,b in pairs(self.buttons) do b.run,b.tip=nil,nil end
+    end)
     local pane=floor(w*.43)
     local left=pane+10
     local width=w-left-7
-    local mh=min(h-31,floor(pane*(world and 668/850 or .667)))
+    local mh=min(h-31,floor(pane*668/850))
     host.atlas=host.atlas or CreateFrame("Frame",nil,host)
-    host.localMap=host.localMap or CreateFrame("Frame",nil,host)
     host.atlas:Hide()
-    host.localMap:Hide()
-    if host.unbind then host.unbind() host.unbind=nil end
     host:SetScript("OnUpdate",nil)
-    if world then
+    do
       -- Direct entry need not pass through Home. Finish shared map ranges
       -- incrementally here too, otherwise its labels stay at '?' forever.
       local levels=NS.WikiPlaceData.levelIndex()
@@ -454,24 +534,13 @@ local function mapList(ctx,v,zones,zone,level)
       end
       put(host.atlas,host,0,0,pane,mh)
       NS.CompendiumHomeMap.draw(host.atlas,pane,mh,data,ctx)
-    elseif map then
-      put(host.localMap,host,0,0,pane,mh)
-      local spec={map=map}
-      NS.WikiMap.embed(spec,marks,{},"Quests")
-      if NS.WikiMap.thumb(host.localMap,spec) then
-        host.unbind=NS.CompendiumPlaces.bind(host.localMap,function(pin)
-          s.camp,s.scroll=pin.group,0
-          ctx.refresh()
-        end)
-      end
     end
     for i=1,3 do if host.buttons["choice"..i] then host.buttons["choice"..i]:Hide() end end
     local fw=grouped and floor(pane*.36) or map and floor(pane*.56) or pane
     local footer=button(host,"map",0,mh+4,fw,24,function()
-      if s.camp then s.camp,s.scroll=nil,0 ctx.refresh()
-      else NS.CompendiumMap.open(map) end
+      NS.CompendiumMap.open(map)
     end,nil,band)
-    label(footer,1,0,fw,s.camp and "Show all quest starts" or "Open world map",gold,"CENTER")
+    label(footer,1,0,fw,"Open world map",gold,"CENTER")
     if grouped then
       local x=fw+3
       for i,pair in ipairs({{"All",nil, .23},{"Zones","zones",.31},{"Instances","instances",.46}}) do
@@ -486,9 +555,9 @@ local function mapList(ctx,v,zones,zone,level)
       end
     elseif map then
       local choice=button(host,"choice1",fw+3,mh+4,pane-fw-3,24,function()
-        ctx.activate({kind="place",id=map})
+        ctx.activate({kind="quests",variant=zone})
       end,nil,band)
-      label(choice,1,0,pane-fw-3,"Zone overview",gold,"CENTER")
+      label(choice,1,0,pane-fw-3,"Zone quests",gold,"CENTER")
     end
     local cols=grouped and {floor(width*.39),65,width-floor(width*.39)-112,47}
       or {floor(width*.48),53,width-floor(width*.48)-130,77}
@@ -526,10 +595,15 @@ local function mapList(ctx,v,zones,zone,level)
         else label(b,3,x,cols[3],r.record.starts or "Unknown",muted) end
         label(b,4,x+cols[3],cols[4],grouped and r.cells[2] or r.cells[4],grouped and gold or muted)
       end
-      host.grip=host.grip or S.rect(host,gold)
+      host.grip=host.grip or NS.CompendiumShell.scrollThumb(host,function() return host.first end,function(start,d)
+        if host.dragTo then host.dragTo(start,d) end
+      end)
+      host.first=top
       if limit>0 then
         local gh=max(16,floor((h-24)*visible/#v.rows))
-        put(host.grip,host,w-5,24+floor((h-24-gh)*top/limit),4,gh)
+        local span=max(1,h-24-gh)
+        host.dragTo=function(start,d) paint(floor(start+d*limit/span+.5)) end
+        put(host.grip,host,w-8,24+floor(span*top/limit),8,gh)
       else host.grip:Hide() end
     end
     host:EnableMouseWheel(true)
@@ -540,16 +614,41 @@ local function mapList(ctx,v,zones,zone,level)
         local r=v.rows[s.cursor or top+1]
         if r then ctx.activate(r.action) end
       else
-        s.cursor=max(1,min(#v.rows,(s.cursor or top)+(key=="UP" and -1 or 1)))
+        local delta=key=="PAGEUP" and -visible or key=="PAGEDOWN" and visible or key=="UP" and -1 or 1
+        local to=key=="HOME" and 1 or key=="END" and #v.rows or (s.cursor or top)+delta
+        s.cursor=max(1,min(#v.rows,to))
         paint(max(s.cursor-visible,min(top,s.cursor-1)))
       end
     end
+    v.filter.navigate=v.onKey
     paint(floor(v.scroll/step))
   end
 end
 
 local function kindOf(r)
+  if r.live then return "Unknown" end
   return NS.WikiQuest.tagWord(r.q and r.q.tag)
+end
+
+local function factions(ctx,rows)
+  if ctx.model.questIndex then return ctx.model.questIndex.factions end
+  local W=NS.WikiQuest
+  local directory=W.tableState.directory
+  if directory and directory.rows~=rows then directory=nil end
+  if directory and directory.factions then return directory.factions end
+  local out,seen={},{}
+  for _,r in ipairs(rows) do
+    for _,pair in ipairs(W.visibleReps(r.q and r.q.repReward)) do
+      local id=pair[1]
+      if id and (pair[2] or 0)>0 and not seen[id] then
+        seen[id]=true
+        out[#out+1]={value=id,text=NS.Rules.factionName(id)}
+      end
+    end
+  end
+  table.sort(out,function(a,b) return a.text<b.text end)
+  if directory then directory.factions=out end
+  return out
 end
 
 -- Use the shell's searchable list for long choices. The menu has its own
@@ -557,6 +656,8 @@ end
 local function options(ctx,v,rows,change)
   local s=ctx.state
   local menu=s.menu
+  v.menu=true
+  v.cursorKey="quest-picker-"..menu..":"..(s.findOption or "")
   local function option(label,key,value)
     v.rows[#v.rows+1]={label=label,selected=s[key]==value,action=function()
       s.menu,s.findOption=nil,nil
@@ -569,7 +670,9 @@ local function options(ctx,v,rows,change)
     for _,key in ipairs(order) do option(labels[key],"status",key) end
     option(labels.log,"status","log")
   elseif menu=="more" then
-    v.columns={col("Chain membership and quest type",1)}
+    v.columns={col("Quest filters",1)}
+    v.rows[#v.rows+1]={label="Rewards",action=function() change("menu","reward") end}
+    v.rows[#v.rows+1]={label="Reputation",action=function() change("menu","rep") end}
     option("Any chain status","chain")
     option("In a chain","chain",true)
     option("No chain","chain",false)
@@ -581,7 +684,19 @@ local function options(ctx,v,rows,change)
     end
     table.sort(kinds)
     for _,name in ipairs(kinds) do option(name,"kind",name) end
+    option("Buyable or not","buyable")
+    option("Buyable","buyable",true)
     v.rows[#v.rows+1]={label="Progress by zone",action={kind="questProgress",variant="zone"}}
+  elseif menu=="reward" or menu=="rep" then
+    local term=fold(s.findOption or "")
+    local rep=menu=="rep"
+    v.filter={value=s.findOption or "",placeholder=rep and "Find a faction" or "Find a reward type",
+      change=function(t) change("findOption",t) end}
+    v.columns={col(rep and "Reputation gain" or "Reward type",1)}
+    if term=="" then option(rep and "All factions" or "Any reward",menu) end
+    for _,entry in ipairs(rep and factions(ctx,rows) or NS.WikiQuest.REWARDS) do
+      if fold(entry.text):find(term,1,true) then option(entry.text,menu,entry.value) end
+    end
   else
     local term=fold(s.findOption or "")
     v.filter={value=s.findOption or "",placeholder=menu=="zone" and "Find a zone" or "Find a level",
@@ -611,11 +726,27 @@ end
 local function index(ctx)
   local s,m=ctx.state,ctx.model
   local section=m.sections and m.sections[1]
+  local D=NS.CompendiumQuestDiscovery
+  local env=NS.WikiQuest.env()
+  local mode=ctx.variant and "zone" or ctx.tab or m.questIndex and "all" or "home"
+  if s.questMode and s.questMode~=mode then
+    s.menu,s.status,s.camp,s.zoneScroll,s.previewQuest=nil,nil,nil,nil,nil
+    s.lo,s.hi,s.chain,s.kind,s.buyable,s.findOption=nil,nil,nil,nil,nil,nil
+    s.levelDraft,s.rep,s.reward=nil,nil,nil
+    s.cursor,s.scroll=nil,0
+    s.shellCursor,s.shellTarget=nil,nil
+    if mode~="all" or s.questMode~="map" then s.zone=nil end
+    if mode~="all" or s.questMode~="home" then s.text=nil end
+    if mode=="home" or mode=="log" then s.side=nil end
+  end
+  s.questMode,s.bands=mode,mode=="map"
   local v,change=base(ctx,"Quests")
-  v.compactHeader=2
+  v.icon="Interface\\Icons\\INV_Misc_Book_09"
+  v.tabs=NS.CompendiumQuestTabs(ctx.variant or s.zone or D and D.zoneKey(env),mode=="zone" and "all" or mode)
   if not section or not section.rows then v.empty=m.lead or "Quest data unavailable." return v end
   if section.loading then v.empty="Loading quests…" return v end
-  local level=s.level or NS.WikiQuest.env().level
+  if mode=="home" and D then return D.home(ctx,v,env) end
+  local level=s.level or env.level
   local low,high
   if s.bands and level and NS.ZoneOffer then low,high=NS.ZoneOffer.band(level) end
   -- The design's green through orange survey is a preview only. Retain the
@@ -625,15 +756,13 @@ local function index(ctx)
   end
   local zone=ctx.variant or s.zone
   local grouped=s.bands and not zone
-  v.sides=NS.CompendiumShell.sides(s.side or "both",function(side) change("side",side) end)
+  if mode~="log" then v.sides=NS.CompendiumShell.sides(s.side or "both",function(side) change("side",side) end) end
   local function picker(label,key)
     tab(v,label,function()
       s.findOption=nil
       change("menu",s.menu~=key and key or nil)
     end,s.menu==key)
   end
-  tab(v,"All quests",function() s.menu=nil change("bands",false) end,not s.bands)
-  tab(v,"At my level",function() s.zone,s.menu,s.camp=nil,nil,nil change("bands",true) end,s.bands)
   if s.bands and level then
     local function shift(n)
       if n~=level then s.zone,s.zoneScroll,s.camp=nil,nil,nil change("level",n) end
@@ -649,21 +778,36 @@ local function index(ctx)
     picker(s.lo and "Min "..s.lo or "Min level","lo")
     picker(s.hi and "Max "..s.hi or "Max level","hi")
   end
-  picker(labels[s.status] or "Any status","status")
+  if mode~="log" then picker(labels[s.status] or "Any status","status") end
   picker("More","more")
-  tab(v,"Reset all",ctx.variant and {kind="quests"} or function()
+  tab(v,"Reset all",function()
     s.text,s.zone,s.level,s.side,s.status,s.menu,s.zoneScroll=nil,nil,nil,nil,nil,nil,nil
     s.areaType,s.localSort,s.narrow=nil,nil,nil
     s.camp,s.previewQuest,s.questSort,s.zoneSort=nil,nil,nil,nil
-    s.lo,s.hi,s.chain,s.kind,s.findOption=nil,nil,nil,nil,nil
+    s.questPlace,s.showPlaces,s.questLayer=nil,nil,nil
+    s.levelDraft,s.rep,s.reward=nil,nil,nil
+    s.lo,s.hi,s.chain,s.kind,s.buyable,s.findOption=nil,nil,nil,nil,nil,nil
+    if m.questIndex and NS.Wiki.picks().index then
+      s.scroll,s.cursor,s.zoneQuestList=0,nil,0
+      s.shellCursor,s.shellTarget=nil,nil
+      return NS.Wiki.pick("index",nil,mode=="zone" and ctx.tab or "all")
+    end
     change("bands",s.bands or false)
   end)
-  if zone and (ctx.variant or s.bands) and tostring(zone):match("^m%d+$") and NS.CompendiumMap and NS.CompendiumMap.open then
+  if ctx.variant and ctx.variant:match("^m%d+$") then
+    tab(v,"Zone overview",{kind="place",id=tonumber(ctx.variant:sub(2))})
+  elseif zone and s.bands and tostring(zone):match("^m%d+$") and NS.CompendiumMap and NS.CompendiumMap.open then
     tab(v,"Map",function() NS.CompendiumMap.open(zone) end)
   end
   if s.menu then
     options(ctx,v,section.rows,change)
     return v
+  end
+  if mode=="all" then
+    v.keepNearest=true
+    v.cursorKey=table.concat({"quest-results",s.text or "",s.zone or "",s.side or "",s.status or "",
+      s.lo or "",s.hi or "",s.kind or "",tostring(s.chain),tostring(s.buyable),s.reward or "",s.rep or "",
+      m.questIndex and m.questIndex.signature or ""},"|")
   end
   if s.bands and not (level and (low or NS.Now and NS.Now.isNear)) then v.empty="Level range unavailable." return v end
   local term=fold((s.text or ""):match("^%s*(.-)%s*$"))
@@ -674,7 +818,7 @@ local function index(ctx)
   for _,c in ipairs(section.columns or {}) do if c.key=="name" then nameOf=c.text end end
   local count,area=0,nil
   local counts={all=0}
-  local localList=s.bands or ctx.variant and ctx.variant:match("^m%d+$")
+  local localList=s.bands or ctx.variant
   local canPreview=not localList and section.tip and ctx
   for _,r in ipairs(section.rows) do
     local side,lv=r.sideKey or "both",r.level
@@ -682,12 +826,15 @@ local function index(ctx)
     if s.bands and lv and lv<0 then lv=level end
     local near=s.bands and ((low and lv and lv>=low and lv<=high) or (not low and NS.Now.isNear(r,level)))
     local state=labels[r.state] and r.state or "unknown"
-    if (not zone or s.bands or (r.zoneKey or "")==zone)
+    if (mode~="log" or state=="ready" or state=="active")
+      and (not zone or s.bands or (r.zoneKey or "")==zone)
       and (not s.side or s.side=="both" or side=="both" or side==s.side)
       and (not s.bands or (near and (r.minLevel or 0)<=level))
       and (s.bands or ((not s.lo or lv and lv>=s.lo) and (not s.hi or lv and lv>0 and lv<=s.hi)))
-      and (s.chain==nil or (r.group~=nil)==s.chain)
+      and (s.chain==nil or not r.live and (r.group~=nil)==s.chain)
       and (not s.kind or kindOf(r)==s.kind)
+      and (not s.buyable or buyable(r,env))
+      and (not (s.reward or s.rep) or not r.live and NS.WikiQuest.rewardMatches(r,s.reward,s.rep))
       and matches(r,term,numeric,words) then
       local show=not zone or (r.zoneKey or "")==zone
       if show then
@@ -712,7 +859,7 @@ local function index(ctx)
         if state=="open" then z.available=z.available+1 end
       end
       if not grouped and show then
-        v.rows[#v.rows+1]=setmetatable({record=r,nameOf=nameOf,level=lv,context=canPreview},rowMeta)
+        v.rows[#v.rows+1]=setmetatable({record=r,nameOf=nameOf,level=lv,context=canPreview,env=env},rowMeta)
       end
       end
     end
@@ -735,22 +882,32 @@ local function index(ctx)
     sortable(ctx,v,"zoneSort")
     v.columns[3].action=nil
   else
-    if s.bands or ctx.variant and ctx.variant:match("^m%d+$") then
+    if localList then
       v.columns={col("Quest",5),col("Level",1),col("Starts",2.6),col("Status",1.65)}
     else
       v.columns={col("Quest",5),col("Level",1),col("Zone",2.6),col("Side",1.4),col("Status",1.65)}
     end
-    sortable(ctx,v,(s.bands or ctx.variant and ctx.variant:match("^m%d+$")) and "localSort" or "questSort")
+    sortable(ctx,v,localList and "localSort" or "questSort")
   end
   v.subtitle=(zone and area and area.." · " or "")..count..
     (not localList and count~=#section.rows and (" of "..#section.rows.." quests") or count==1 and " quest" or " quests")..
     (s.kind and " · "..s.kind or "")..(s.chain==nil and "" or s.chain and " · In a chain" or " · No chain")..
+    (s.buyable and " · Buyable" or "")..
     (s.bands and (" · Level "..level..(low and "" or " ±3").." · Current status") or "")
+  if s.reward then
+    for _,r in ipairs(NS.WikiQuest.REWARDS) do if r.value==s.reward then v.subtitle=v.subtitle.." · "..r.text end end
+  end
+  if s.rep then v.subtitle=v.subtitle.." · "..NS.Rules.factionName(s.rep) end
   if not s.bands and s.lo and s.hi and s.lo>s.hi then v.empty="Minimum level exceeds maximum." end
   if s.bands and zone and #v.rows==0 then v.empty="No matching quests here at level "..level.."." end
-  if s.bands or ctx.variant and ctx.variant:match("^m%d+$") then mapList(ctx,v,zones,zone,level)
+  if mode=="log" then
+    v.subtitle=count..(count==1 and " quest" or " quests").." in your log"
+    if #section.rows==0 then v.empty="No quests in your log." end
+  end
+  if ctx.variant and D then D.zone(ctx,v,ctx.variant,tonumber(ctx.variant:match("^m(%d+)$")))
+  elseif s.bands then mapList(ctx,v,zones,zone,level)
   else preview(ctx,v,section) end
-  if #section.rows==0 then v.empty=section.empty or m.sub or "Quest data unavailable." end
+  if #section.rows==0 and mode~="log" then v.empty=section.empty or m.sub or "Quest data unavailable." end
   return v
 end
 
@@ -758,7 +915,7 @@ local function offers(ctx)
   local v,change=base(ctx,"At my level")
   local s,offers=ctx.state,ctx.model.offers
   local book=offers and offers.book
-  tab(v,"All quests",{kind="quests"})
+  tab(v,"All quests",{kind="quests",tab="all"})
   tab(v,"Zones",function()
     s.returned,s.offer,s.text,s.scroll=true,nil,s.zoneText,s.zoneScroll or 0
     ctx.refresh()
@@ -779,11 +936,14 @@ local function offers(ctx)
         if mode==name then v.subtitle=z.name.." · "..title end
       end
     end
-    v.columns={col("Quest",4),col("Level",1),col("Starts with",2.5),col("Pickup",2.5),
-      col(mode=="earlier" and "Path" or "Requirement",2)}
+    v.columns={col("Quest",4.7),col("Level",.8),col("Starts with",2.2),col("Pickup",2),
+      col(mode=="earlier" and "Path" or "Requirement",1.7)}
+    if mode=="earlier" then v.columns[6]=col("Turn in",2.1) end
     for _,r in ipairs(NS.WikiQuest.offerList(book,z,mode).rows) do
       if matches(r,term,tonumber(term)) then
-        v.rows[#v.rows+1]={label=r.name,cells={tostring(r.level or "?"),r.giver,r.pickup,r.action or r.status},
+        local cells={tostring(r.level or "?"),r.giver,r.pickup,r.action or r.status,r.finish}
+        v.rows[#v.rows+1]={label=r.name,cells=cells,tip=r.name.."\n"..table.concat(cells," · "),
+          cellActions=r.giverLink and {[2]=r.giverLink},
           action={kind="quest",id=r.id}}
       end
     end
@@ -816,6 +976,8 @@ NS.Redesign.register("QuestList",function(ctx)
   if ctx.kind=="questProgress" then
     local v=NS.CompendiumModel.make(ctx)
     local s=ctx.state
+    v.icon="Interface\\Icons\\INV_Misc_Book_09"
+    if ctx.variant=="chains" then NS.CompendiumQuestDiscovery.board(ctx,v) end
     v.filter={value=s.text or "",placeholder=ctx.variant=="chains" and "Find a chain" or "Find a zone",
       change=function(t) s.text,s.scroll=t,0 ctx.refresh() end}
     local found={}
@@ -823,29 +985,16 @@ NS.Redesign.register("QuestList",function(ctx)
       if fold(r.label.." "..table.concat(r.cells or {}," ")):find(fold(s.text or ""),1,true) then found[#found+1]=r end
     end
     v.rows=found
-    if ctx.variant=="chains" and v.columns[7] then
-      -- Keep the full journey in the tooltip, including every intermediate zone.
-      table.remove(v.columns,6)
-      v.columns[1].width,v.columns[2].width=360,240
-      v.columns[3].width,v.columns[6].width=90,185
-      if ctx.small then table.remove(v.columns,5) end
-      for _,r in ipairs(found) do
-        if r.cells[5] then
-          r.tip=(r.tip or r.label).."\n"..r.cells[4].." · "..r.cells[5]
-          table.remove(r.cells,5)
-          if ctx.small then table.remove(r.cells,4) end
-        end
-      end
-    elseif v.columns[8] then
+    if v.columns[8] then
       v.columns[8]=nil
       for _,r in ipairs(found) do
         if r.cells[7] then r.tip=(r.tip or r.label).."\n"..r.cells[7] r.cells[7]=nil end
       end
     end
     sortable(ctx,v,"progressSort")
-    tab(v,"All quests",{kind="quests"})
+    v.tabs=NS.CompendiumQuestTabs(NS.CompendiumQuestDiscovery.zoneKey(NS.WikiQuest.env()))
     tab(v,"Zones",{kind="questProgress",variant="zone"},ctx.variant~="chains")
-    tab(v,"Chains",{kind="questProgress",variant="chains"},ctx.variant=="chains")
+    tab(v,"Endgame chains",{kind="questProgress",variant="chains"},ctx.variant=="chains")
     return v
   end
   return index(ctx)

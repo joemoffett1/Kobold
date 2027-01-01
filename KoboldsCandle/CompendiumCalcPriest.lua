@@ -1,4 +1,4 @@
--- Forever Priest. Talent points from talent.jsonl trait tree 1114.
+-- Forever Priest. Talent points from the client trait tree 1114.
 -- Membership lists are spell_detail.family_mask intersected with each
 -- spell_effect.class_mask. A triggered heal can differ from its parent.
 local NS=KoboldsCandleNS
@@ -8,14 +8,14 @@ local function set(...)
   return t
 end
 local agile=set(17,139,453,527,528,552,585,586,588,589,976,1243,1706,2944,6346,
-  8122,14752,14914,15430,19261,19271,21562,27681,27683,1240826)
+  8122,10060,14752,14914,15286,15430,15473,15487,19261,19271,21562,27681,27683,1240826)
 local fury=set(585,2054,2060,14914)
 local efficient=set(2050,2054,2060,1240720,1240826)
 local twin=set(139,589,2944,17311,19296,15430,1277371,1309595,1240720)
 local healing=set(139,596,2050,2054,2060,2061,1277371)
 local shadow=set(589,2944,8092,17311,1309595)
 local holy=set(585,14914,15430,1240720)
--- Child IDs referenced by the actual rank descriptions in spell_text.jsonl.
+-- Child IDs referenced by the rank descriptions in spell_text.
 local nova={[15237]=23455,[15430]=23458,[15431]=23459,[27799]=27803,[27800]=27804,[27801]=27805}
 local bolts={[402174]={402284,402289},[1240720]={1240727,1240723},[1240721]={1240730,1240724},[1316995]={1316993,1316991}}
 
@@ -96,6 +96,27 @@ local function mindFlay(out,m,r)
     out.coeff and out.coeff.." spell power" or nil}
 end
 
+-- The client specifies healing as a fraction of actual damage. Applying
+-- damage bonuses here would count them twice. Keep the per-hit result
+-- fractional because the server's rounding of small hits is unknown.
+local function embrace(out,x,r)
+  local party=r.effects[1].base_points
+  local self=party*(1+r.effects[2].base_points/100)
+  local damage=x.shadowDamage or 0
+  out.kind="Per ally"
+  if damage>0 then
+    out.numeric,out.total=true,tostring(damage*party/100)
+    out.summary=out.total.." healing per party member · "..(damage*self/100).." for you"
+    out.notes={"Before rounding and overhealing.",party.."% per party member · "..self.."% for you."}
+  else
+    out.total=party.."%"
+    out.summary=party.."% of Shadow damage per party member · "..self.."% for you"
+    out.notes={"Enter actual Shadow damage dealt."}
+  end
+  out.base=out.total
+  out.notes[#out.notes+1]="Use one hit on the afflicted target, including damage bonuses."
+end
+
 NS.CompendiumRules[5]=function(base,id,race,raw)
   local t,m,o={},{},{}
   local mixed=base==15430 or base==1240720
@@ -126,10 +147,20 @@ NS.CompendiumRules[5]=function(base,id,race,raw)
   elseif base==8122 then
     rule(t,"scream","Improved Psychic Scream",136184,2,"-2s cooldown per point",plus("cooldownSec",-2))
   elseif base==8129 then
-    rule(t,"burn","Improved Mana Burn",136031,2,"-0.5s cast per point",plus("castSec",-.5))
+    rule(t,"burn","Improved Mana Burn",136170,2,"-0.5s cast per point",plus("castSec",-.5))
     info("Mana Burn",raw.icon,"Damage equals half the mana actually drained.")
+  elseif base==10060 then
+    info("Power Infusion",raw.icon,"Select a damage or healing spell and turn on Power Infusion under Modifiers.")
+  elseif base==14751 then
+    info("Inner Focus",raw.icon,"Turn on Inner Focus under Modifiers on your next spell to see the free cast.")
+  elseif base==15286 then
+    info("Spirit Tap",136188,"When the afflicted enemy dies, Spirit Tap can increase your Spirit.")
+  elseif base==15473 then
+    info("Shadowform",raw.icon,"Turn on Shadowform under Modifiers on a Shadow spell to preview its reduced cost.")
+  elseif base==15487 then
+    info("Shadow Focus",136126,"Improves your chance to hit. The preview assumes Silence lands.")
   elseif base==17311 then
-    rule(t,"flay","Improved Mind Flay",136213,2,"+10 / 20% per successive tick",plus("flay",10))
+    rule(t,"flay","Improved Mind Flay",136213,2,"+18 / 35% per successive tick",plus("flay",{18,35}))
   elseif base==1240826 then
     rule(t,"twin","Twin Disciplines",135969,5,"+1% per point",plus("priestTwin",1))
     rule(t,"spiritual","Spiritual Healing",136057,3,"+3 / 7 / 10% healing",plus("priestHealing",{3,7,10}))
@@ -172,10 +203,11 @@ NS.CompendiumRules[5]=function(base,id,race,raw)
     rule(t,"dark","Darkness",136223,5,"+2% damage per point",plus("amountPct",2))
     rule(t,"shadowReach","Shadow Reach",136130,2,"+10% range per point",plus("rangePct",10))
     rule(m,"weaving","Shadow Weaving",136123,5,"+2% per active stack",plus("amountPct",2))
-    info("Vampiric Embrace",136230,"Party healing depends on actual Shadow damage dealt.")
+    info("Vampiric Embrace",136230,"Enter the damage dealt on the Vampiric Embrace card to preview party healing.")
   end
-  if raw.school_mask==32 and base~=1277325 then
-    rule(m,"shadowform","Shadowform",136200,1,"-50% mana, +10% Shadow damage",function(mod,n)
+  if raw.school_mask==32 and base~=1277325 and base~=15473 then
+    local effect=shadow[base] and "-50% mana, +10% Shadow damage" or "-50% mana"
+    rule(m,"shadowform","Shadowform",136200,1,effect,function(mod,n)
       add(mod,"costPct",-50*n)
       if shadow[base] then add(mod,"amountPct",10*n) end
     end)
@@ -186,7 +218,7 @@ NS.CompendiumRules[5]=function(base,id,race,raw)
   if agile[base] then
     rule(t,"agility","Mental Agility",132156,3,"-3 / 7 / 10% mana",plus("costPct",{-3,-7,-10}))
   end
-  if base~=1277325 and base~=1277371 then
+  if base~=1277325 and base~=1277371 and base~=14751 then
     rule(m,"focus","Inner Focus",135863,1,"Next cast costs no mana",toggle("free"))
   end
   if healing[base] or shadow[base] or holy[base] or base==19296 or base==1240826 then
@@ -196,6 +228,36 @@ NS.CompendiumRules[5]=function(base,id,race,raw)
   local function adjust(out,x,mods,r)
     if mixed then
       triggered(out,x,mods,r)
+    elseif base==14751 then
+      local cost,crit=r.effects[1].base_points,r.effects[2].base_points
+      out.kind,out.base,out.total="Mana",cost.."%",cost.."%"
+      out.summary="Next spell costs no mana · +"..crit.."% critical chance"
+      out.notes={"Only non-periodic spells that can crit gain critical chance.","Consumed by one cast."}
+    elseif base==10060 then
+      -- Effects 1–2 target the ally, 3–4 target the caster. Do not stack.
+      local amount="+"..r.effects[2].base_points.."%"
+      out.kind,out.base,out.total="Bonus",amount,amount
+      out.summary=amount.." spell damage and healing for you and your target"
+      out.notes={r.costs[1].cost_pct.."% of base mana","Applies to the priest and the target separately."}
+    elseif base==15487 then
+      -- The second duration in spell_text is a distinct interrupt effect.
+      local interrupt=NS.CompendiumSpellData.get(1241057)
+      out.kind="Silence"
+      out.summary=out.total.." silence"
+      if interrupt and interrupt.duration_ms then
+        out.summary=out.summary.." · "..(interrupt.duration_ms/1000).." s interrupt"
+      end
+      out.notes={"Interrupts a spell already being cast."}
+    elseif base==15286 then
+      embrace(out,x,r)
+    elseif base==15473 then
+      local e=r.effects
+      local damage="+"..e[2].base_points.."%"
+      out.kind,out.base,out.total="Shadow",damage,damage
+      out.summary=damage.." Shadow damage · "..e[4].base_points.."% Shadow mana cost · "..e[3].base_points.."% physical damage taken"
+      out.notes={"Cannot cast healing spells in this form.",
+        "+"..e[5].base_points.."% to the critical damage bonus of Shadow spells.",
+        "Costs "..r.costs[1].cost_pct.."% of base mana to enter. Lasts until cancelled."}
     elseif base==1240826 then
       mending(out,x,mods,r)
     elseif base==17311 then
@@ -239,5 +301,5 @@ NS.CompendiumRules[5]=function(base,id,race,raw)
     end
   end
   return {talents=t,modifiers=m,other=o,inputs=mixed and {"sp","heal"} or base==1277325 and {"spirit"}
-    or base==1240826 and {"heal"} or {},adjust=adjust}
+    or base==1240826 and {"heal"} or base==15286 and {"shadowDamage"} or {},adjust=adjust}
 end

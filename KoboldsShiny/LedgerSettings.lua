@@ -117,6 +117,7 @@ end
 -- The window back in the middle of the screen at its first size and scale.
 function NS.resetWindow()
   local w = settings().win
+  w.placement, w.expanded = nil, nil
   w.x, w.y, w.w, w.h, w.scale = nil, nil, math.max(NS.WIN.w, NS.minW()), NS.WIN.h, 1
   local f = NS.frame()
   if f then
@@ -125,8 +126,7 @@ function NS.resetWindow()
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     f:SetSize(w.w, w.h)
   end
-  NS.layout()
-  NS.refresh()
+  if NS.fitWindow then NS.fitWindow() else NS.layout() NS.refresh() end
 end
 
 local function dayText(t)

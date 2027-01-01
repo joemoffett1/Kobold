@@ -11,6 +11,8 @@
 Moved.lua
 Engine.lua
 SharedData.lua
+GearData.lua
+GearVariants.lua
 KoboldsShiny.lua
 Collect.lua
 Sales.lua
@@ -18,7 +20,9 @@ LedgerUI.lua
 Ledger.lua
 LedgerLevel.lua
 LedgerRoute.lua
+LedgerGuide.lua
 LedgerRecipes.lua
+LedgerCatalog.lua
 LedgerSettings.lua
 LedgerExtras.lua
 LedgerPane.lua
@@ -27,6 +31,11 @@ LedgerEntry.lua
 LedgerAH.lua
 LedgerShop.lua
 LedgerDisenchant.lua
+LedgerAuction.lua
+LedgerMarket.lua
+LedgerBuyout.lua
+LedgerReview.lua
 LedgerCrates.lua
 LedgerWrits.lua
+LedgerLive.lua
 LedgerBuy.lua

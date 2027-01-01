@@ -4,7 +4,7 @@ Addons for **WoW Forever**, made to work together. They show and plan; they neve
 
 ## Download
 
-**[Candle](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Candle.zip)** (quests, map, Compendium) · **[Shiny](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Shiny.zip)** (professions, auction prices) · **[Everything](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Everything.zip)** (both)
+**[Candle](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Candle.zip)** (quests, map, Compendium, Dungeon Pointer and Loot Tracker) · **[Shiny](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Shiny.zip)** (professions, auction prices) · **[Everything](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Everything.zip)** (both)
 
 > **Do not use the green Code button.** Its "Download ZIP" gives you `Kobold-main.zip`, which is this page's source and will not load in the game. Use one of the three links above. How to install is [below](#install).
 
@@ -22,6 +22,8 @@ This is an early version. If something looks different in game, the game is righ
 - **The map** shows who gives a quest, where to hand it in and where its objectives are.
 - **Your quests** sit beside the map, sorted by what is ready to hand in, what is left to do here and what is elsewhere.
 - **The zone you are in** is listed under the map: every quest you can take, its monsters, people, items, gathering spots and places.
+- **Dungeon Pointer** estimates your position on supported dungeon maps. Use `/candlepointer` to check its status or `/candlepointer off` to hide it.
+- **Loot Tracker** records runs, personal loot, kills and optional supply costs. Click **Loot** in Candle or type `/kloot` for the log. Left-click the minimap candle for the compact tracker. Shiny or Auctionator can supply prices.
 - **Search** finds a quest, creature, item or place by name.
 - **The Compendium** (`/candle wiki`) is a wiki inside the game: quests, creatures, items and gear, professions, classes and races, dungeons and raids, reputation and PvP.
 
@@ -54,12 +56,12 @@ Neither addon acts for you. Candle never accepts or hands in a quest, and Shiny 
 
 ## Install
 
-**Only want Candle?** Download [Kobold-Candle.zip](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Candle.zip). It includes all eight shared data folders. If you downloaded Everything instead, **skip the `KoboldsShiny` folder**. Keep `KoboldsCandle` and every folder starting with `KoboldDB`. If Shiny is already installed, disable it on the character selection screen.
+**Only want Candle?** Download [Kobold-Candle.zip](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Candle.zip). It includes all eight shared data folders. If you downloaded Everything instead, **skip the `KoboldsShiny` folder**. Keep `KoboldsCandle`, `KoboldsCandleZF` (Dungeon Pointer), `KoboldsLoot` (Loot Tracker) and every folder starting with `KoboldDB`. All three Candle folders go directly in `AddOns`. If Shiny is already installed, disable it on the character selection screen.
 
 | Download | Includes |
 |---|---|
-| [Candle](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Candle.zip) | Quests, maps and the Compendium |
-| [Everything](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Everything.zip) | Candle and Shiny |
+| [Candle](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Candle.zip) | Quests, maps, the Compendium, Dungeon Pointer and Loot Tracker |
+| [Everything](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Everything.zip) | Candle with both extras, plus Shiny |
 | [Shiny](https://github.com/joemoffett1/Kobold/releases/latest/download/Kobold-Shiny.zip) | Professions and auction tools |
 
 1. Quit WoW. Download one of the three ZIPs above. `Kobold-main.zip` from the green Code button is not one of them and will not work.
@@ -108,6 +110,8 @@ in [KoboldsShiny/README.md](KoboldsShiny/README.md).
 
 Nothing leaves your computer. Candle keeps a note of the quests the game shows you, and Shiny of the prices you scan
 and what your profession windows list, in their own saved files, so they can show them to you again.
+
+Loot Tracker saves your history per character. Dungeon Pointer saves local diagnostic logs. Use `/candlepointer log off` to stop logging.
 
 ## Credits and licence
 

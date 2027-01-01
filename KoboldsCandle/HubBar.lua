@@ -380,6 +380,13 @@ end
 -- A crumb pressed: on the map, a step of our map (the window shows that map); on a page, that page (Hub.go)
 function HubBar.pressCrumb(c)
   if not (isTable(c) and c.open) then return false end
+  if c.section then
+    local page=NS.WikiView and NS.WikiView.page
+    local model=page and page.model
+    if not model or c.section~=model.sectionLabel or not model.sectionParent
+      or c.visit~=NS.Wiki.visit() then return false end
+    return NS.Redesign.activate(model.sectionParent)~=false
+  end
   if c.zone and o and o.where == "hub" then
     local host = o.host
     if isTable(host) and isFn(host.openZone) then
@@ -391,7 +398,7 @@ function HubBar.pressCrumb(c)
     return ok == true, why
   end
   if isTable(c.link) and type(c.link.kind) == "string" then
-    return hubCall("go", c.link.kind, c.link.id, c.link.variant) == true
+    return hubCall("go", c.link.kind, c.link.id, c.link.variant, c.link.tab) == true
   end
   return false
 end
@@ -964,6 +971,7 @@ function HubBar.closeFilters()
 end
 
 function HubBar.filterResults(filters, text)
+  if NS.CompendiumSearch.current() then return NS.CompendiumSearch.filter(filters,text) end
   local st, s = o.host.state, o.submitted
   if not (s and st.view == "search" and s.text == st.find) then return end
   text = text or s.text
@@ -1005,6 +1013,10 @@ function HubBar.bookmark()
   -- The results, left for the text they are for. Not when a name offered in the list over them is being opened
   -- (M1-197, origin.draft): the box then holds other words the player typed, and Back returns to those and the list.
   local origin = NS.HubSuggest and NS.HubSuggest.bookmark()
+  local current,scope=NS.CompendiumSearch.current()
+  if current and not (origin and origin.draft and searchText()~=current.query) then
+    return {text=current.query,scope=scope,includeSide=current.includeSide,filters=current.filters}
+  end
   local draft = origin and origin.draft and s and searchText() ~= s.text
   if st and st.view == "search" and s and s.text == st.find and not draft then
     return { text = s.text, scope = s.scope, submitted = s, includeSide = s.includeSide, fromBook = s.fromBook }
@@ -1016,9 +1028,9 @@ end
 
 function HubBar.restore(b)
   if not o then return end
-  o.submitted, o.filters = b.submitted, b.submitted and b.submitted.filters
   local _, focus = call(o.box, "HasFocus")
   if focus then return end
+  o.submitted, o.filters = b.submitted, b.filters or (b.submitted and b.submitted.filters)
   o.restoring = true
   o.sb.sync(b.text)
   o.restoring = nil
@@ -1031,6 +1043,12 @@ function HubBar.restore(b)
   -- words of another visit, through Forward and Back between two results).
   if NS.HubSuggest and NS.HubSuggest.close then NS.HubSuggest.close("restore") end
   if b.origin then NS.HubSuggest.returnTo(b.origin) end
+end
+
+-- An explicit result or a correction is a new visit. Update the shared
+-- search control once, keeping a focused draft intact on every repaint.
+function HubBar.showQuery(text,scope,state)
+  HubBar.restore({text=text,scope=scope,includeSide=state.includeSide,filters=state.filters})
 end
 
 function HubBar.searchScope(text)
@@ -1049,6 +1067,14 @@ end
 function HubBar.setScope(scope, heading)
   local option = NS.SearchKeys.scope(scope)
   if not (o and option) then return end
+  local state,old=NS.CompendiumSearch.current()
+  if state and (heading or state.query==searchText()) then
+    if scope==old then return true end
+    call(o.box,"ClearFocus")
+    if not scope and state.drill and state.drill==state.query then return NS.Hub.back() end
+    return NS.CompendiumSearch.open(state.query,scope,{fromMap=state.fromMap,includeSide=state.includeSide,
+      filters=state.filters,drill=not old and state.query or nil})
+  end
   local st = o.host and o.host.state
   local s = o.submitted
   if heading then
@@ -1097,17 +1123,24 @@ local function buildTypeButton()
     local st = o.host.state
     return st.view == "search" and st.find == searchText() and not NS.HubSuggest.shown() and NS.SearchView
   end
+  local function nativeKey(me,key)
+    local _,focused=call(me,"HasFocus")
+    if focused and not NS.HubSuggest.shown() then
+      return NS.CompendiumSearch.key(key,searchText(),me)
+    end
+  end
   local function browse(me, key)
     local view = NS.WikiView
     local page = view and view.page
-    if not (page and page.kind == "home" and view.shown()) then return false end
+    if not (page and page.model and isFn(page.model.homeKey) and view.shown()) then return false end
     if key ~= "CLEAR" then
       local _, focused = call(me, "HasFocus")
       if not focused or searchText() ~= "" or NS.HubSuggest.shown() then return false end
     end
-    return page:doorKey(key)
+    return page.model.homeKey(key)
   end
   setScript(o.box, "OnArrowPressed", function(me, key)
+    if nativeKey(me,key) then return end
     local sv = results()
     if sv then sv.navigate(key)
     elseif not browse(me, key) then NS.HubSuggest.arrow(key) end
@@ -1115,6 +1148,7 @@ local function buildTypeButton()
   setScript(o.box, "OnTabPressed", function(me) browse(me, "TAB") end)
   setScript(o.box, "OnKeyDown", function(me, key)
     if key == "HOME" or key == "END" or key == "PAGEUP" or key == "PAGEDOWN" then
+      if nativeKey(me,key) then return end
       local sv = results()
       if sv then sv.navigate(key) else browse(me, key) end
     end
@@ -1125,6 +1159,7 @@ local function buildTypeButton()
   if ok and isFn(enter) then
     setScript(o.box, "OnEnterPressed", function(me, ...)
       if NS.HubSuggest.choose() then return end
+      if nativeKey(me,"ENTER") then return end
       if browse(me, "ENTER") then call(me, "ClearFocus") return end
       local sv = results()
       if sv and sv.view.keyboard and sv.view.selected then
@@ -1135,6 +1170,7 @@ local function buildTypeButton()
       local text=searchText()
       call(me,"ClearFocus")
       NS.HubSuggest.close("all results")
+      if text=="" then return end
       return NS.CompendiumSearch.open(text,o.scope)
     end)
   end
@@ -1188,8 +1224,8 @@ function HubBar.build(parent, host)
     return { { text = "Forward" }, { text = rec.on and "Where you came back from." or "Nowhere to go forward to.", colour = C.hubDim } }
   end, Z.sq, Z.sq)
   o.fwd.place("LEFT", o.back.b, "RIGHT", 4, 0)
-  o.questIndex = iconButton(f, "questIndex", "Quest index", function() hubCall("go", "quests") end,
-    { { text = "Quest index" }, { text = "Filter quests across all zones by level, status and rewards.", colour = C.hubDim } })
+  o.questIndex = iconButton(f, "questIndex", "All quests", function() hubCall("go", "quests", nil, nil, "all") end,
+    { { text = "All quests" }, { text = "Filter quests across all zones by level, status and rewards.", colour = C.hubDim } })
   o.questIndex.place("LEFT", o.fwd.b, "RIGHT", Z.near, 0)
   call(o.questIndex.b, "Hide")
 
@@ -1933,7 +1969,7 @@ function HubBar.moreList()
   if not (o and (o.overK or 0) > 0) then return list end
   local over, m, T, tools = o.over, o.model or {}, NS.HubMapTools, o.tools
   if over.questIndex and o.showIndex then
-    list[#list + 1] = { text = "Quest index", pick = function() return hubCall("go", "quests") end }
+    list[#list + 1] = { text = "All quests", pick = function() return hubCall("go", "quests", nil, nil, "all") end }
   end
   -- the note mark's words: lines to read, not to press (More's tooltip has them whole)
   if over.note and tools and (tools.noteText or "") ~= "" then
@@ -2071,6 +2107,20 @@ function HubBar.paint(frame, scopes, env)
     local leaf=m.crumbs[1]
     if leaf.text~="Compendium" and leaf.text~="Browse the Compendium" and leaf.text~=NS.Wiki.TITLE then
       table.insert(m.crumbs,1,{text="Compendium",page=true,open=true,link={kind="home"}})
+    end
+  end
+  if modern and m.where=="page" then
+    local visit=NS.Wiki and isFn(NS.Wiki.visit) and NS.Wiki.visit()
+    local parent=m.crumbs[#m.crumbs]
+    local previous=m.crumbs[#m.crumbs-1]
+    local page=NS.WikiView and NS.WikiView.page
+    local model=page and page.model
+    if parent and parent.text=="Gear Finder" then parent.text="Gear finder" end
+    if previous and parent.text==previous.text.." loot" then parent.text="Loot" end
+    if parent and visit and visit.sectionLabel and parent.text~=visit.sectionLabel then
+      parent.current,parent.section,parent.visit=false,visit.sectionLabel,visit
+      parent.open=model and model.navigationState==visit.redesign and model.sectionParent~=nil or false
+      m.crumbs[#m.crumbs+1]={text=visit.sectionLabel,current=true,page=true,open=false}
     end
   end
   local changed = o.where ~= m.where or (o.model and o.model.box ~= m.box) or modern~=o.warm

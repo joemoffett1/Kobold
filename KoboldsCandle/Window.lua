@@ -4703,6 +4703,7 @@ local function hearHub()
     view = function() return Win.currentView().key end,
     showView = function(key) return Win.showView(key) end,
     openZone = function(key, at) return Win.openZone(key, at) end,
+    ensureZone = Win.ensureZone,
     battleground = function() return w.map and w.map.model and w.map.model.battleground end,
     enterBattleground = function(id)
       local bg = w.map and w.map.model and w.map.model.battleground
@@ -5837,6 +5838,14 @@ local function statusMapLink(bg)
   call(w.status, "SetPoint", "RIGHT", w.coords, "LEFT", -16, 0)
 end
 
+function Win.ensureZone(env)
+  if st.zone == false then
+    local zone = Win.startZone(env or Win.env())
+    if zone then st:start(zone); S().candleZone = zone end
+  end
+  return st.zone
+end
+
 local function paintNow(d)
   -- A hover alone must not re-open a hidden column or lay out a slot. The old panel and the hub use the same news.
   if w.viewShown == "zone" and next(d) == "hover" and next(d, "hover") == nil then
@@ -5846,9 +5855,11 @@ local function paintNow(d)
   end
   local K, Z = Skin(), Win.SIZE
   local env = Win.env()
-  if st.zone == false then
-    local z = Win.startZone(env)
-    if z then st:start(z); S().candleZone = z end
+  -- Opening the book directly does not paint the map. Resolve its default
+  -- zone when we first show the map, so the book never has to build a
+  -- zone's quest list and chain index synchronously just to open a page.
+  if st.zone == false and not (hubApplied and Win.currentView().key == "wiki") then
+    Win.ensureZone(env)
     d = NS.State.all()
   end
   local W, H = size()

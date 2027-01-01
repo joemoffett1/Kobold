@@ -11,7 +11,7 @@ local limits={level=60,combo=5,rage=100,crit=100,energy=65,targets=40,speed=20,s
 local lower={level=1,combo=1,targets=1,speed=.1}
 local channels={[10]=true,[136]=true,[689]=true,[740]=true,[755]=true,[1120]=true,
   [1510]=true,[1949]=true,[5138]=true,[5143]=true,[5740]=true,[12051]=true,
-  [16914]=true,[17311]=true,[1240720]=true}
+  [16914]=true,[17311]=true,[1240720]=true,[1316697]=true}
 local function valid(key,n)
   n=tonumber(n) or defaults[key] or 0
   if n~=n then n=0 end

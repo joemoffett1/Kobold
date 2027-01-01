@@ -10,8 +10,8 @@ local extras={
   {key="bosses",title="Bosses",icon="Interface\\Icons\\INV_Misc_Bone_ElfSkull_01"},
   {key="boards",title="Trade",icon="Interface\\Icons\\INV_Misc_Note_01"},
 }
-function S.options(scope)
-  local opts=SV.options(scope,true)
+function S.options(scope,state)
+  local opts=SV.options(scope,not (state and state.fromMap),state and state.includeSide,state and state.filters)
   opts.redesign,opts.lane=true,"compendium"
   return opts
 end
@@ -40,16 +40,42 @@ function S.recentLines()
   lines[#lines+1]={kind="note",text="Clear recent searches",action="clearRecent"}
   return lines
 end
-function S.open(text,scope)
+local starting,active
+-- A visit owns the query and its filters, never an index, job or decoded rows.
+-- The map searches the character's side until the player explicitly widens it.
+function S.current()
+  local here=NS.Wiki.current()
+  if not here or here.kind~="search" or NS.Hub.where()~="page" then return end
+  local visit=NS.Wiki.visit()
+  if visit and visit.redesign then return visit.redesign,here.id end
+end
+function S.task()
+  local state=S.current()
+  return active and active.state==state and active or nil
+end
+function S.open(text,scope,options)
+  text=NS.State.trim(text or "")
+  if text=="" then return false end
   S.remember(text,scope)
-  if scope=="Quest" and not NS.SearchKeys.hasKey(text) and NS.Compendium.open("quests") then
+  if scope=="Quest" and not tonumber(text) and not NS.SearchKeys.hasKey(text) and NS.Compendium.open("quests",nil,nil,"all") then
     local visit=NS.Wiki.visit()
     visit.redesign=visit.redesign or {}
     visit.redesign.text,visit.redesign.scroll=text,0
     NS.Redesign.refresh()
     return true
   end
-  return NS.Compendium.open("search",scope,text)
+  -- Wiki coalesces identical destinations. A second submission of the
+  -- same query can still change the side or the menu filters in the bar.
+  local state,oldScope=S.current()
+  if options and state and oldScope==scope and state.query==text
+      and (state.includeSide~=options.includeSide or state.filters~=options.filters) then
+    state.includeSide=options.includeSide
+    return S.filter(options.filters)
+  end
+  starting=options or {fromMap=NS.Hub.where()=="hub"}
+  local opened=NS.Compendium.open("search",scope,text)
+  starting=nil
+  return opened
 end
 -- Independent cursors keep a scoped search from decoding every recipe, trainer
 -- and dungeon. Share finished groups between the full page and the palette.
@@ -61,7 +87,8 @@ local function add(list,id,name,detail,action,role)
 end
 local steps={}
 function steps.boards(list)
-  add(list,"writs","Writs and crates","Professions",{kind="writs"})
+  add(list,"writs","Merchant's Favor","Professions",{kind="writs"})
+  list[#list].alias=SV.fold("Writs and crates")
   return true
 end
 function steps.talents(list)
@@ -198,8 +225,9 @@ function S.results(res,partial)
             if roleScore and not SV.score(r.f,q,words) then score=roleScore+0.5 end
           end
         elseif id then
-          if id==r.id then score=-1 end
-        elseif r.f:find(first,1,true) then score=SV.score(r.f,q,words) end
+          if id==r.id or (r.group=="talents" and id==r.spell) then score=-1 end
+        elseif r.f:find(first,1,true) then score=SV.score(r.f,q,words)
+        elseif r.alias and r.alias:find(first,1,true) then score=SV.score(r.alias,q,words) end
         if score then
           local g=r.group
           local row=copy(r)
@@ -240,7 +268,7 @@ function S.destination(g,r,detail,side)
   if r.action then return r.action,r.detail end
   if g=="people" then
     local label=person(r,side)
-    return {kind="creature",id=r.id},r.title or label..(detail and detail~="" and "  "..detail or "")
+    return {kind="creature",id=r.id},r.reason or r.title or label..(detail and detail~="" and "  "..detail or "")
   end
   if g=="zones" or g=="dungeons" or g=="bgs" then
     local kind,id=SV.zonePage(r.key)
@@ -429,6 +457,94 @@ local function preview(row,env,small)
   end
   return {title=row.label,icon=row.icon,key=row.key,lines=lines,cast=a.kind=="spell"}
 end
+-- The window and the page filter both drive the same pooled list. The
+-- caller only forwards keys from its focused field, never from the game.
+function S.key(key,text,box)
+  local task=S.task()
+  if not task or not task.res or text~=task.q then return end
+  local p=NS.WikiView.built.redesign
+  local model=p.model
+  if not model or model.navigationState~=task.state then return end
+  local rows=model.rows
+  local at=p.cursor or p.view.first
+  if not rows[at] then return end
+  if key=="ENTER" then
+    if not p.cursor or not (task.keyboard or rows[at].selected) then return end
+    box:ClearFocus()
+    NS.Redesign.activate(rows[at].action)
+    return true
+  end
+  if key=="UP" then at=at-1
+  elseif key=="DOWN" then at=at+(p.cursor and 1 or 0)
+  elseif key=="HOME" then at=1
+  elseif key=="END" then at=#rows
+  elseif key=="PAGEUP" then at=at-p.view.visible
+  elseif key=="PAGEDOWN" then at=at+p.view.visible
+  else return end
+  at=math.max(1,math.min(at,#rows))
+  local step=(key=="UP" or key=="END" or key=="PAGEUP") and -1 or 1
+  while rows[at] and not rows[at].action do at=at+step end
+  if not rows[at] then return end
+  task.keyboard=true
+  p:Remember(at)
+  p:ScrollTo(math.max(at-p.view.visible,math.min(at-1,p.view.first-1))*p.rowHeight,true)
+  if model.onCursor then model.onCursor(rows[at]) end
+  return true
+end
+
+function S.filter(filters,text)
+  local state,scope=S.current()
+  if not state then return end
+  if text and text~=state.query then
+    return S.open(text,scope,{fromMap=state.fromMap,includeSide=state.includeSide,filters=filters})
+  end
+  if filters and not state.filters then state.beforeFilter=state.scroll end
+  state.scroll=not filters and state.beforeFilter or 0
+  state.filters,state.pick,state.shellCursor,state.group=filters,nil,nil,nil
+  NS.HubBar.showQuery(state.query,scope,state)
+  active=nil
+  NS.Redesign.refresh()
+  return true
+end
+
+-- Keep menu filters independent of quoted tokens. Removing one token never
+-- serializes the other tokens, so player-entered names keep their spelling.
+local function filterTabs(model,res,state)
+  local filters=state.filters or {}
+  local function menu(key,title)
+    local index=#model.tabs+1
+    model.tabs[index]={label=filters[key] or title,active=filters[key]~=nil,action=function()
+      local options={}
+      if key=="typed" then
+        local q=res.phrase or res.text
+        for _,tok in ipairs(res.toks) do
+          local label,words=NS.SearchKeys.chipText(tok)
+          local cleaned=NS.State.trim(NS.State.trim(q:sub(1,tok.first-1)).." "..NS.State.trim(q:sub(tok.last+1)))
+          options[#options+1]={text="Remove "..label.." "..words,pick=function() return S.filter(state.filters,cleaned) end}
+        end
+      else
+        local function choice(value)
+          options[#options+1]={text=value or title,cur=value==filters[key],pick=function()
+            local nextFilters=copy(filters)
+            nextFilters[key]=value
+            return S.filter((nextFilters.zone or nextFilters.level) and nextFilters or nil)
+          end}
+        end
+        choice()
+        local values=key=="zone" and NS.SearchKeys.values("zone")
+          or {"1-10","11-20","16-20","21-30","31-40","41-50","51-60","61-70"}
+        for _,v in ipairs(values) do choice(v) end
+      end
+      local anchor=NS.WikiView.built.redesign.tabs[index].button
+      return NS.HubBar.menuOpen({menu="filters",text=title,options=options,anchor=anchor})
+    end}
+  end
+  menu("zone","All zones")
+  menu("level","Any level")
+  if res.toks then menu("typed","Typed filters ("..#res.toks..")") end
+  if state.filters then model.tabs[#model.tabs+1]={label="Clear filters",action=function() S.filter(nil) end} end
+end
+
 function S.model(res,env,ctx)
   local state=ctx.state
   local model={title="Search",icon="Interface\\Icons\\INV_Misc_Spyglass_03",rows={},tabs={},
@@ -436,7 +552,8 @@ function S.model(res,env,ctx)
     columns={{label="Name",width=4.45},{label="Kind",width=1.6},{label="Details",width=3.4},{label="Lvl",width=1}},
     filter={value=state.query or "",placeholder="Name or ID",change=function(text)
       state.query,state.group,state.scroll,state.limit=text,nil,0,nil
-      state.pick,state.sort,state.reverse=nil,nil,nil
+      state.pick,state.shellCursor,state.sort,state.reverse=nil,nil,nil,nil
+      if S.current()==state then NS.HubBar.showQuery(text,ctx.id,state) end
       ctx.refresh()
     end}}
   if not res then model.empty="Searching..." return model end
@@ -478,7 +595,7 @@ function S.model(res,env,ctx)
   local function tab(label,key,count)
     model.tabs[#model.tabs+1]={label=label,count=count,active=state.group==key,action=function()
       state.group,state.scroll,state.limit=key,0,nil
-      state.pick=nil
+      state.pick,state.shellCursor=nil,nil
       ctx.refresh()
     end}
   end
@@ -487,15 +604,31 @@ function S.model(res,env,ctx)
     local n=res.listed[g.key] or 0
     if n>0 then countAll,kinds=countAll+n,kinds+1 end
   end
-  if countAll==0 and res.miss and #(res.miss.alts or {})>0 then
-    model.subtitle="No exact matches"
-    model.columns={{label="Closest names",width=4},{label="Matches",width=1}}
-    for _,alt in ipairs(res.miss.alts) do
-      model.rows[#model.rows+1]={label=alt.text,cells={alt.count},action=function() S.open(alt.query,ctx.id) end}
+  tab("All",nil,countAll)
+  if countAll==0 then
+    model.columns={{label="Suggestions",width=4},{label="Matches",width=1}}
+    for _,line in ipairs(SV.missLines(res,env)) do
+      local row={label=line.text,cells={line.right or ""}}
+      if line.kind=="miss" then model.subtitle=line.text
+      else
+        if line.kind=="alt" or line.action=="typed.clear" then
+          row.action=function() return S.open(line.query,ctx.id,state) end
+        elseif line.action=="filters.clear" then
+          row.action=function()
+            if ctx.id then return S.open(state.query,nil,{fromMap=state.fromMap}) end
+            return S.filter(nil)
+          end
+        elseif line.action=="list.notInGame" then row.action=function() NS.Settings.open(line.action) end
+        elseif line.action=="side" then row.action=function()
+          state.includeSide=not state.includeSide or nil
+          return S.filter(state.filters)
+        end end
+        model.rows[#model.rows+1]=row
+      end
     end
+    filterTabs(model,res,state)
     return model
   end
-  tab("All",nil,countAll)
   if (res.listed.quests or 0)>0 and not NS.SearchKeys.hasKey(model.title) and not tonumber(model.title) then
     model.tabs[#model.tabs+1]={label="All quests",action=function() return S.open(model.title,"Quest") end}
   end
@@ -554,26 +687,30 @@ function S.model(res,env,ctx)
   end)
   for i=#model.rows,limit+1,-1 do model.rows[i]=nil end
   if total>limit then model.rows[#model.rows+1]={label="Show more results",action=function() state.limit=limit+100 ctx.refresh() end} end
+  -- Opening a result remembers its key in the shell before navigation.
+  -- A left-click skips the preview callback, so restore that key first.
+  local target=state.shellCursor and state.shellQuery==model.cursorKey and state.shellTarget or state.pick
   local selected=model.rows[1]
-  for _,r in ipairs(model.rows) do if r.key and r.key==state.pick then selected=r break end end
+  for _,r in ipairs(model.rows) do if r.key and r.key==target then selected=r break end end
   if selected and selected.key then
+    state.pick=selected.key
     selected.selected=true
     model.detail=preview(selected,env,ctx.small)
   end
   model.subtitle=total..(total==1 and " result" or " results").." · "..kinds..(kinds==1 and " kind" or " kinds")..
     (total>0 and " · Right-click to preview" or "")
   model.empty="No matches. Try another name or ID."
+  filterTabs(model,res,state)
   return model
 end
-local active
 local function begin(ctx,q)
   local env=NS.env and NS.env() or {}
-  local task={state=ctx.state,q=q,env=env}
+  local task={state=ctx.state,q=q,env=env,visibility=SV.suggestKey(env)}
   active=task
   local function slice()
     if not SV.ready(env.side) then SV.step(env.side)
     else
-      task.job=task.job or SV.start(q,env,S.options(ctx.id))
+      task.job=task.job or SV.start(q,env,S.options(ctx.id,ctx.state))
       if task.job.res.building then task.job=nil
       elseif task.job.done or task.job:step() then
         local raw=task.job.res
@@ -588,7 +725,7 @@ local function begin(ctx,q)
   end
   local function step()
     if task~=active then return end
-    if NS.Wiki.visit()~=task.visit then active=nil return end
+    if NS.Wiki.visit()~=task.visit or not NS.WikiView.shown() then active=nil return end
     local ok,res=pcall(slice)
     if not ok then
       if NS.caught then NS.caught("Compendium search",res) end
@@ -607,8 +744,25 @@ end
 NS.Redesign.register("Search",function(ctx)
   local state=ctx.state
   local q=state.query or ctx.variant or ""
+  if not state.query then
+    if starting then
+      state.fromMap,state.includeSide,state.filters=starting.fromMap,starting.includeSide,starting.filters
+      state.drill=starting.drill
+    end
+    NS.HubBar.showQuery(q,ctx.id,state)
+  end
   state.query=q
   if q=="" then active=nil return S.model({short=true},{},ctx) end
   if not active or active.state~=state or active.q~=q then begin(ctx,q) end
   return S.model(active.res,active.env,ctx)
 end)
+
+-- The dropdown and the full page have separate search jobs. Retire a
+-- loaded result when the log or visibility settings change under it.
+function S.refreshVisibility()
+  if not active or not S.task() or not NS.WikiView.shown() then return end
+  if active.visibility~=SV.suggestKey(NS.env()) then
+    active=nil
+    NS.Redesign.refresh()
+  end
+end

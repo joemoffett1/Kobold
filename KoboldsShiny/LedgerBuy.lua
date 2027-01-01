@@ -276,6 +276,7 @@ end
 -- Does Kobold know the item (a recipe makes or uses it, or one of its other pages prices it)? Only those are saved.
 function NS.buyKnows(item)
   if slotOf(item) then return true end
+  if NS.deCanPrice and NS.deCanPrice(item) then return true end
   if not known then
     known = {}
     if isFn(KoboldsShiny_QuickItems) then
@@ -1032,7 +1033,7 @@ local function readItems(itemKey)
   if not (A and isFn(A.GetNumItemSearchResults) and isFn(A.GetItemSearchResultInfo)) then return nil end
   local ok, n = pcall(A.GetNumItemSearchResults, itemKey)
   n = ok and tonumber(n) or 0
-  local lines = {}
+  local lines, groups = {}, nil
   for i = 1, n do
     local ok2, r = pcall(A.GetItemSearchResultInfo, itemKey, i)
     local qty = ok2 and isTable(r) and tonumber(r.quantity) or 0
@@ -1042,14 +1043,15 @@ local function readItems(itemKey)
     -- not seen in game (an item one seller listed several times)
     if qty > 0 and tonumber(r.buyoutAmount) and r.buyoutAmount > 0 then
       lines[#lines + 1] = { r.buyoutAmount, qty }
+      if KoboldsShinyVariants then groups = KoboldsShinyVariants.search(groups, itemKey, r) end
     end
   end
-  local full = n == 0
-  if not full and isFn(A.HasFullItemSearchResults) then
+  local full = false
+  if isFn(A.HasFullItemSearchResults) then
     local ok3, f = pcall(A.HasFullItemSearchResults, itemKey)
     full = ok3 and f and true or false
   end
-  return lines, full
+  return lines, full, groups
 end
 
 local update, screenItem   -- defined below
@@ -1081,6 +1083,9 @@ end
 -- The client has results for an item the player opened: keep them, save them as the item's reading, repaint.
 local function onResults(kind, itemID, key)
   if type(itemID) ~= "number" or itemID <= 0 then return end
+  -- A buyout review verifies and saves its own key. Its answers do not
+  -- belong to the Blizzard Buy panel underneath it.
+  if kind == "item" and NS.auction and NS.auction.reviewing and NS.auction.reviewing(key) then return end
   if busy() then
     -- A Kobold scan's results are its own, and nothing tells them from a search of the player's: the panel stops
     -- showing an item (the one opened before the scan is not the one on screen any more) and says so.
@@ -1092,13 +1097,17 @@ local function onResults(kind, itemID, key)
     return
   end
   if scansAnswer(itemID) then return end
-  local lines, full
-  if kind == "commodity" then lines, full = readCommodity(itemID) else lines, full = readItems(key) end
+  local lines, full, groups
+  if kind == "commodity" then lines, full = readCommodity(itemID) else lines, full, groups = readItems(key) end
   if not lines then return end
   local clean, listed = cleanLines(lines)
   local saved = false
-  if NS.buyKnows(itemID) and isFn(KoboldsShinyScan_SaveLadder) and maySave(kind, itemID, listed, full) then
-    local ok, did, changed = pcall(KoboldsShinyScan_SaveLadder, itemID, clean)
+  -- A complete gear search is authoritative for its key, even if the last copy sold.
+  -- Partial pages must not replace a full ladder or provide phantom stock.
+  local gear = kind == "item" and NS.deCanPrice and NS.deCanPrice(itemID)
+  local accept = (gear and full) or (not gear and maySave(kind, itemID, listed, full))
+  if NS.buyKnows(itemID) and isFn(KoboldsShinyScan_SaveLadder) and accept then
+    local ok, did, changed = pcall(KoboldsShinyScan_SaveLadder, itemID, clean, groups, key)
     saved = ok and did == true
     if saved and changed == true then
       NS.bump()   -- every page of Kobold prices the item from these lines now
@@ -1108,10 +1117,15 @@ local function onResults(kind, itemID, key)
   -- Results for another item than the one Blizzard's buy screen shows (another addon's search, a late answer)
   -- are a reading, saved above, but not what the player is looking at. Where the screen's item cannot be read
   -- every result counts as the item on screen, as before.
-  local on = screenItem()
+  local on, _, suffix = screenItem()
   if on ~= nil and on ~= itemID then return end
+  local askedSuffix = key and tonumber(key.itemSuffix) or 0
+  if suffix and suffix ~= askedSuffix then return end
   stamp = stamp + 1
-  cur = { item = itemID, kind = kind, lines = clean, listed = listed, full = full, stamp = stamp, saved = saved }
+  local variant = groups and next(groups)
+  if variant and next(groups, variant) then variant = nil end
+  cur = { item = itemID, kind = kind, lines = clean, listed = listed, full = full, stamp = stamp, saved = saved,
+    suffix = askedSuffix, variant = variant, roll = variant and groups[variant] }
   update()
 end
 
@@ -1192,7 +1206,7 @@ local function idFrom(o)
   end
   if isFn(o.GetItemKey) then
     local ok, k = pcall(o.GetItemKey, o)
-    if ok and isTable(k) and type(k.itemID) == "number" and k.itemID > 0 then return k.itemID, "GetItemKey" end
+    if ok and isTable(k) and type(k.itemID) == "number" and k.itemID > 0 then return k.itemID, "GetItemKey", tonumber(k.itemSuffix) end
   end
   return nil
 end
@@ -1206,8 +1220,8 @@ function screenItem()
   if not isTable(f) then return nil end
   local d = isTable(f.BuyDisplay) and f.BuyDisplay or nil
   for _, c in ipairs({ { d, ".BuyDisplay" }, { f, "" }, { d and d.ItemDisplay, ".BuyDisplay.ItemDisplay" }, { f.ItemDisplay, ".ItemDisplay" } }) do
-    local id, by = idFrom(c[1])
-    if id then return id, name .. c[2] .. ":" .. by .. "()" end
+    local id, by, suffix = idFrom(c[1])
+    if id then return id, name .. c[2] .. ":" .. by .. "()", suffix end
   end
   return nil
 end
@@ -2127,7 +2141,12 @@ end
 -- Shows, hides and repaints the helper for what the player is looking at. force = true: paint even when nothing
 -- it depends on moved.
 function update(force)
-  if not wanted() then
+  local want = wanted()
+  if NS.auction and NS.auction.showBuy then
+    local read = want and cur.kind == "item" and viewing() == "item" and not busy() and cur
+    NS.auction.showBuy(read, ahFrame())
+  end
+  if not want then
     hideSide()
     hidePage()
     lastSig, pgSig = nil, nil

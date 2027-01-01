@@ -96,6 +96,10 @@ end
 
 -- ---- saved state ---------------------------------------------------------------------------------------------
 
+local function targetKey(id, variant)
+  return "de:" .. id .. (variant and (":" .. variant) or "")
+end
+
 local function store()
   local S = NS.settings()
   if type(S.shop) ~= "table" then S.shop = {} end
@@ -139,12 +143,53 @@ function NS.shopLearnWarning(blocked)
   return "Learn " .. table.concat(names, ", ") .. " first"
 end
 
+-- Apply a base-item selection in one refresh. Shrinking it removes only
+-- suffixes added by that selection. Keep separate, manually edited targets.
+local function setGear(sh,id,targets,grouped)
+  if not id or id<=0 or #targets==0 then return nil,"Invalid gear target." end
+  if NS.noDisenchant[id] then return nil,"This item cannot be disenchanted." end
+  local list,byKey=sh.entries,{}
+  for _,t in ipairs(targets) do
+    if t.variant=="?" then return nil,"Scan AH to identify this item's suffix." end
+    local n,limit=whole(t.n or 1),tonumber(t.limit)
+    if not n or not limit or limit<=0 then return nil,"Invalid gear target." end
+    byKey[targetKey(id,t.variant)]={kind="disenchant",id=id,n=n,limit=limit,variant=t.variant,name=t.name,grouped=grouped}
+  end
+  local index
+  for i=#list,1,-1 do
+    local e=list[i]
+    if e.kind=="disenchant" and e.id==id then
+      local key=targetKey(id,e.variant)
+      if byKey[key] then
+        list[i],byKey[key],sh.done[key],index=byKey[key],nil,nil,i
+      elseif grouped and e.grouped then
+        table.remove(list,i)
+        sh.done[key]=nil
+        if index then index=index-1 end
+      end
+    end
+  end
+  for _,t in ipairs(targets) do
+    local key=targetKey(id,t.variant)
+    if byKey[key] then
+      index=#list+1
+      list[index],byKey[key],sh.done[key]=byKey[key],nil,nil
+    end
+  end
+  changed()
+  return index
+end
+function NS.shopSetGear(id,targets)
+  return setGear(store(),id,targets,true)
+end
+
 -- Returns the last successful entry's index and any warning about skipped recipes.
 --   { kind = "recipe", id = <spell id>, n = }            (prof is filled in)
 --   { kind = "step", id = <spell id>, n = , from = , to = }
 --   { kind = "route", prof = , from = , to = }           (prof: the one on screen; range: the plan's, when left out)
 --   { kind = "favs", n = , split = true | nil }
 --   { kind = "item", id = <item id>, n = }
+--   { kind = "disenchant", id = <item id>, n =, limit = }  fixed target from the auction Inspector
 -- The same recipe, step or item again adds to its quantity; a route of the same profession replaces the earlier one.
 function NS.shopAdd(e)
   if type(e) ~= "table" then return nil, "nothing to add" end
@@ -204,6 +249,8 @@ function NS.shopAdd(e)
       end
     end
     list[#list + 1] = { kind = "favs", n = n }
+  elseif e.kind == "disenchant" then
+    return setGear(sh,tonumber(e.id),{e})
   elseif e.kind == "item" then
     local id = tonumber(e.id)
     if not id or id <= 0 then return nil, "no item id" end
@@ -240,6 +287,7 @@ function NS.shopSetQty(index, n)
   if not n or n ~= n then return false end
   if n < 0.5 then return NS.shopRemove(index) end
   e.n = whole(n)
+  if e.kind=="disenchant" then e.grouped=nil end
   changed()
   return true
 end
@@ -251,7 +299,7 @@ function NS.shopClear()
 end
 
 function NS.shopTick(itemID, on)
-  itemID = tonumber(itemID)
+  if type(itemID) ~= "string" or not itemID:match("^de:%d+") then itemID = tonumber(itemID) end
   if not itemID then return false end
   store().done[itemID] = on and true or nil
   changed()
@@ -342,8 +390,8 @@ local function routeOf(e)
   return liveRoute(e, e.from, e.to)
 end
 
-local function buildList(restore)   -- restore: contexts whose set of declined recipes has to be put back: { ctx, ban }
-  local sh, db, S = store(), NS.data(), NS.settings()
+local function buildList(restore, preview, planCtx)   -- restore: contexts whose set of declined recipes has to be put back
+  local sh, db, S = preview or store(), NS.data(), NS.settings()
   local need, order = {}, {}   -- [item] = record, and the items in the order they were first needed
   local wants = {}             -- one per entry: { index, entry, kind, label, n, problem, recipe, item, done }
 
@@ -378,6 +426,7 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
     return max(rec.need, rec.stock or 0)
   end
   local function ctxOf(prof)
+    if planCtx then return planCtx end
     local c = NS.state(prof)
     return c and c.ctx or nil
   end
@@ -496,6 +545,17 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
       w.recipes = k
       w.label = "Favourites" .. (k > 0 and ("  (" .. k .. (k == 1 and " recipe)" or " recipes)")) or "")
       if k == 0 then w.problem = "no favourites yet" end
+    elseif e.kind == "disenchant" then
+      w.item, w.label = e.id, e.name or (e.variant and KoboldsShinyVariants.label(e.id, e.variant)) or NS.itemName(e.id)
+      if NS.noDisenchant[e.id] then
+        w.problem = "Cannot be disenchanted. Remove this target."
+      else
+        -- A fixed AH purchase is separate from ordinary crafting needs, inventory and vendor offers.
+        local key = targetKey(e.id, e.variant)
+        order[#order + 1] = key
+        need[key] = { item = e.id, how = "buy", bags = 0, need = e.n, entries = { i },
+          ctx = ctxOf("Enchanting"), limit = e.limit, tickKey = key, variant = e.variant, searchName = e.name, name = w.label }
+      end
     elseif e.kind == "item" then
       local m = db.maker[e.id]
       w.item, w.label = e.id, NS.itemName(e.id)
@@ -543,10 +603,13 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
 
   local out = { wants = wants, warning = NS.shopLearnWarning(blocked), buy = {}, make = {}, have = {}, cost = 0, vendorCost = 0, ahCost = 0, left = 0,
     nBuy = 0, nLeft = 0, nShort = 0, nNoPrice = 0, nMake = 0, nMakeLeft = 0 }
-  for _, item in ipairs(order) do
-    local rec = need[item]
+  for _, key in ipairs(order) do
+    local rec = need[key]
+    local item = rec.item
     local units = ceil(needOf(rec) - 1e-9)
-    local line = { item = item, need = units, bags = rec.bags or 0, entries = rec.entries, ticked = sh.done[item] == true, part = rec.part or false }
+    local tickKey = rec.tickKey or item
+    local line = { item = item, need = units, bags = rec.bags or 0, entries = rec.entries, ticked = sh.done[tickKey] == true, part = rec.part or false,
+      tickKey = tickKey, variant = rec.variant, name = rec.name, searchName = rec.searchName }
     if rec.how == "have" then
       out.have[#out.have + 1] = line
     elseif rec.how == "make" then
@@ -561,11 +624,34 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
       local ctx = rec.ctx
       line.toBuy = max(0, units - line.bags)
       if ctx then
-        local p = ctx.part(item)
-        local stat
-        if p then stat = p.buy else stat = ctx.matCost(item).c end
-        local sup = ctx.supplyOf(item, stat)
         local L = ctx.ladder(item)
+        local sup
+        if rec.limit then
+          sup, line.limit = { steps = {} }, rec.limit
+          local house = KoboldsShinyHouse and KoboldsShinyHouse.peek(KoboldsShinyDB.realms)
+          local rolls = KoboldsShinyVariants and KoboldsShinyVariants.prices(house, item)
+          local minimum = house and house.deMin and house.deMin[item]
+          if rolls then
+            local roll = rolls[rec.variant]
+            L = roll and NS.E.parseLadder(roll.price) or nil
+            line.link, minimum = roll and roll.link, roll and roll.minimum
+            if rec.variant and not roll then L = { total = 0, tiers = {} } end
+          elseif rec.variant and rec.variant ~= "?" then
+            L = nil -- an unsplit price cannot supply an order for a particular roll
+          end
+          if minimum or (L and #L.tiers == 1 and L.tiers[1][2] < L.total) then
+            line.minimum, L = true, nil
+          end
+          for _, tier in ipairs(L and L.tiers or {}) do
+            if tier[1] > rec.limit then break end
+            sup.steps[#sup.steps + 1] = tier
+          end
+        else
+          local p = ctx.part(item)
+          local stat
+          if p then stat = p.buy else stat = ctx.matCost(item).c end
+          sup = ctx.supplyOf(item, stat)
+        end
         line.listed, line.day = L and L.total or nil, L and L.day or nil
         line.scanned = L ~= nil
         line.vendor = sup.after   -- a vendor's unit price: any quantity at that price
@@ -603,6 +689,13 @@ local function buildList(restore)   -- restore: contexts whose set of declined r
   end
   out.ahCost = out.cost - out.vendorCost
   return out
+end
+
+-- Give Level the same part expansion, bag deductions and tier walk as Add step / Add route.
+-- Only step entries are accepted here. No saved targets, ticks or route decisions change.
+function NS.shopPreview(ctx, steps)
+  for _, step in ipairs(steps) do assert(step.kind == "step", "expected plan step") end
+  return buildList({}, { entries = steps, done = {} }, ctx)
 end
 
 -- The sets of declined recipes a route entry changed are put back whether the list was built or building it
@@ -720,7 +813,7 @@ end
 
 -- ---- lines for the screen ------------------------------------------------------------------------------------
 
-local KIND_WORD = { recipe = "crafts", step = "route step", route = "whole route", favs = "of each", item = "units" }
+local KIND_WORD = { recipe = "crafts", step = "route step", route = "whole route", favs = "of each", item = "units", disenchant = "disenchant" }
 
 local function age(day)
   if not day or not NS.DAY_ZERO or type(time) ~= "function" then return nil end
@@ -755,7 +848,7 @@ end
 function NS.shopSorted() return sortKey, sortDesc end
 
 local BUY_VALUE = {
-  name = function(b) return string.lower(NS.itemName(b.item) or "") end,
+  name = function(b) return string.lower(b.name or NS.itemName(b.item) or "") end,
   tobuy = function(b) return b.toBuy or 0 end,
   bags = function(b) return b.bags or 0 end,
   upto = function(b) return b.payUpTo or -1 end,
@@ -840,6 +933,9 @@ function NS.shopRows()
         or "A route step as it was planned when you added it.")
       or (e.kind == "favs" and "Every favourite recipe, this many crafts of each." or (e.kind == "item" and "This many of one item." or "This many crafts of one recipe."))),
       gold .. "Right-click|r to change the quantity or remove it." }
+    if e.kind == "disenchant" then
+      tip[1] = "Gear for disenchanting. Uses recorded buyouts up to the maximum when added. Recheck the Inspector before buying."
+    end
     if w.blocked then tip[#tip + 1] = red .. w.problem .. "|r" end
     local shown = w.item and e.kind ~= "favs" and itemText(w.item, w.label) or w.label
     local icon = nil
@@ -864,12 +960,14 @@ function NS.shopRows()
       c1 = dim .. "pay up to|r", c2 = gold .. money(list.left) .. "|r", right = dim .. "where|r", section = "shopbuy", shopSection = "buy", shopHead = true, wide = true,
       cells = { "Item", "To buy", "In bags", "Pay up to", "Cost" } }
     local function buyRow(b)
-      local name = itemText(b.item)
+      local name = itemText(b.item, b.name)
       local left = "   " .. b.toBuy .. "x " .. name
       if b.bags > 0 then left = left .. dim .. "  have " .. b.bags .. " of " .. b.need .. (b.toBuy == 0 and ", enough" or "") .. "|r" end
       local flag = ""
       if b.toBuy > 0 then
-        if b.noPrice then
+        if b.minimum then
+          flag = dim .. "  minimum only|r"
+        elseif b.noPrice then
           flag = red .. "  no price: scan it|r"
         elseif (b.short or 0) > 0 then
           flag = red .. "  only " .. (b.toBuy - b.short) .. " listed|r"
@@ -890,17 +988,19 @@ function NS.shopRows()
       if (b.short or 0) > 0 and not b.noPrice and b.toBuy > 0 then
         tip[#tip + 1] = red .. b.short .. " more than were listed at the last scan: they are not in the cost.|r"
       end
-      if b.noPrice then tip[#tip + 1] = red .. "Never scanned and no vendor known: scan the shopping list at the auction house.|r" end
+      if b.minimum then tip[#tip + 1] = gold .. "Only a minimum is known. Use Scan AH for per-copy prices.|r"
+      elseif b.noPrice then tip[#tip + 1] = red .. "No matching prices. Scan the auction house again.|r" end
       if b.listed then tip[#tip + 1] = dim .. b.listed .. " listed at the last scan" .. (age(b.day) and (", " .. age(b.day)) or "") .. ".|r" end
       tip[#tip + 1] = "Needed " .. b.need .. ", in your bags and bank " .. b.bags .. "."
       tip[#tip + 1] = dim .. "For: " .. names(list, b.entries) .. "|r"
       tip[#tip + 1] = b.ticked and "Click to put it back on the list." or "Click when you have bought it. Shift-click to link it."
       tip[#tip + 1] = gold .. "Right-click for choices|r: Have it, search the auction house."
       local row = { left = left .. flag, c1 = b.toBuy > 0 and upTo or "", c2 = cost, right = dim .. b.how .. "|r",
-        item = b.item, haveItem = b.item, shopSection = "buy", shopItem = b.item, shopLine = b, tick = b.ticked, dim = b.ticked or nil, menu = true, tip = tip,
+        item = b.item, haveItem = b.item, shopSection = "buy", shopItem = b.tickKey or b.item, shopLine = b, tick = b.ticked, dim = b.ticked or nil, menu = true, tip = tip,
+        link = b.link, variant = b.variant, searchName = b.searchName,
         cells = { name, tostring(b.toBuy), tostring(b.bags), b.toBuy > 0 and upTo or "", cost } }
       row.cols = { "", name .. flag, tostring(b.toBuy), tostring(b.bags), b.toBuy > 0 and upTo or "", cost, "  " .. dim .. b.how .. "|r", "" }
-      row.shopMenu = { { check = true, checked = b.ticked, text = "Bought", func = function() NS.shopTick(b.item, not b.ticked) end } }
+      row.shopMenu = { { check = true, checked = b.ticked, text = "Bought", func = function() NS.shopTick(row.shopItem, not b.ticked) end } }
       row.action = tickAction(row)
       if b.ticked then   -- dimmed: plain grey text, no colours of its own
         row.left, row.c1, row.c2 = dim .. plain(row.left) .. "|r", dim .. plain(row.c1) .. "|r", dim .. plain(row.c2) .. "|r"
@@ -1135,7 +1235,7 @@ local function dress(t)
       if not find then
         find = UI.button(b, "Search", 50, function()
           local r = rawget(b, "row")
-          if r and r.item then NS.searchAH(r.item) end
+          if r and r.item then NS.searchAH(r.item, r.searchName) end
         end, { "Search", "Shows this item's listings on the auction house's Buy page. Nothing is bought." }, true)   -- in its own column: exactly 50
         b.shopFind = find
       end

@@ -7,12 +7,12 @@ local function set(...)
   for _,id in ipairs({...}) do ids[id]=true end
   return ids
 end
-local affliction=set(172,603,689,702,704,980,1120,1714,5138,5782,6789,18879,440892)
+local affliction=set(172,603,689,702,704,980,1120,1714,5138,5782,6789,18223,18879,440892,1316697)
 local destruction=set(348,686,1949,5676,5740,6353,18867,1293812,1293818)
-local shadow=set(172,603,686,689,980,1120,6789,18867,18879)
+local shadow=set(172,603,686,689,980,1120,6789,18867,18879,1316697)
 local fire=set(348,1949,5676,5740,6353,1293812,1293818)
 local bane=set(348,686,6353,1293812)
-local nightfall=set(172,689,1120)
+local nightfall=set(172,689,1120,1316697)
 local utility={
   [126]="Scout through a fragile summoned eye.",[132]="Grant a friendly target invisibility detection.",
   [698]="Two party members must assist with the summon.",
@@ -26,7 +26,12 @@ local utility={
   [980]="Damage ramps up. The table estimates the full duration.",
   [1120]="A non-trivial target killed by this spell grants a Soul Shard.",
   [18867]="Eligible kills during the effect grant a Soul Shard.",
-  [1293818]="Requires your Immolate and normally consumes it."
+  [1293818]="Requires your Immolate and normally consumes it.",
+  [1316697]="Corruption, Siphon Life and Bane of Agony tick twice as fast. Their damage is separate.",
+  [1225228]="Enter damage dealt to other targets, including periodic hits. One Havoc target at a time.",
+  [18788]="Lasts two hours. Demonic Pact keeps the effect if you summon a different demon.",
+  [18708]="Applies to the next Imp, Voidwalker, Succubus, Incubus or Felhunter summon.",
+  [19028]="Requires an active demon. The shared damage and damage bonus end with the demon."
 }
 local function add(m,k,v) m[k]=(m[k] or 0)+v end
 local function linear(key,step)
@@ -48,6 +53,13 @@ local function referenced(rank)
   local id=(rank.description or ""):match("%$(%d+)[ms]")
   return id and NS.CompendiumSpellData.get(tonumber(id))
 end
+local function effect(id)
+  return NS.CompendiumSpellData.get(id).effects[1].base_points
+end
+local function utilityValue(o,kind,value,summary)
+  o.kind,o.numeric,o.base,o.total,o.summary=kind,false,value,value,summary
+  o.notes[#o.notes+1]=summary
+end
 
 -- Scripted effects, mixed recipients and tooltip-linked damage. Keep the
 -- caster's health loss separate from damage to enemies and healing to pets.
@@ -56,7 +68,34 @@ local function special(base,o,x,m,r)
   local first=e[1]
   if not first then return end
   local factor=1+(m.amountPct or 0)/100
-  if (base==5484 or base==5782) and o.duration then
+  if base==1316697 then
+    o.notes[#o.notes+1]="Channel damage only. Active effects tick "..e[2].base_points.."% faster."
+  elseif base==18223 then
+    local slow=math.abs(first.base_points)
+    local boosted=slow+(m.exhaustion or 0)
+    for i=#o.notes,1,-1 do
+      if o.notes[i]:find("^Speed ") then table.remove(o.notes,i) end
+    end
+    utilityValue(o,"Slow",boosted.."%","Slows movement by "..boosted.."% for "..o.duration.." s.")
+    o.base=slow.."%"
+    if boosted~=slow then o.delta="+"..(boosted-slow).."%" end
+  elseif base==18288 then
+    utilityValue(o,"Amplify",first.base_points.."% / "..math.abs(e[2].base_points).."%",
+      "Weakness or Agony +"..first.base_points.."% · Exhaustion +"..math.abs(e[2].base_points).." points.")
+  elseif base==18708 then
+    local seconds=math.abs(first.base_points)/1000
+    utilityValue(o,"Cast time","−"..seconds.." s","Next summon costs "..math.abs(e[2].base_points).."% less mana and casts "..seconds.." s faster.")
+  elseif base==18788 then
+    utilityValue(o,"Damage","+"..effect(18789).."%","Imp +"..effect(18789).."% Shadow · Succubus or Incubus +"..effect(18791).."% Fire.")
+    o.notes[#o.notes+1]="Voidwalker restores "..effect(18792).."% mana or Felhunter restores "..effect(18790).."% health every 4 s."
+  elseif base==19028 then
+    utilityValue(o,"Redirect",effect(18814).."%",effect(18814).."% damage redirected to demon · Both deal +"..effect(25228).."% damage.")
+  elseif base==1225228 then
+    -- Damage already dealt, including bonuses. Havoc never amplifies it again.
+    local share=first.base_points
+    local damage=round((x.hitDamage or 0)*share/100)
+    amount(o,"Damage",damage,damage,share.."% of damage to other targets · "..damage.." mirrored.")
+  elseif (base==5484 or base==5782) and o.duration then
     o.kind,o.numeric,o.base,o.total="Control",false,(r.duration_ms/1000).." s",o.duration.." s"
     o.summary="Flee in terror for up to "..o.total.."."
   elseif base==1098 then
@@ -149,8 +188,12 @@ NS.CompendiumRules[9]=function(base,id,race,raw)
   elseif base==980 or base==702 then
     if base==980 then talent("agony","Improved Bane of Agony",136139,2,"+5% per point",linear("amountPct",5)) end
     mod("amplify","Amplify Curse",136132,1,"+50% to the next cast",linear(base==980 and "amountPct" or "weak",50))
-  elseif base==689 or base==1120 or base==5138 then
-    talent("drains","Improved Drains",136163,3,"+7 / 13 / 20%",function(m,n) add(m,"amountPct",({7,13,20})[n] or 0) end)
+  elseif base==18223 then
+    mod("amplify","Amplify Curse",136132,1,"+20 points of slowing",linear("exhaustion",math.abs(NS.CompendiumSpellData.get(18288).effects[2].base_points)))
+  elseif base==689 or base==1120 or base==5138 or base==1316697 then
+    if base~=1316697 then
+      talent("drains","Improved Drains",136163,3,"+7 / 13 / 20%",function(m,n) add(m,"amountPct",({7,13,20})[n] or 0) end)
+    end
     if base~=5138 then
       talent("siphon","Soul Siphon",136169,3,"+4% per point per effect",linear("siphon",4))
       mod("dots","Active effects",136169,3,"Corruption, Siphon Life, Bane of Agony",function(m,n)
@@ -200,6 +243,13 @@ NS.CompendiumRules[9]=function(base,id,race,raw)
     mod("bolt","Improved Shadow Bolt",136197,5,"Active vulnerability +4% per rank",linear("amountPct",4))
   end
   if shadow[base] or fire[base] then
+    mod("soulLink","Soul Link",136160,1,"+3% with active demon",linear("damagePct",effect(25228)))
+    mod(shadow[base] and "sacrificeImp" or "sacrificeSuccubus","Demonic Sacrifice",136184,1,
+      shadow[base] and "Imp +15% Shadow" or "Succubus or Incubus +15% Fire",function(m,n)
+        local pct=effect(shadow[base] and 18789 or 18791)*n
+        add(m,"damagePct",pct*(1+(m.damagePct or 0)/100))
+      end)
+    note("Demonic Pact",237562,"Keeps Demonic Sacrifice when you summon a different demon.")
     mod("shadowFlame","Shadow and Flame",135823,5,shadow[base] and "After Conflagrate +4% per rank" or "After Shadowburn +4% per rank",linear("amountPct",4))
     mod("masterDemon","Master Demonologist",136203,5,shadow[base] and "Succubus or Incubus +2% per rank" or "Imp +2% per rank",linear("amountPct",2))
   end
@@ -209,7 +259,7 @@ NS.CompendiumRules[9]=function(base,id,race,raw)
     talent("nightfall","Nightfall",136223,2,"+2% proc chance per point",linear("nightfall",2))
     note("Shadow Trance",136223,"Nightfall can make the next Shadow Bolt instant.")
   end
-  local inputs=base==1454 and {"spirit"} or (base==5740 or base==1949) and {"sp"} or {}
+  local inputs=base==1225228 and {"hitDamage"} or base==1454 and {"spirit"} or (base==5740 or base==1949) and {"sp"} or {}
   return {talents=t,modifiers=misc,other=notes,inputs=inputs,adjust=function(o,x,m,r)
     special(base,o,x,m,r)
     if m.daze then

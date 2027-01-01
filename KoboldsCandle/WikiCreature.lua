@@ -499,7 +499,11 @@ end
 WC.STANDING = { [3] = "Neutral", [4] = "Friendly", [5] = "Honored", [6] = "Revered", [7] = "Exalted" }
 WC.SELL_COLUMNS = {
   { key = "name", title = "Item", kind = "link", min = 160, flex = 1, text = itemName, value = itemName,
-    withIcon = function(r) return { item = r.item } end, quality = true },
+    withIcon = function(r)
+      local wi = NS.WikiItem
+      local item = wi and wi.record and wi.record(r.item)
+      return { item = r.item, fallback = item and item.icon }
+    end, quality = true },
   { key = "price", title = "Price", kind = "money", width = 70, align = "RIGHT", value = function(r) return r.price end,
     text = function(r)
       if not tonumber(r.price) then return nd() end
@@ -1265,12 +1269,24 @@ end
 -- while the spell page is addressed by the base ability and a variant.
 local function lessonMembers(f)
   local cd = NS.WikiClassData
-  if cd and cd.classes and cd.lessonMembers and f.trainer and f.trainer.kind == "class" and f.title then
+  if not (cd and f.trainer and f.trainer.kind == "class") then return EMPTY end
+  if cd.classes and cd.trainerMembers and f.title then
     for _, class in ipairs(cd.classes()) do
-      if f.title:sub(1, #class.name) == class.name then return cd.lessonMembers(class.id) end
+      if f.title:sub(1, #class.name) == class.name then
+        return cd.trainerMembers(class.id)
+      end
     end
   end
-  return EMPTY
+  -- Portal trainers have no class in the title. Accept only directly
+  -- decodable abilities, never a guessed page for an arbitrary lesson ID.
+  local members = {}
+  if cd.ability then
+    for _, lesson in ipairs(f.teaches or EMPTY) do
+      local a, m = cd.ability(lesson.spell, lesson.spell)
+      if a and m then members[m.id] = { base = a.id, name = a.name, rank = m.subtext, level = m.level } end
+    end
+  end
+  return members
 end
 
 local function lessonRow(r, crafts, member)
@@ -1280,8 +1296,8 @@ local function lessonRow(r, crafts, member)
   local rank = rankOf(facts.subtext) or (member and rankOf(member.rank))
   local name = facts.name or r.name or (member and member.name) or spellName(r)
   if rank then name = name .. " · " .. rank end
-  local row = { spell = r.spell, name = name, fee = r.fee, level = r.level, skill = r.skill,
-    description = facts.text, base = member and member.base }
+  local row = { spell = r.spell, name = name, fee = r.fee, level = r.level or (member and member.level), skill = r.skill,
+    description = facts.text, base = member and member.base, skillsClass = member and member.skillsClass }
   if crafts and isFn(crafts.recipe) then
     local ok, recipe = pcall(crafts.recipe, r.spell)
     if ok and isTable(recipe) then
@@ -1310,10 +1326,11 @@ local function lessonList(s, f, filters)
   local recipe, level = false, false
   for _, lesson in ipairs(s.rows) do
     if lesson.skillLine then recipe = true end
-    if lesson.level then level = true end
+    local member = members[lesson.spell]
+    if lesson.level or (member and member.level) then level = true end
     local skill = lesson.skill
     if not issue and (not lo or skill and skill >= lo) and (not hi or skill and skill <= hi) then
-      local row = lessonRow(lesson, crafts, members[lesson.spell])
+      local row = lessonRow(lesson, crafts, member)
       local text = q and fold(row.name .. " " .. (row.ingredients or "") .. " " .. (row.productName or ""))
       if not q or (text and text:find(q, 1, true)) then
         rows[#rows + 1] = row
@@ -1351,6 +1368,7 @@ local function lessonList(s, f, filters)
   s.rows = rows
   s.link = function(row)
     if row.base then return { kind = "spell", id = row.base, variant = tostring(row.spell) } end
+    if row.skillsClass then return { kind = "class", id = row.skillsClass, tab = "skills" } end
     if row.product then return { kind = "item", id = row.product, quality = row.quality } end
   end
 end

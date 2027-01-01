@@ -31,14 +31,15 @@ if KoboldsShinyDataError then return end
 
 local E = KoboldsShinyEngine
 local UI = KoboldsShinyUI   -- the widget kit (LedgerUI.lua)
+UI.inspector = true
 local DAY_ZERO = 1577836800   -- the scanner's day origin
 -- the window's measures: its size when nothing is saved and the limits of resizing it, the head band above the
--- page and the footer under it, the rail of pages, the gap around a page, a row of controls, the details pane,
--- and the least width a list keeps beside that pane (at the smallest window the pane is 308 wide)
--- side = where the page's box starts (the rail and the space after it), pad = the space between that box and the
+-- page and the footer under it, the brand next to the tabs, the side gutters, a row of controls, the details pane,
+-- and the least width a list keeps beside that pane.
+-- side = where the page's box starts, pad = the space between that box and the
 -- page inside it, gapY = between a page's control rows and its list. minW is the smallest width with compact rows;
 -- the larger rows of the other two densities need minWide and minRoomy (NS.minW() gives the one in force).
-local WIN = { w = 1060, h = 640, minW = 920, minWide = 1010, minRoomy = 1050, minH = 480, maxW = 1600, maxH = 1200, top = 58, bottom = 28, rail = 132, side = 146,
+local WIN = { w = 1060, h = 640, minW = 920, minWide = 1010, minRoomy = 1050, minH = 480, maxW = 1600, maxH = 1200, top = 70, bottom = 28, brand = 169, side = 8,
   pad = 8, bar = 26, gapY = 6, detail = 390, detailMin = 300, list = 420 }
 local ROW_H = 20
 local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, math.abs
@@ -83,6 +84,9 @@ local rows = {}          -- the lines of the page showing, as the last refresh b
 local NS = {}
 KoboldsShinyNS = NS
 NS.WIN = WIN
+-- Forever exceptions confirmed in game. They remain ordinary craftable/sellable products.
+NS.noDisenchant = KoboldsShinyGearData and KoboldsShinyGearData.blocked or {}
+NS.noDisenchant[11288] = true   -- Greater Magic Wand, verified in Forever
 -- The pages by key, with the name each has on the rail. The keys are the ones saved since the first version (the
 -- Level page is "route", Craft is "recipes", Prices is "scan"), so old saved settings and /kobold tab route still
 -- work. A page's file fills in the rest with NS.page (below).
@@ -196,6 +200,9 @@ local function bindChoices(s)
     end
     local set = P or s.own
     for _, k in ipairs(CHOICE_KEYS) do s[k] = set[k] end
+    for id, choice in pairs(s.sellPick) do
+      if choice == "de" and NS.noDisenchant[id] then s.sellPick[id] = nil end
+    end
     boundTo, boundName = s, s.profile
     return
   end
@@ -311,6 +318,10 @@ local function itemName(id)
   if live and live ~= "" then return live end
   local it = data().items[id]
   if it and it.name ~= "" then return it.name end
+  if NS.deGearName then
+    local name = NS.deGearName(id)
+    if name and name ~= "" then return name end
+  end
   return "item " .. id
 end
 
@@ -1101,7 +1112,7 @@ end
 
 local function build()
   local list, title = buildTab()
-  return NS.fold(list or {}, settings().tab), title
+  return NS.fold(list or {}, settings().tab), title, list
 end
 
 -- What the plan bar describes: the route on the Level page, the cached state elsewhere.
@@ -1127,7 +1138,8 @@ local function rowEnter(b)
   GameTooltip:SetOwner(b, UI.tipAnchor(b))
   local shown = false
   if row.item then
-    shown = pcall(GameTooltip.SetItemByID, GameTooltip, row.item)
+    if row.link then shown = pcall(GameTooltip.SetHyperlink, GameTooltip, row.link) end
+    if not shown then shown = pcall(GameTooltip.SetItemByID, GameTooltip, row.item) end
     if not shown then shown = pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. row.item) end
   end
   if not shown then GameTooltip:SetText(text) end
@@ -1161,17 +1173,24 @@ local function ahSearch()
   return nil
 end
 
-function NS.searchAH(item)
+-- Both the gear queue and Find in AH use Blizzard's own Buy tab.
+function NS.showBuyTab(ah)
+  local mode = AuctionHouseFrameDisplayMode
+  if type(mode) == "table" and mode.Buy ~= nil and ah.displayMode ~= mode.Buy and type(ah.SetDisplayMode) == "function" then
+    pcall(ah.SetDisplayMode, ah, mode.Buy)
+  end
+end
+
+function NS.searchAH(item, variantName)
   local ah = ahSearch()
   if not ah then
     NS.notice("Open the auction house to search for " .. itemName(item) .. ".")
     return false
   end
-  local name = itemName(item)
+  local name = variantName or itemName(item)
   -- on the Buy page, with our own page out of the way: a search anywhere else cannot be seen
   if NS.ahHide then pcall(NS.ahHide) end
-  local mode = AuctionHouseFrameDisplayMode
-  if type(mode) == "table" and mode.Buy ~= nil and type(ah.SetDisplayMode) == "function" then pcall(ah.SetDisplayMode, ah, mode.Buy) end
+  NS.showBuyTab(ah)
   pcall(function()
     ah.SearchBar.SearchBox:SetText(name)
     ah.SearchBar:StartSearch()
@@ -1181,7 +1200,7 @@ end
 
 function NS.linkRow(row)
   local link = row.recipe and C_TradeSkillUI and try(C_TradeSkillUI.GetRecipeLink, row.recipe) or nil
-  link = link or (row.item and itemLink(row.item))
+  link = link or row.link or (row.item and itemLink(row.item))
   if link and ChatEdit_InsertLink then pcall(ChatEdit_InsertLink, link) end
 end
 
@@ -1197,7 +1216,7 @@ end
 
 -- Where one product is counted as sold: nil / "auto" (follow Sell crafts), "vendor", "ah", "de" (disenchanted).
 function NS.setSell(item, v)
-  if not item then return end
+  if not item or (v == "de" and NS.noDisenchant[item]) then return end
   settings().sellPick[item] = (v ~= nil and v ~= "auto") and v or nil
   priceVersion = priceVersion + 1
   refresh()
@@ -1323,7 +1342,7 @@ function NS.rowMenu(row)
     radio("vendor", "Vendor", "Counted at vendor value only, for things that do not sell reliably.")
     radio("ah", "Auction house", "Counted at the cheapest real listing less the cut, up to the AH sales cap share of what is listed. Needs it scanned.")
     -- only for something that can be disenchanted (green, blue or epic armour and weapons)
-    if now == "de" or (NS.deOutcome and NS.deOutcome(sellItem) ~= nil) then
+    if not NS.noDisenchant[sellItem] and (now == "de" or (NS.deOutcome and NS.deOutcome(sellItem) ~= nil)) then
       radio("de", "Disenchant", "Counted at what its disenchant materials sell for at the auction house, and the disenchant cast is added to the craft's time. Needs the materials scanned (Scan disenchant materials). Kobold never disenchants anything itself.")
     end
   end
@@ -1348,7 +1367,7 @@ function NS.rowMenu(row)
     gap()
     local at = ahSearch() ~= nil
     add({ text = "Search the auction house", disabled = (not at) or nil, tip = (not at) and "Open the auction house first." or nil,
-      func = function() NS.searchAH(row.item) end })
+      func = function() NS.searchAH(row.item, row.searchName) end })
     add({ text = "Link in chat", func = function() NS.linkRow(row) end })
   end
   local r = row.recipe and data().byId[row.recipe] or nil
@@ -1421,7 +1440,7 @@ local function rowClick(b, button)
     return
   end
   if row.item and ahSearch() then
-    NS.searchAH(row.item)
+    NS.searchAH(row.item, row.searchName)
     return
   end
   if row.recipe then NS.showRecipe(row.recipe) end
@@ -1540,6 +1559,13 @@ local function setRange(which, v)
   NS.forgetState(prof)   -- the range is read again, also within this frame
 end
 
+-- The typed range of a profession is forgotten: back to the character's own skill and cap.
+function NS.clearRange(prof)
+  local p = planOf(prof)
+  p.from, p.to = nil, nil
+  NS.forgetState(prof)
+end
+
 -- A small number box. Enter or clicking elsewhere applies it; empty means automatic.
 local function makeEdit(parent, which)
   local e = UI.edit(parent, 38, true)
@@ -1554,6 +1580,8 @@ local function makeEdit(parent, which)
   end)
   return e
 end
+
+NS.rangeEdit = makeEdit
 
 local RECIPES_TIP = {
   "Only recipes a trainer teaches, plus every recipe you already know.",
@@ -1644,20 +1672,16 @@ function NS.planBar(parent)
     end
     return items
   end, { "Profession", "Any of the nine can be planned, whether this character has it or not. Yours show your skill and cap." }, 150), 10)
-  at.label("From")
+  bar.lFrom = at.label("From")
   bar.eFrom = at.put(makeEdit(bar, "from"), 6)
-  at.label("to")
+  bar.lTo = at.label("to")
   bar.eTo = at.put(makeEdit(bar, "to"), 8)
   bar.bMine = at.put(UI.button(bar, "My skill", nil, function()
     local prof = settings().prof or (current and current.prof)
-    if prof then
-      local p = planOf(prof)
-      p.from, p.to = nil, nil
-      NS.forgetState(prof)
-    end
+    if prof then NS.clearRange(prof) end
     NS.resetScroll()
     refresh()
-  end, { "My skill", "Back to planning from your own skill to your cap (for a profile: from 1 to 300)." }))
+  end, { "My skill", "Back to planning from your own skill to your cap (for a profile: from 1 to 300).", "On Craft, every recipe is listed again." }))
   -- Row 2, how the list is counted: which recipes may be used and where the products sell. A page's own filters
   -- follow on the same row (Craft), Find and Details are at its right end.
   at.row(2)
@@ -1772,7 +1796,7 @@ local function buildPage(page)
       get = function() return settings().detailOff == true end,
       set = function(v) settings().detailOff = v and true or nil end,
       onLayout = function(s, lw, rw, h)
-        if page.shellTable then page.table:Layout(lw, h) end
+        if page.shellTable and not page.useGuide then page.table:Layout(lw, h) end
         if rw > 0 and NS.detailLayout then pcall(NS.detailLayout, page, rw, h) end
       end,
       onToggle = function() refresh() end })
@@ -1844,23 +1868,69 @@ local function layout(force)
   local page = currentPage()
   if not (page and type(page.frame) == "table") then return end
   local w, h = pageSize()
+  local guide = page.key == "route" and NS.guideLayout and frame.view and h >= 392 or false
+  local spacious = frame.view and h >= 392 or false
+  local immersive = guide or (spacious and (page.key == "disenchant" or page.key == "recipes"))
+  local top = immersive and 38 or (spacious and 78 or WIN.top)
+  h = h + WIN.top - top
   local off = settings().detailOff == true   -- the details pane folded or unfolded from outside the split's own button
   if not force and page.w == w and page.h == h and page.off == off then return end
   page.w, page.h, page.off = w, h, off
+  page.useGuide, page.immersive = guide, immersive
+  frame.body:ClearAllPoints()
+  frame.body:SetPoint("TOPLEFT", WIN.side, -top)
+  frame.body:SetPoint("BOTTOMRIGHT", -8, WIN.bottom)
+  for _, part in ipairs({ frame.pageBand, frame.title, frame.pageTitle, frame.pageIcon }) do
+    if immersive then part:Hide() else part:Show() end
+  end
+  if not immersive then
+    UI.box(frame.pageBand, frame, spacious and 16 or 8, 40,
+      w + (spacious and 0 or 16), spacious and 38 or 30)
+    UI.box(frame.pageIcon, frame, spacious and 24 or 14, spacious and 47 or 44, spacious and 24 or 22, spacious and 24 or 22)
+  end
+  frame.help:ClearAllPoints()
+  frame.notice:ClearAllPoints()
+  if immersive then
+    frame.help:SetPoint("RIGHT", frame.expand, "LEFT", -5, 0)
+    frame.notice:SetPoint("BOTTOMLEFT", 10, 5)
+  else
+    frame.help:SetPoint("LEFT", frame.pageTitle, "RIGHT", 8, 0)
+    frame.notice:SetPoint("TOPRIGHT", spacious and -25 or -12, spacious and -47 or -43)
+  end
+  frame.nav:Arrange(w + WIN.side + 8 + 2 * WIN.pad - WIN.brand - (immersive and 95 or 72))
   page.frame:SetSize(w, h)
   -- the footer's line ends where its buttons (or a running scan's bar) begin: page.footRoom pixels from the right
   footPlace(page)
   frame.status:SetWidth(max(120, w + WIN.side + 8 + 2 * WIN.pad - 14 - (page.footRoom or 270)))
   frame.statusTip:SetSize(max(120, w + WIN.side + 8 + 2 * WIN.pad - 14 - (page.footRoom or 270)), 20)
   local y = 0
-  if page.planBar then
+  if page.shellTable and not guide and page.key ~= "disenchant" then
+    page.table:SetRowSize(nil, spacious and 23 or 20)
+  end
+  if page.key == "route" then
+    if guide then
+      page.bar:Hide()
+      page.planBar:Hide()
+      page.table:Hide()
+      y = NS.guideLayout(page, w, h)
+    else
+      if page.guide then page.guide:Hide() end
+      page.planBar:Show()
+      page.bar:Show()
+      page.table:Show()
+    end
+  end
+  if page.planBar and not guide then
     page.planBar:ClearAllPoints()
     page.planBar:SetPoint("TOPLEFT", page.frame, "TOPLEFT", 0, 0)
-    y = y + page.planBar:Layout(w)   -- two rows; more when a row had to wrap
+    local ph = page.planBar:Layout(w)
+    if page.planLayout then ph = page.planLayout(page, w, ph) end
+    y = y + ph
   end
-  if page.bar and not page.barShared then
+  if page.bar and not page.barShared and not guide then
     -- the page's own rows: placed again in this width; a row that does not fit wraps and the bar grows
     local fh = page.at.flow:Layout(w)
+    if page.topLayout then fh = page.topLayout(page, w, fh) end
     if not page.barFixed then page.barH = max(fh, (page.bars or 1) * WIN.bar) end
     page.bar:ClearAllPoints()
     page.bar:SetPoint("TOPLEFT", page.frame, "TOPLEFT", 0, -y)
@@ -1869,6 +1939,7 @@ local function layout(force)
   end
   if y > 0 then y = y + WIN.gapY end
   if page.split then
+    page.split.wantRight = frame.view and min(560, max(350, floor(w * (guide and 0.36 or 0.33)))) or WIN.detail
     page.split:ClearAllPoints()
     page.split:SetPoint("TOPLEFT", page.frame, "TOPLEFT", 0, -y)
     page.split:Layout(w, h - y)
@@ -1926,16 +1997,20 @@ local function chrome(title)
   local page = currentPage()
   -- a plan for somebody else says so in the title bar and beside the page's name, on every page
   local forWho, whoName = NS.whoText(), select(2, who())
-  if title then frame.title:SetText("Kobold's Shiny - " .. (title:gsub("  ", " ")) .. (whoName and ("  -  for " .. whoName) or "")) end
+  local caption = title and title:gsub("  ", " ") or ""
+  if page and caption == page.title then caption = "" end
+  frame.title:SetText(caption .. (whoName and ("  ·  for " .. whoName) or ""))
   frame.pageTitle:SetText((page and page.title or "") .. (forWho and ("   |cffff9020" .. forWho .. "|r") or ""))
   frame.nav:Select(page and page.key)
   if page and type(page.marks) == "table" and #page.marks > 0 then frame.help:Show() else frame.help:Hide() end
   if page and page.planBar then page.planBar:Refresh() end
   if page and type(page.bDetails) == "table" then page.bDetails:Refresh() end
   local cur = shown()
-  if cur and frame.iconProf ~= cur.prof then   -- the round picture: the profession shown
-    frame.iconProf = cur.prof
-    frame:SetIcon(NS.profIcon(cur.prof))
+  local icon = page and page.icon
+  if page and page.planBar and cur then icon = NS.profIcon(cur.prof) end
+  if frame.iconProf ~= icon then
+    frame.iconProf = icon
+    frame:SetIcon(icon)
   end
   local at = atAuctionHouse()
   for _, b in ipairs(scanButtons) do
@@ -1995,7 +2070,7 @@ function refresh()
     page.frame:Show()
     if page.onShow then pcall(page.onShow, page) end
   end
-  local ok, a, b = pcall(build)
+  local ok, a, b, full = pcall(build)
   if ok then
     rows = a
   else
@@ -2014,7 +2089,7 @@ function refresh()
     local okD, errD = pcall(NS.detailAttach, page)   -- after the layout: the pane goes where the split put its right side
     if not okD then say("Error: " .. tostring(errD)) end
   end
-  if type(page.table) == "table" then
+  if type(page.table) == "table" and not page.useGuide then
     local view = rows
     if ok and page.view then view = page.view(page, rows) or rows end
     -- a row with aside = true is said elsewhere on the page (the footer, a tooltip): it stays in the model, so
@@ -2026,7 +2101,9 @@ function refresh()
     page.table:SetRows(any and list or view)
   end
   if ok and page.paint then
-    local okP, errP = pcall(page.paint, page, rows, b)
+    -- The guide has tabs, not collapsible sections. A fold saved in the compact list
+    -- must not erase a whole tab or a trainer in the Inspector.
+    local okP, errP = pcall(page.paint, page, page.useGuide and full or rows, b)
     if not okP then say("Error: " .. tostring(errP)) end
   end
   chrome(b)
@@ -2112,6 +2189,18 @@ end
 local docked = false
 local function placeWindow()
   local w = settings().win
+  local view = UI.viewport(w, minW(), WIN.minH)
+  frame.view = view or false
+  if view then
+    WIN.maxW, WIN.maxH = max(1600, view.mw), max(1200, view.mh)
+    if frame.SetResizeBounds then pcall(frame.SetResizeBounds, frame, minW(), WIN.minH, view.mw, view.mh) end
+    frame:SetScale(view.scale)
+    frame:SetSize(view.w, view.h)
+    w = view
+  end
+  if type(frame.expand) == "table" then
+    frame.expand:SetLabel(view and view.full and "-" or "+")
+  end
   frame:ClearAllPoints()
   if type(w.x) == "number" and type(w.y) == "number" then
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", w.x, w.y)
@@ -2120,8 +2209,20 @@ local function placeWindow()
   end
 end
 
+function NS.fitWindow()
+  if not frame or docked then return end
+  placeWindow()
+  NS.layout()
+  refresh()
+end
+
 local function savePlace()
   local w = settings().win
+  if frame.view then
+    w.w, w.h = winSize()
+    w.scale = frame.view.scale
+    w.placement, w.expanded = "custom", nil
+  end
   local x, y = tonumber((frame:GetLeft())), tonumber((frame:GetTop()))
   if x and y then w.x, w.y = floor(x + 0.5), floor(y + 0.5) end
   docked = false
@@ -2139,7 +2240,7 @@ function NS.dockFits(anchor)
   local theirs, ours = try(anchor.GetEffectiveScale, anchor), type(UIParent) == "table" and try(UIParent.GetEffectiveScale, UIParent) or nil
   if type(theirs) == "number" and type(ours) == "number" and ours > 0 then right = right * theirs / ours end
   local w = winSize()
-  return right + 4 + w * (settings().win.scale or 1) <= screen
+  return right + 4 + w * (frame and frame.view and frame.view.scale or settings().win.scale or 1) <= screen
 end
 function NS.dock(anchor)
   if not frame or type(anchor) ~= "table" then return false end
@@ -2159,6 +2260,13 @@ function NS.isDocked() return docked end
 function NS.setScale(v)
   local w = settings().win
   w.scale = max(0.8, min(1.2, floor((tonumber(v) or 1) * 20 + 0.5) / 20))
+  if frame and frame.view then
+    w.w, w.h = winSize()
+    w.placement, w.expanded = "custom", nil
+    if not docked then placeWindow() else frame.view.scale = w.scale frame:SetScale(w.scale) end
+    refresh()
+    return
+  end
   if frame then pcall(frame.SetScale, frame, w.scale) end
   refresh()
 end
@@ -2171,7 +2279,7 @@ end
 
 local function createFrame()
   local S = settings()
-  local f = UI.window("KoboldsShinyFrame", UIParent, S.win.w, S.win.h, { top = WIN.top, bottom = WIN.bottom, left = WIN.side, right = 8 })
+  local f = UI.window("KoboldsShinyFrame", UIParent, S.win.w, S.win.h, { inspector = true, top = WIN.top, bottom = WIN.bottom, left = WIN.side, right = 8 })
   frame = f
   f:SetFrameStrata("HIGH")
   f:SetMovable(true)
@@ -2187,10 +2295,24 @@ local function createFrame()
   placeWindow()
   f.title:SetText("Kobold's Shiny")
   f.iconProf = false
+  f.expand = UI.button(f, "+", 23, function(_, button)
+    local w = settings().win
+    docked = false
+    if button == "RightButton" then
+      w.placement, w.expanded = nil, nil
+    else
+      w.expanded = not (frame.view and frame.view.full)
+    end
+    NS.fitWindow()
+  end, { "Maximize / restore", "Right-click to match the map and wiki again. Drag the frame or corner to save a Shiny-specific layout." }, true)
+  f.expand:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  f.expand:SetPoint("RIGHT", f.close, "LEFT", -5, 0)
+  f.expand:SetLabel(f.view and f.view.full and "-" or "+")
 
   -- the head band: the page's name, and the notice bar at its right end
   f.pageTitle = UI.text(f, "title", "")
-  f.pageTitle:SetPoint("TOPLEFT", f, "TOPLEFT", f.hasPortrait and 66 or 12, -32)
+  f.pageTitle:SetPoint("LEFT", f.pageIcon, "RIGHT", 8, 0)
+  f.pageTitle:SetTextColor(1, 0.9, 0.69)
   -- the key to the marks, on the pages that use any: hover it, or click for the same as a small list
   f.help = UI.button(f, "?", 22, function(self)
     local items = { { title = true, text = "Marks on this page" } }
@@ -2206,11 +2328,19 @@ local function createFrame()
   f.help:SetPoint("LEFT", f.pageTitle, "RIGHT", 8, 0)
   f.help:Hide()
   f.notice = UI.notice(f, 430)
-  f.notice:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -29)
+  f.notice:SetFrameLevel((f:GetFrameLevel() or 0) + 25)
+  f.notice:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -43)
+  f.title:ClearAllPoints()
+  f.title:SetPoint("LEFT", f.help, "RIGHT", 12, 0)
+  f.title:SetPoint("RIGHT", f.notice, "LEFT", -8, 0)
+  f.title:SetFontObject("GameFontHighlightSmall")
+  f.title:SetTextColor(0.85, 0.74, 0.59)
+  f.title:SetJustifyH("LEFT")
+  f.title:SetWordWrap(false)
 
-  -- the rail of pages
-  f.nav = UI.nav(f, WIN.rail, function(key) NS.showPage(key, true) end)
-  f.nav:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -(WIN.top + 4))
+  -- One shared header keeps both the list and the Inspector visible at compact widths.
+  f.nav = UI.nav(f, S.win.w - WIN.brand - 72, function(key) NS.showPage(key, true) end, true)
+  f.nav:SetPoint("TOPLEFT", f, "TOPLEFT", WIN.brand, -2)
   for _, key in ipairs(TAB_ORDER) do
     local p = pages[key]
     if p then f.nav:Add(key, p.title, p.icon, p.tip, navGroup(p)) end
@@ -2291,7 +2421,15 @@ local function createFrame()
     UI.tip(grip, { "Resize", "Drag to make the window larger or smaller." })
   end
 
-  f:SetScript("OnShow", refresh)
+  f:SetScript("OnShow", function()
+    if not docked then placeWindow() end
+    refresh()
+  end)
+  f:SetScript("OnEvent", function()
+    if f:IsShown() and not docked then NS.fitWindow() end
+  end)
+  pcall(f.RegisterEvent, f, "UI_SCALE_CHANGED")
+  pcall(f.RegisterEvent, f, "DISPLAY_SIZE_CHANGED")
   if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "KoboldsShinyFrame") end   -- Escape closes it
   f:Hide()
 end
@@ -2369,7 +2507,7 @@ function NS.scanList(cmd)
   end
   local one = cmd:match("^recipe%s+(%d+)$")
   if one then
-    local r = data().byId[tonumber(one)]
+    local r = NS.catalogRecipe and NS.catalogRecipe(tonumber(one)) or data().byId[tonumber(one)]
     if not r then return false, "No recipe with the id " .. one .. " in Kobold's data." end
     return NS.recipeItems(r), r.name .. ": what it makes and everything needed to make it"
   end
@@ -2465,11 +2603,31 @@ function KoboldsShiny_QuickItems()
     for _, r in ipairs(data().recipes) do
       if r.gear and r.made > 0 then quickGear[r.made] = true end
     end
+    if NS.catalog then
+      for _, r in ipairs(NS.catalog().gear) do if r.gear then quickGear[r.made] = true end end
+    end
   end
   local ids, seen = {}, {}
   for i, id in ipairs(quickIds) do
     ids[i] = id
     seen[id] = true
+  end
+  if NS.catalog then
+    local extra = {}
+    local function include(id)
+      if E.scannable(id) and not seen[id] then
+        extra[#extra + 1] = id
+        seen[id] = true
+      end
+    end
+    for id in pairs(NS.catalog().scan) do include(id) end
+    for _, r in ipairs(NS.observedBills()) do
+      include(r.made)
+      for _, reg in ipairs(r.regs) do include(reg[1]) end
+    end
+    include(279985) -- Arcane Salvager prices for the disenchant queue
+    table.sort(extra)
+    for _, id in ipairs(extra) do ids[#ids + 1] = id end
   end
   for _, fn in ipairs({ NS.deScanIDs or false, NS.crateScanIDs or false, NS.writScanIDs or false }) do
     if type(fn) == "function" then
@@ -2572,9 +2730,7 @@ SlashCmdList["KOBOLDSSHINY"] = function(msg)
     S.prof = prof
     setRange(which, tonumber(value))
   elseif cmd == "mine" then
-    local p = planOf(prof)
-    p.from, p.to = nil, nil
-    NS.forgetState(prof)
+    NS.clearRange(prof)
   elseif cmd == "recipes" or cmd == "items" then
     S.recipes = S.recipes % 3 + 1
     say("Recipes the route may use: " .. RECIPES[S.recipes] .. "." .. (S.recipes >= 2 and " Scan this plan again so the recipe items are looked up." or ""))
@@ -2657,6 +2813,7 @@ function NS.refresh() refresh() end
 function NS.version() return priceVersion end
 function NS.bump()   -- something every plan depends on changed
   priceVersion = priceVersion + 1
+  if NS.ahPriceChanged then NS.ahPriceChanged() end
 end
 -- Products whose vendor value in game is not the one the addon shipped with: { { item, name, was, now }, ... }
 -- (was = nil when the addon had none), by name; and the number of values read in game.
@@ -2680,7 +2837,7 @@ function NS.setDensity(v)
   S.density = (v == "compact" or v == "roomy") and v or "normal"
   S = settings()   -- the window's width is held to the new minimum
   if frame then
-    frame:SetSize(S.win.w, S.win.h)
+    if frame.view and not docked then placeWindow() else frame:SetSize(S.win.w, S.win.h) end
     if type(frame.SetResizeBounds) == "function" then
       pcall(frame.SetResizeBounds, frame, minW(), WIN.minH, WIN.maxW, WIN.maxH)
     elseif type(frame.SetMinResize) == "function" then
@@ -2696,6 +2853,10 @@ NS.minW = minW
 function NS.resetScroll()   -- the list of the page showing starts at its top again
   local page = currentPage()
   if page and type(page.table) == "table" then page.table.offset = 0 end
+  if page and page.useGuide then
+    page.guide.list.offset, page.guide.items.offset = 0, 0
+    page.guide.activeStep = false
+  end
 end
 function NS.frame() return frame end
 NS.TAB_LABEL, NS.TAB_ORDER, NS.ALIAS, NS.plain = TAB_LABEL, TAB_ORDER, ALIAS, plain

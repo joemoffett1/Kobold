@@ -265,6 +265,126 @@ function UI.text(parent, token, text, layer)
   return fs
 end
 
+-- The Inspector's inset panels, separators and primary actions share a warm metal trim.
+function UI.panel(parent, tone, corners)
+  local f = CreateFrame("Frame", nil, parent)
+  local tint = tone == "header" and { 0.165, 0.147, 0.124 } or { 0.099, 0.094, 0.086 }
+  local bg = colour(f, "BACKGROUND", tint[1], tint[2], tint[3], 1)
+  bg:SetAllPoints()
+  edges(f, 0.285, 0.249, 0.188, 1)
+  if corners then
+    for _, side in ipairs({ "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" }) do
+      local x, y = side:find("LEFT") and 4 or -4, side:find("TOP") and -4 or 4
+      for i = 1, 2 do
+        local line = colour(f, "BORDER", 0.68, 0.52, 0.29, 0.8)
+        line:SetPoint(side, x, y)
+        line:SetSize(i == 1 and 9 or 1, i == 1 and 1 or 9)
+      end
+    end
+  end
+  return f
+end
+
+function UI.primary(b)
+  if not isTable(b.face) then return end
+  b.face:SetColorTexture(0.333, 0.231, 0.087, 1)
+  edges(b, 0.77, 0.56, 0.23, 1)
+  b.label:SetTextColor(1, 0.905, 0.62)
+end
+
+function UI.rule(parent, r, g, b, alpha)
+  return colour(parent, "BORDER", r or 0.41, g or 0.32, b or 0.20, alpha or 0.78)
+end
+
+function UI.segment(parent, text, w, fn, tip)
+  local b = UI.button(parent, text, w, fn, tip, true)
+  local line = UI.rule(b, 1, 0.77, 0.28, 1)
+  line:SetPoint("BOTTOMLEFT", 2, 0)
+  line:SetPoint("BOTTOMRIGHT", -2, 0)
+  line:SetHeight(2)
+  function b:Select(on)
+    self.pressed = on
+    if on then
+      line:Show()
+      self.label:SetTextColor(1, 0.92, 0.72)
+      if isTable(self.face) then self.face:SetColorTexture(0.25, 0.19, 0.112, 1) end
+    else
+      line:Hide()
+      self.label:SetTextColor(0.84, 0.74, 0.58)
+      if isTable(self.face) then self.face:SetColorTexture(0.108, 0.083, 0.065, 1) end
+    end
+  end
+  b:Select(false)
+  return b
+end
+
+function UI.box(f, host, x, y, w, h)
+  f:ClearAllPoints()
+  f:SetPoint("TOPLEFT", host, "TOPLEFT", x, -y)
+  if w then f:SetSize(max(1, w), max(1, h)) end
+end
+function UI.singleLine(host, font, align)
+  local fs = UI.text(host, font)
+  fs:SetJustifyH(align or "LEFT")
+  fs:SetWordWrap(false)
+  return fs
+end
+
+-- Keep gold, silver and copper legible in a narrow column. Reset the
+-- normal font before measuring a reused label, then abbreviate if necessary.
+function UI.fitMoney(fs,value)
+  if type(value)~="string" or not value:find(MARK.c,1,true) or not fs.IsTruncated or not fs:IsTruncated() then return end
+  fs:SetFontObject("GameFontHighlightSmall")
+  fs.fontName="GameFontHighlightSmall"
+  if fs:IsTruncated() then
+    for k,mark in pairs(MARK) do value=value:gsub(mark,k) end
+    fs:SetText((value:gsub("([gsc]) (%d)","%1%2")))
+  end
+end
+
+function UI.metric(host, i, align)
+  local cell = CreateFrame("Frame", nil, host)
+  cell.label, cell.value = UI.singleLine(cell, "GameFontHighlightSmall", align), UI.singleLine(cell, "GameFontHighlight", align)
+  cell.label:SetTextColor(0.91, 0.74, 0.46)
+  cell.value:SetTextColor(1, 0.94, 0.80)
+  if i > 1 then
+    local sep = UI.rule(cell)
+    sep:SetPoint("TOPLEFT", 0, -9)
+    sep:SetPoint("BOTTOMLEFT", 0, 9)
+    sep:SetWidth(1)
+  end
+  cell:EnableMouse(true)
+  UI.tip(cell, function() return rawget(cell, "explanation") end)
+  function cell:Set(w, h, label, value, tip)
+    local pad = w >= 180 and 13 or 7
+    self.explanation = tip
+    UI.box(self.label, self, pad, floor(h / 2) - 19, w - pad * 2, 17)
+    UI.box(self.value, self, pad, floor(h / 2) - 1, w - pad * 2, 21)
+    self.label:SetText(label or "")
+    self.value:SetFontObject("GameFontHighlight")
+    self.value:SetText(UI.show(tostring(value or "-")))
+    UI.fitMoney(self.value,value)
+  end
+  return cell
+end
+
+-- The two Disenchant inspectors share one set of column boundaries and dividers.
+UI.INSPECTOR_METRICS_H=45
+function UI.inspectorSummary(host)
+  local band = UI.panel(host)
+  local cells = { UI.metric(band, 1), UI.metric(band, 2, "CENTER"), UI.metric(band, 3, "RIGHT") }
+  function band:Layout(x, y, w)
+    UI.box(self, host, x, y, w, UI.INSPECTOR_METRICS_H)
+    for i, c in ipairs(cells) do
+      local left = floor(w * (i - 1) / 3)
+      c.cw = floor(w * i / 3) - left
+      UI.box(c, self, left, 0, c.cw, UI.INSPECTOR_METRICS_H)
+    end
+  end
+  band:Hide()
+  return band, cells
+end
+
 -- ---- window ----------------------------------------------------------------------------------------------------------
 
 -- opts: noPortrait (a panel without the round picture), top / bottom / left / right = where the body sits.
@@ -272,8 +392,38 @@ end
 function UI.window(name, parent, w, h, opts)
   opts = opts or {}
   local f, used
+  if opts.inspector then
+    f, used = CreateFrame("Frame", name, parent), "Inspector"
+    local bg = colour(f, "BACKGROUND", 0.075, 0.071, 0.066, 0.99)
+    bg:SetAllPoints()
+    edges(f, 0.65, 0.50, 0.26, 1)
+    local tabs = colour(f, "BORDER", 0.111, 0.101, 0.09, 1)
+    tabs:SetPoint("TOPLEFT", 2, -2)
+    tabs:SetPoint("TOPRIGHT", -2, -2)
+    tabs:SetHeight(32)
+    local line = colour(f, "ARTWORK", 0.52, 0.39, 0.19, 0.82)
+    line:SetPoint("TOPLEFT", 2, -34)
+    line:SetPoint("TOPRIGHT", -2, -34)
+    line:SetHeight(1)
+    local band = colour(f, "BORDER", 0.165, 0.147, 0.124, 1)
+    f.pageBand = band
+    band:SetPoint("TOPLEFT", 8, -40)
+    band:SetPoint("TOPRIGHT", -8, -40)
+    band:SetHeight(30)
+    f.book = f:CreateTexture(nil, "ARTWORK")
+    f.book:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+    f.book:SetSize(23, 23)
+    f.book:SetPoint("TOPLEFT", 9, -6)
+    f.brand = UI.text(f, "section", "Kobold's Shiny")
+    f.brand:SetPoint("LEFT", f.book, "RIGHT", 7, 0)
+    f.brand:SetTextColor(1, 0.89, 0.67)
+    f.pageIcon = f:CreateTexture(nil, "ARTWORK")
+    f.pageIcon:SetSize(22, 22)
+    f.pageIcon:SetPoint("TOPLEFT", 14, -44)
+  end
   local chain = opts.noPortrait and { "BasicFrameTemplateWithInset" } or { "ButtonFrameTemplate", "PortraitFrameTemplate", "BasicFrameTemplateWithInset" }
   for _, t in ipairs(chain) do
+    if f then break end
     f = make("Frame", name, parent, t)
     if f then
       used = t
@@ -301,7 +451,7 @@ function UI.window(name, parent, w, h, opts)
   f:SetSize(w, h)
   f.skinUsed = used or "plain"
   f.hasPortrait = (used == "ButtonFrameTemplate" or used == "PortraitFrameTemplate")
-  local framed = used ~= nil and used ~= "BackdropTemplate"
+  local framed = used ~= nil and used ~= "BackdropTemplate" and not opts.inspector
 
   local function child(key, suffix)
     if isTable(f[key]) then return f[key] end
@@ -324,6 +474,13 @@ function UI.window(name, parent, w, h, opts)
     close:SetPoint("TOPRIGHT", -4, -3)
     local bg = colour(close, "BACKGROUND", 0.35, 0.1, 0.1, 0.9)
     bg:SetAllPoints()
+    if opts.inspector then
+      close:SetSize(23, 23)
+      close:ClearAllPoints()
+      close:SetPoint("TOPRIGHT", -7, -6)
+      bg:SetColorTexture(0.18, 0.14, 0.105, 1)
+      edges(close, 0.42, 0.34, 0.22, 1)
+    end
     local hi = colour(close, "HIGHLIGHT", 1, 1, 1, 0.2)
     hi:SetAllPoints()
     local x = close:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -345,6 +502,10 @@ function UI.window(name, parent, w, h, opts)
   f.body = body
 
   function f:SetIcon(tex)
+    if opts.inspector then
+      self.pageIcon:SetTexture(tex or "Interface\\Icons\\INV_Misc_Book_09")
+      return
+    end
     if not tex or not self.hasPortrait then return end
     if type(self.SetPortraitToAsset) == "function" and pcall(self.SetPortraitToAsset, self, tex) then return end
     local pc = self.PortraitContainer
@@ -354,6 +515,46 @@ function UI.window(name, parent, w, h, opts)
     pcall(p.SetTexture, p, tex)
   end
   return f
+end
+
+-- Match the complete Candle map/wiki surface, even if its frame hasn't been opened this
+-- session. Read only the geometry. Shiny has its own controls, scale and saved placement.
+function UI.viewport(win, minW, minH)
+  local screen = UIParent
+  if not screen or not screen.GetWidth or not screen.GetHeight then return end
+  local sw = screen and tonumber((screen:GetWidth()))
+  local sh = screen and tonumber((screen:GetHeight()))
+  if not sw or not sh or sw < 1 or sh < 1 then return end
+  local cfg = isTable(KoboldsCandleDB) and KoboldsCandleDB.settings
+  local c = isTable(cfg) and cfg.candleWin
+  if not isTable(c) then c = {} end
+  local custom = win.placement == "custom"
+  local full = win.expanded
+  if full == nil then full = not custom and c.full == true end
+  local scale = custom and win.scale or (tonumber(c.scale) or 1)
+  scale = full and 1 or max(0.8, min(2, scale))
+  local w, h, x, y
+  if full then
+    w, h, x, y = sw - 32, sh - 32, 16, sh - 16
+  elseif custom then
+    w, h = win.w, win.h
+    if win.x and win.y then x, y = win.x * scale, win.y * scale end
+  else
+    w = tonumber(c.w) or min(1440, floor(sw * 0.88))
+    h = tonumber(c.h) or min(966, floor(sh * 0.88))
+    x, y = tonumber(c.x), tonumber(c.y)
+  end
+  -- On a small display fit the minimum usable layout inside the display, retaining its margins.
+  local margin = full and 32 or 0
+  scale = min(scale, (sw - margin) / minW, (sh - margin) / minH)
+  if scale <= 0 then return end
+  local mw, mh = floor((sw - margin) / scale + 0.001), floor((sh - margin) / scale + 0.001)
+  w, h = max(minW, min(mw, floor(w))), max(minH, min(mh, floor(h)))
+  if x and y then
+    x = max(0, min(x, sw - w * scale)) / scale
+    y = min(sh, max(y, h * scale)) / scale
+  end
+  return { w = w, h = h, x = x, y = y, scale = scale, full = full, mw = mw, mh = mh }
 end
 
 -- ---- button ----------------------------------------------------------------------------------------------------------
@@ -366,7 +567,10 @@ end
 local BUTTON_PAD = 24
 UI.BUTTON_PAD = BUTTON_PAD
 function UI.button(parent, text, w, onClick, tip, fixed)
-  local b = make("Button", nil, parent, "UIPanelButtonTemplate")
+  -- Repeated actions in dense table cells keep the normal hover, tooltip
+  -- and disabled behavior without drawing a separate frame around each.
+  local inline = fixed == "inline"
+  local b = not inline and not UI.inspector and make("Button", nil, parent, "UIPanelButtonTemplate") or nil
   local native = b ~= nil
   local label
   if native then
@@ -379,8 +583,15 @@ function UI.button(parent, text, w, onClick, tip, fixed)
     end
   else
     b = CreateFrame("Button", nil, parent)
-    local bg = colour(b, "BACKGROUND", 0.2, 0.2, 0.25, 0.9)
-    bg:SetAllPoints()
+    if not inline then
+      local bg = colour(b, "BACKGROUND", 0.2, 0.2, 0.25, 0.9)
+      bg:SetAllPoints()
+      if UI.inspector then
+        bg:SetColorTexture(0.172, 0.15, 0.124, 1)
+        edges(b, 0.37, 0.307, 0.217, 1)
+        b.face = bg
+      end
+    end
     local hi = colour(b, "HIGHLIGHT", 1, 1, 1, 0.15)
     hi:SetAllPoints()
   end
@@ -388,9 +599,9 @@ function UI.button(parent, text, w, onClick, tip, fixed)
     label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("CENTER")
   end
-  b.label, b.native, b.off = label, native, false
+  b.label, b.native, b.off, b.runAction = label, native, false, onClick
   b.minW, b.fitText, b.need, b.valueFont = w or false, text or "", 0, false
-  b.auto = (fixed ~= true) and (text or "") ~= ""
+  b.auto = not inline and (fixed ~= true) and (text or "") ~= ""
   label:SetText(text or "")
   function b:Fit()
     local fonts = UI.ctlFonts()
@@ -400,13 +611,13 @@ function UI.button(parent, text, w, onClick, tip, fixed)
       pcall(self.SetHighlightFontObject, self, fonts.text)
       pcall(self.SetDisabledFontObject, self, fonts.off)
     else
-      pcall(self.label.SetFontObject, self.label, fonts.text)
+      pcall(self.label.SetFontObject, self.label, inline and fonts.gold or fonts.text)
     end
     self.need = UI.textWidth(self.fitText, fonts.text) + BUTTON_PAD
     if self.auto == true then self:SetWidth(max(tonumber(self.minW) or 0, self.need)) end
   end
   b.kitFit = b.Fit
-  b:SetSize(w or 80, native and 22 or 20)
+  b:SetSize(w or 80, (native or UI.inspector) and 22 or 20)
   b:Fit()
   fitted[b] = true
   function b:SetLabel(s)   -- the width is not changed here; fitLock = true keeps it fitted to the text it was made with
@@ -816,7 +1027,7 @@ function UI.toggle(parent, text, w, get, set, tip)
   b.pressed = false
   -- While on: the game's own pushed look where the template follows SetButtonState, and a soft gold light over
   -- the button either way (a template that draws its own states from mouse events would show nothing otherwise).
-  b.on = colour(b, b.native and "ARTWORK" or "BORDER", 1, 0.82, 0, b.native and 0.16 or 0.35)
+  b.on = colour(b, b.native and "ARTWORK" or "BORDER", 1, 0.82, 0, 0.16)
   if b.native then
     b.on:SetPoint("TOPLEFT", 4, -3)
     b.on:SetPoint("BOTTOMRIGHT", -4, 3)
@@ -1250,15 +1461,20 @@ end
 function UI.row(parent, w, h, cells)
   local b = CreateFrame("Button", nil, parent)
   b:SetSize(w, h)
-  b.zebra = colour(b, "BACKGROUND", 1, 1, 1, 0.03)
+  b.zebra = colour(b, "BACKGROUND", 1, 0.92, 0.80, 0.038)
   b.zebra:SetAllPoints()
   b.zebra:Hide()
-  b.band = colour(b, "BORDER", 1, 0.82, 0, 0.1)
+  b.band = colour(b, "BORDER", 0.98, 0.71, 0.35, 0.115)
   b.band:SetAllPoints()
   b.band:Hide()
-  b.sel = colour(b, "BORDER", 0.35, 0.6, 1, 0.22)   -- the selected line of a table
+  b.sel = colour(b, "BORDER", 0.97, 0.68, 0.24, 0.18)
   b.sel:SetAllPoints()
   b.sel:Hide()
+  b.accent = colour(b, "ARTWORK", 1, 0.77, 0.24, 1)
+  b.accent:SetPoint("TOPLEFT")
+  b.accent:SetPoint("BOTTOMLEFT")
+  b.accent:SetWidth(2)
+  b.accent:Hide()
   local hi = colour(b, "HIGHLIGHT", 1, 1, 1, 0.1)
   hi:SetAllPoints()
   b.icon = b:CreateTexture(nil, "ARTWORK")
@@ -1328,7 +1544,7 @@ function UI.header(parent, columns, onSort)
   local hd = CreateFrame("Frame", nil, parent)
   hd:SetSize(10, 20)
   hd.heads = {}
-  local native = not UI.plain()
+  local native = not UI.plain() and not UI.inspector
   for k, c in ipairs(columns) do
     local h = CreateFrame("Button", nil, hd)
     h:SetSize(c.w, 20)
@@ -1355,7 +1571,7 @@ function UI.header(parent, columns, onSort)
       h.arrow:SetSize(9, 8)
       h.arrow:Hide()
     else
-      local bg = colour(h, "BACKGROUND", 0.14, 0.14, 0.18, 0.9)
+      local bg = colour(h, "BACKGROUND", 0.183, 0.166, 0.143, 1)
       bg:SetAllPoints()
     end
     if onSort and c.sortable ~= false then
@@ -1367,6 +1583,7 @@ function UI.header(parent, columns, onSort)
     local right = c.j == "RIGHT"
     h.label:SetPoint(right and "RIGHT" or "LEFT", right and -6 or 6, 0)
     h.label:SetText(c.text or "")
+    if UI.inspector then h.label:SetTextColor(0.91, 0.84, 0.71) end
     if isTable(h.arrow) then
       if right then h.arrow:SetPoint("RIGHT", h.label, "LEFT", -2, 0) else h.arrow:SetPoint("LEFT", h.label, "RIGHT", 2, 0) end
     end
@@ -1456,14 +1673,56 @@ end
 --   nav:Select(key)   nav:SetBadge(key, text or nil)   nav:SetLabel(key, text)
 -- Fields: .buttons[key] (.label, .icon, .badge, .selected), .order
 local NAV_H, NAV_RULE = 30, 10   -- a button's height; the space a rule between two groups takes
-function UI.nav(parent, w, onPick)
+function UI.nav(parent, w, onPick, horizontal)
   local nav = CreateFrame("Frame", nil, parent)
+  nav.horizontal = horizontal == true
   nav.buttons, nav.order, nav.w, nav.selectedKey = {}, {}, w or 130, false
   nav.rules, nav.dividers = {}, 0
   nav:SetSize(nav.w, 10)
   local native = not UI.plain()
   -- Places the buttons from the top; where the group changes from one button to the next there is a thin rule.
-  function nav:Arrange()
+  function nav:Arrange(width)
+    if self.horizontal then
+      self.w = width or self.w
+      self:SetSize(self.w, 32)
+      local total, x, last, used = 0, 0, nil, 0
+      for _, key in ipairs(self.order) do
+        local b = self.buttons[key]
+        b.room = (key == "shop" and 24) or (key == "scan" and 10) or 0
+        b.textW = UI.textWidth(b.caption, "GameFontHighlight") + b.room
+        total = total + b.textW
+        if last and last ~= b.group then total = total + 9 end
+        last = b.group
+      end
+      local pad = min(34, floor((self.w - total) / max(1, #self.order)))
+      last = nil
+      for _, key in ipairs(self.order) do
+        local b = self.buttons[key]
+        if last and last ~= b.group then
+          used = used + 1
+          local rule = self.rules[used] or colour(self, "ARTWORK", 0.58, 0.43, 0.26, 0.56)
+          rule:ClearAllPoints()
+          rule:SetPoint("TOPLEFT", x + 4, -8)
+          rule:SetSize(1, 16)
+          rule.before = key
+          rule:Show()
+          self.rules[used] = rule
+          x = x + 9
+        end
+        b.x, b.y, b.tabW = x, 0, b.textW + pad
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", x, 0)
+        b:SetSize(b.tabW, 32)
+        b.label:ClearAllPoints()
+        b.label:SetPoint("CENTER", -floor(b.room / 2), 0)
+        b.label:SetWidth(max(1, b.tabW - b.room - 2))
+        b.label:SetWordWrap(false)
+        b.label:SetJustifyH("CENTER")
+        x, last = x + b.tabW, b.group
+      end
+      self.dividers = used
+      return
+    end
     local y, last, used = 0, nil, 0
     for _, key in ipairs(self.order) do
       local b = self.buttons[key]
@@ -1525,6 +1784,21 @@ function UI.nav(parent, w, onPick)
     b.badge = UI.text(b, "body", "")
     b.badge:SetPoint("RIGHT", -8, 0)
     b.badge:SetTextColor(1, 0.3, 0.3)
+    if self.horizontal then
+      b.caption = text
+      b.icon:Hide()
+      b.label:SetFontObject("GameFontHighlight")
+      b.bar:ClearAllPoints()
+      b.bar:SetPoint("BOTTOMLEFT", 4, -1)
+      b.bar:SetPoint("BOTTOMRIGHT", -4, -1)
+      b.bar:SetHeight(2)
+      b.bg:SetColorTexture(1, 0.73, 0.31, 0.09)
+      b.badge:ClearAllPoints()
+      b.badge:SetPoint("RIGHT", -4, 0)
+      b.badge:SetFontObject("GameFontNormalSmall")
+      b.badge:SetTextColor(1, 0.77, 0.29)
+      hi:SetColorTexture(1, 0.85, 0.54, 0.09)
+    end
     b.selected = false
     b:SetScript("OnClick", function() if onPick then onPick(key) end end)
     UI.tip(b, tip)
@@ -1539,11 +1813,11 @@ function UI.nav(parent, w, onPick)
       if on then
         b.bg:Show()
         b.bar:Show()
-        b.label:SetTextColor(1, 0.82, 0)
+        b.label:SetTextColor(1, 0.91, 0.72)
       else
         b.bg:Hide()
         b.bar:Hide()
-        b.label:SetTextColor(1, 1, 1)
+        b.label:SetTextColor(0.84, 0.73, 0.57)
       end
     end
   end
@@ -1553,7 +1827,11 @@ function UI.nav(parent, w, onPick)
   end
   function nav:SetLabel(key, text)
     local b = self.buttons[key]
-    if b then b.label:SetText(text or "") end
+    if b then
+      b.caption = text or ""
+      b.label:SetText(b.caption)
+      if self.horizontal then self:Arrange() end
+    end
   end
   return nav
 end
@@ -1661,7 +1939,7 @@ UI.blankRow = blankRow
 -- button). Spare room goes to the columns, never to a blank strip at the right: the fixed ones may each take up to
 -- `grow` of their own width (half the spare at most), the flexible ones share the rest; with no flexible column
 -- every column takes its share.
-local function fitColumns(cols, width, d)
+local function fitColumns(cols, width, d, omit)
   d = d or UI.density()
   local gap = d.gap
   local function base(c)
@@ -1670,8 +1948,8 @@ local function fitColumns(cols, width, d)
   end
   local shown, need = {}, d.gutter + d.edge
   for k, c in ipairs(cols) do
-    shown[k] = true
-    need = need + base(c) + gap
+    shown[k] = not (omit and omit[k])
+    if shown[k] then need = need + base(c) + gap end
   end
   while need > width do
     local worst, at
@@ -1719,12 +1997,16 @@ UI.fitColumns = fitColumns
 function UI.table(parent, columns, opts)
   opts = opts or {}
   local t = CreateFrame("Frame", nil, parent)
+  if UI.inspector then
+    local fill = colour(t, "BACKGROUND", 0.065, 0.062, 0.058, 0.98)
+    fill:SetAllPoints()
+  end
   t.kitLayout = true
   t.d = UI.density()
   t.opts, t.rowH = opts, opts.rowH or t.d.rowH
   t.rows, t.lines, t.offset, t.top = {}, {}, 0, 0
   t.w, t.h = 300, 200
-  t.headH = opts.header == false and 0 or 20
+  t.headH = opts.header == false and 0 or (opts.headH or 20)
   t.headers, t.head, t.emptyState, t.stamp, t.isEmpty = {}, false, false, 0, false
   t:SetSize(t.w, t.h)
 
@@ -1811,17 +2093,24 @@ function UI.table(parent, columns, opts)
 
   local function arrange()
     local d = UI.density()   -- read again on every layout: the Row size setting applies at once
-    t.d = d
     t.rowH = opts.rowH or d.rowH
+    -- An embedded table cannot grow its host. Tighten just its horizontal
+    -- measurements while retaining the chosen row height, font and icons.
+    if opts.tightBelow and t.w < opts.tightBelow then
+      d = setmetatable({ scale = 1, grow = 0, gap = 4, gutter = 26, edge = 6 }, { __index = d })
+    end
+    t.d = d
     t.lineW = max(60, t.w - SCROLL_W)
-    t.xs, t.ws, t.shown = fitColumns(t.columns, t.lineW, d)
+    t.xs, t.ws, t.shown = fitColumns(t.columns, t.lineW, d, opts.omit)
     t.stamp = t.stamp + 1
     local hd = t.head
     if hd then
       hd:SetWidth(t.lineW)
+      hd:SetHeight(t.headH)
       -- heads meet half way between two columns, so a cell's text never touches a head's edge
       local half, first = floor((d.gap - 2) / 2), true
       for k = 1, #t.columns do
+        hd.heads[k]:SetHeight(t.headH)
         if t.shown[k] then   -- the first head also covers the icons' gutter
           local x = first and 0 or (t.xs[k] - half)
           hd:Place(k, x, t.xs[k] + t.ws[k] + d.gap - half - x, true)
@@ -1863,6 +2152,16 @@ function UI.table(parent, columns, opts)
     arrange()
     self:Paint()
     return h
+  end
+
+  function t:SetRowSize(rowH, headH)
+    opts.rowH = rowH
+    if headH and self.headH ~= headH then
+      self.headH = headH
+      self.scroll:ClearAllPoints()
+      self.scroll:SetPoint("TOPRIGHT", self, "TOPRIGHT", -2, -(headH + (self.scroll.native and 17 or 1)))
+      self.scroll:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -2, self.scroll.native and 17 or 1)
+    end
   end
 
   function t:SetRows(rows)
@@ -2037,7 +2336,14 @@ function UI.table(parent, columns, opts)
         end
       end
       UI.decorate(b, row, at)
-      if opts.selected and opts.selected(row) then b.sel:Show() else b.sel:Hide() end
+      if opts.decorate then opts.decorate(self, b, row, at) end
+      if opts.selected and opts.selected(row) then
+        b.sel:Show()
+        b.accent:Show()
+      else
+        b.sel:Hide()
+        b.accent:Hide()
+      end
       b:Show()
       y = y - h
     end
@@ -2071,6 +2377,11 @@ function UI.split(parent, opts)
   local s = CreateFrame("Frame", nil, parent)
   s.kitLayout = true
   s.left, s.right = CreateFrame("Frame", nil, s), CreateFrame("Frame", nil, s)
+  if UI.inspector then
+    local bg = colour(s.right, "BACKGROUND", 0.122, 0.112, 0.102, 1)
+    bg:SetAllPoints()
+    edges(s.right, 0.32, 0.25, 0.165, 1)
+  end
   s.wantRight, s.minLeft = opts.rightWidth or 360, opts.minLeft or 300
   s.w, s.h, s.leftW, s.rightW = 600, 300, 600, 0
   s.collapsed, s.forced = false, false
@@ -2141,17 +2452,22 @@ end
 local CARD_HEAD = 26   -- the padding inside a card comes from the density (UI.density().pad)
 function UI.card(parent, title, opts)
   opts = opts or {}
-  local c = make("Frame", nil, parent, "InsetFrameTemplate")
+  local c = not UI.inspector and make("Frame", nil, parent, "InsetFrameTemplate") or nil
   local native = c ~= nil
   c = c or CreateFrame("Frame", nil, parent)
   c.kitLayout = true
   c.native = native
-  if not c.native then
+  if UI.inspector then
+    local bg = colour(c, "BACKGROUND", 0.113, 0.089, 0.07, 1)
+    bg:SetAllPoints()
+    edges(c, 0.34, 0.258, 0.17, 1)
+  elseif not c.native then
     local bg = colour(c, "BACKGROUND", 1, 1, 1, 0.04)
     bg:SetAllPoints()
     edges(c, 0.35, 0.35, 0.4, 0.8)
   end
   c.strip = colour(c, "BORDER", 1, 0.82, 0, 0.07)
+  if UI.inspector then c.strip:SetColorTexture(0.206, 0.161, 0.112, 1) end
   c.strip:SetPoint("TOPLEFT", 2, -2)
   c.strip:SetPoint("TOPRIGHT", -2, -2)
   c.strip:SetHeight(CARD_HEAD - 3)

@@ -29,7 +29,7 @@ local notes={
   [437009]="Move active totems to your location.",
   [8042]="Interrupts casting and locks that school. Causes high threat.",
   [8056]="Slows movement by 50% in addition to Frost damage.",
-  [1239242]="Chain Heal cast directly on this target heals for 25% more.",
+  [1239242]="Chain Heal cast directly on this target heals for 50% more.",
 }
 for _,id in ipairs({66842,66843,66844}) do
   notes[id]="Deploy up to four preset totems. Costs depend on the chosen spells."
@@ -49,10 +49,11 @@ local effects={
   [8033]={"Frost damage per proc","sp",2},
 }
 local function round(v) return math.floor(v+.5) end
-local function quantity(z,kind,a,b,extra,pct)
+local function quantity(z,kind,a,b,extra,pct,integer)
   local function show(lo,hi) return lo==hi and tostring(lo) or lo.."–"..hi end
   local factor=1+(pct or 0)/100
-  local x,y=round((a+extra)*factor),round((b+extra)*factor)
+  integer=integer or round
+  local x,y=integer((a+extra)*factor),integer((b+extra)*factor)
   z.kind,z.base,z.total,z.numeric=kind,show(a,b),show(x,y),true
   if z.notes and z.notes[#z.notes] and z.notes[#z.notes]:find("^No supported amount") then table.remove(z.notes) end
   z.delta=(show(x-a,y-b):gsub("^(%d)","+%1"))
@@ -90,8 +91,10 @@ local function linked(base,spec,z,input,m,r)
     coeff=bonus.effects[1].sp_coefficient or 0
   end
   local extra=power*coeff*(1+(m.powerPct or 0)/100)
-  -- Apply bonuses before rounding the fractional swing.
-  quantity(z,spec[1],low,high,extra+remainder,pct)
+  -- Keep fractional power through both talents. For Fire Nova, truncating
+  -- the final bounds matches the level 60, 255 SP in-game reading (Rank 5).
+  -- Other child effects retain their own nearest-integer previews.
+  quantity(z,spec[1],low,high,extra+remainder,pct,base==408341 and math.floor or nil)
   if coeff~=0 then z.coeff=(round(coeff*1000)/10).."%" end
   if e.period_ms and e.period_ms>0 then z.summary=z.summary.." every "..(e.period_ms/1000).." s" end
 end
@@ -155,10 +158,19 @@ NS.CompendiumRules[7]=function(base)
   local spec=effects[base]
   if spec and spec[2] then rule.inputs[1]=spec[2] end
   if base==8227 or base==8024 then rule.inputs[#rule.inputs+1]="speed" end
+  -- Distinct percent modifiers multiply, including the two Fire Nova talents.
+  -- Keep the engine's percentage units, with no intermediate rounding.
+  local function stack(mod,key,value)
+    local prior=mod[key] or 0
+    if key=="costPct" or key=="childPct" or key=="amountPct" then
+      mod[key]=prior+value+prior*value/100
+    else
+      mod[key]=prior+value
+    end
+  end
   local function talent(id,label,icon,effect,key,values,apply)
     t[#t+1]={id=id,label=label,icon=icon,max=#values,effect=effect,apply=function(mod,n)
-      local v=values[n] or 0
-      mod[key]=(mod[key] or 0)+v
+      stack(mod,key,values[n] or 0)
       if apply then apply(mod,n) end
     end}
   end
@@ -188,7 +200,7 @@ NS.CompendiumRules[7]=function(base)
     talent("alacrity","Elemental Alacrity",135990,"Up to -0.5 s cast","castSec",{-.17,-.33,-.5})
     toggle("mastery","Lightning Mastery",136111,"Removes cooldown",function(a) a.cooldownPct=-100 end)
     note("Lightning Overload",136050,"Up to 30% chance of another bolt for half damage. Excluded from totals.")
-    note("Call of Thunder",136014,"+5% critical chance. No amount supplied for mana reduction.")
+    talent("thunder","Call of Thunder",136014,"-50% mana, +5% crit","costPct",{-50})
   end
   if base==421 or base==1064 then
     toggle("coherence","Coherence",136048,"One extra jump, less falloff",function(a)
@@ -198,15 +210,18 @@ NS.CompendiumRules[7]=function(base)
     note("Chain jumps",136048,base==421 and "Each jump normally retains 70% damage." or "Each jump normally retains 50% healing.")
   end
   if base==421 or base==8042 then
-    toggle("storm","Stormstrike",132314,"+20% Nature damage",function(a) a.amountPct=(a.amountPct or 0)+20 end)
+    toggle("storm","Stormstrike",132314,"+20% Nature damage",function(a) stack(a,"amountPct",20) end)
   end
   if direct[base] then toggle("clear","Clearcasting",136170,"Next damage spell is free",function(a) a.free=true end) end
   if heal[base] then
-    talent("purification","Purification",135865,"+2% healing per point","amountPct",{2,4,6,8,10})
-    talent("tidal","Tidal Focus",135859,"-1% mana per point","costPct",{-1,-2,-3,-4,-5})
+    -- Trait 16178's cast-time mask includes Chain Heal and Healing Wave only.
+    local caption=base==1064 and "+2% heal, -0.1 s per point" or "+2% healing per point"
+    talent("purification","Purification",135865,caption,"amountPct",{2,4,6,8,10},
+      function(a,n) if base==1064 then stack(a,"castSec",-n/10) end end)
+    talent("tidal","Tidal Focus",135859,"-2% mana per point","costPct",{-2,-4,-6,-8,-10})
     note("Tidal Mastery",136107,"Up to 5% more chance to critically heal. Preview shows normal healing.")
     if base==1064 then
-      toggle("riptide","Riptide",252995,"+25% on Riptide target",function(a) a.amountPct=(a.amountPct or 0)+25 end)
+      toggle("riptide","Riptide",252995,"+50% on Riptide target",function(a) stack(a,"amountPct",50) end)
     end
   end
   if base==2645 then

@@ -24,7 +24,7 @@
 --                                    map's box unchanged; win is the cut window's size
 --   Hub.mapFit(w, h [, ratio [, how]]) -> rectangle  the map's picture in a box: whole (bands) or "fill" (cut)
 --   Hub.slot(def) / Hub.slots()      the five parts: bar, shelf, side, sidePage, mapTools
---   Hub.host([t])                    what Window.lua hands in: { state, env, view, showView, openZone, show, shown, dirty }
+--   Hub.host([t])                    what Window.lua hands in: { state, env, view, showView, openZone, ensureZone, show, shown, dirty }
 --   Hub.go(kind [, id [, variant [, tab]]]) -> ok    THE one way to move; "hub" (or none) is the map
 --   Hub.back() / Hub.forward() / Hub.canBack() / Hub.canForward()
 --   Hub.where() -> "hub" | "page" | "view"
@@ -435,7 +435,7 @@ local function windowCall(name, ...)
       if name == "show" then
         local toggle = Win.toggle
         fn = isFn(toggle) and function() return toggle(true) end or nil
-      elseif name == "openZone" or name == "showView" then
+      elseif name == "openZone" or name == "showView" or name == "ensureZone" then
         fn = Win[name]
       end
     end
@@ -652,18 +652,25 @@ local function onWiki(why)
   tell("where", Hub.followPainted)
 end
 
+-- A host can accept an action without opening the window or leaving the book.
+-- Check the visible result when the host supplies those queries.
+local function mapOpened(taken)
+  if taken and (not host or not isFn(host.shown) or windowShown())
+    and (not host or not isFn(host.view) or viewKey() == Hub.ZONE_VIEW) then return true end
+  Hub.log.last = "go hub: the window did not show its map"
+  if isFn(NS.print) then NS.print("Map: Candle's map could not be opened.") end
+  return false
+end
+
 -- With the Hub off the map uses the zone view. Opening the book enables its host.
 local inComp = false
 local function goOff(kind, id, variant, tab)
   if kind == Hub.KIND then
     local found, res = windowCall("showView", Hub.ZONE_VIEW)
-    if not found or res == false then
-      Hub.log.last = "go hub: the window did not show its map"
-      return false
-    end
+    if not found or res == false then return mapOpened(false) end
     show()
     tell("where")
-    return true
+    return mapOpened(true)
   end
   local C = NS.Compendium
   if isTable(C) and isFn(C.open) and not inComp then
@@ -687,13 +694,21 @@ function Hub.go(kind, id, variant, tab, compactDrops)
   if type(kind) ~= "string" or kind == "" then return false end
   Hub.log.goes = Hub.log.goes + 1
   Hub.log.last = "go " .. kind .. (id ~= nil and (" " .. tostring(id)) or "")
-  if not Hub.on() then return goOff(kind, id, variant, tab) end
   if kind == Hub.KIND and host and host.liveMap == false then return false end
+  if not Hub.on() then return goOff(kind, id, variant, tab) end
   local W = wiki()
   if not (W and isFn(W.open)) then return false end
   quiet = quiet + 1
   -- the map's entry names the zone shown: "hub" with no id is the map as it is now
-  if kind == Hub.KIND and id == nil then id = shownZone() end
+  if kind == Hub.KIND and id == nil then
+    -- The book may be the first view opened. Resolve the initial zone
+    -- before recording its ID so Back visits the map exactly once.
+    id = shownZone()
+    if not id then
+      local _, initial = windowCall("ensureZone")
+      if type(initial) == "string" then id = initial end
+    end
+  end
   if kind ~= Hub.KIND and windowShown() and Hub.where() == "hub" then
     -- leaving the map: the map as it is (its zone) is on the history first, unless the current entry says just that
     local e, z = current(), shownZone()
@@ -718,6 +733,7 @@ function Hub.go(kind, id, variant, tab, compactDrops)
   local taken = follow()
   if taken then show() else Hub.log.last = Hub.log.last .. ": the window did not show it" end
   tell("where", Hub.followPainted)
+  if kind == Hub.KIND then return mapOpened(taken) end
   return taken
 end
 

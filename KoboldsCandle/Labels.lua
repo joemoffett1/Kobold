@@ -67,17 +67,25 @@ local function zoneOf(q)
   return DB.zone(q.home)
 end
 
--- Buyable (estimate): every objective is an item, and each is sold by a vendor or is of item class 2, 4, 5 or 7.
+-- Buyable: every objective is an item, and each is sold by a vendor or can be traded between players (the auction
+-- house; the owner, 2026-12-27). One rule with the objective rows' coin: Where.buyItem. Without the Items part
+-- nothing says what binds, so the old guess stands in: item class 2, 4, 5 or 7.
 local BUY_CLASS = { [2] = true, [4] = true, [5] = true, [7] = true }
-function Labels.isBuyable(q)
+function Labels.isBuyable(q, env)
   local objs = list(q.objectives)
   if #objs == 0 then return false end
-  local DB = NS.DB
+  local DB, W = NS.DB, NS.Where
+  local K = rawget(_G, "KoboldDB")
+  local items = type(K) == "table" and type(K.part) == "function" and K.part("Items") ~= nil
   for _, o in ipairs(objs) do
     if o.kind ~= "item" then return false end
     local it = DB and DB.item and DB.item(o.id)
     if not it then return false end
-    if not (#list(it.vendors) > 0 or BUY_CLASS[it.class]) then return false end
+    local ok
+    if W and type(W.buyItem) == "function" then ok = W.buyItem(o.id, env) ~= nil   -- the coin's own answer
+    else ok = #list(it.vendors) > 0 end
+    if not ok and not items then ok = BUY_CLASS[it.class] == true end
+    if not ok then return false end
   end
   return true
 end
@@ -215,8 +223,8 @@ function Labels.of(q, side, env)
   if q.starts and #list(q.starts.item) > 0 then
     add("item", "Starts from an item", "Begins by using an item, not by talking to someone.")
   end
-  if Labels.isBuyable(q) then
-    add("buyable", "Buyable", "You may be able to buy these items from vendors or other players.", true)
+  if Labels.isBuyable(q, type(env) == "table" and env or { side = side }) then
+    add("buyable", "Buyable", "Every item it asks for is sold by a vendor or can be bought from other players.", true)
   end
   if escort(q) then
     -- whether the data has the walk of the person escorted (ticket P2-032): the map draws it, or says nothing

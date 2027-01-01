@@ -13,7 +13,12 @@ local descriptions={
   [8024]="Imbues your weapon with fire. Slower weapons deal more Fire damage per hit.",
   [8227]="Summons a totem that enchants nearby allies' main-hand weapons with Fire damage based on weapon speed.",
   [8512]="Summons a totem that gives nearby allies' main-hand hits a chance to grant an extra attack with bonus attack power.",
+  [16166]="For 15 seconds, Lightning Bolt casts 0.5 seconds faster and Chain Lightning has no cooldown.",
   [1454]="Converts health into mana. Spirit increases the amount converted.",
+  [18708]="Your next Imp, Voidwalker, Succubus, Incubus or Felhunter summon casts 5.5 seconds faster and costs 50% less mana.",
+  -- The three Oath effects have zero base points. The calculator displays
+  -- their level-scaled caps together instead of expanding zeroes as heals.
+  [1328548]="Protect one ally for 1 hour. Your Holy Light, Flash of Light and Holy Shock heal that ally for more based on your level.",
   [703]="Attack from stealth behind the target to cause bleeding and gain a combo point. Attack power increases bleed damage.",
   [1943]="A finishing move that causes bleeding. Combo points extend its duration and attack power increases damage.",
   [2098]="Finishing strike that deals more damage with each combo point and scales with attack power.",
@@ -21,6 +26,8 @@ local descriptions={
   [8647]="Finishing move that reduces armor. More combo points remove more armor.",
   [9492]="A finishing move that causes bleeding. Damage increases with combo points and attack power.",
   [1328618]="Finishing bite that converts combo points and extra energy into damage.",
+  [1238122]="In Bear or Dire Bear Form, charge an enemy to immobilize and interrupt for 4 sec. In Cat Form, leap behind them.",
+  [1322605]="Converts 55% of base mana into 40 Energy in Cat Form. Shapeshifting cost reductions apply.",
   [1325756]="Marks the target and stores a share of your attack damage based on combo points.",
   [5308]="Attempts to finish off an enemy at 20% health or less. Extra rage increases damage.",
   [1277325]="Sacrifices health over time to gain mana. Spirit increases the mana gained.",
@@ -32,6 +39,8 @@ local descriptions={
   [402927]="After killing a non-trivial enemy, strike the target and restore a portion of your maximum health.",
   [6572]="Counterattacks for damage based on attack power and generates high threat.",
   [1241582]="Strikes with both weapons for weapon damage plus additional damage.",
+  -- The client references missing spell 19718. Riposte's own disarm aura lasts 6 s.
+  [14251]="After a parry, strike for 150% weapon damage and disarm the target for 6 sec.",
   [1293525]="Commands a hawk to dive at a target for Physical damage based on ranged attack power. Shares a cooldown with Arcane Shot.",
   [453]="Reduces the range at which a Humanoid target will attack you. Subject to a target level limit.",
   [1680]="Strikes nearby enemies for weapon damage with both melee weapons.",
@@ -42,6 +51,8 @@ local descriptions={
   [6770]="Incapacitates a Humanoid out of combat without breaking Stealth. Damage breaks the effect.",
   [8122]="Causes nearby enemies to flee in fear. Damage may break the effect.",
   [13813]="A trap that explodes when triggered, dealing immediate and periodic Fire damage nearby. Only one Fire trap can be active.",
+  [12323]="Dazes enemies within 10 yards, reducing movement speed by 50% for 6 sec.",
+  [1329555]="Your next 4 melee attacks generate 5 additional Rage each. Lasts 8 sec.",
   [21551]="Strikes for weapon damage plus a bonus and reduces healing received by the target."
 }
 

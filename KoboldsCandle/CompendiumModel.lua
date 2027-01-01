@@ -20,7 +20,12 @@ end
 
 local function pick(p, key)
   return function()
-    if p.onPick then return p.onPick(key) end
+    if p.onPick then
+      local ok, result = pcall(p.onPick, key)
+      if ok then return result end
+      if NS.caught then pcall(NS.caught, "the Compendium picker", result) end
+      return false
+    end
     return NS.Wiki.pick(p.name, key, p.tab)
   end
 end

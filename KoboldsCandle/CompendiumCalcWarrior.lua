@@ -1,4 +1,4 @@
--- Forever Warrior. Talent ranks are trait tree 1117 in kobold-db/out/rows/talent.jsonl.
+-- Forever Warrior. Talent ranks come from trait tree 1117 in the current DB.
 -- Units and conditions come from spell_text, spell_effect and spell_detail, not
 -- from live tooltips which may already include the player's talents.
 local NS=KoboldsCandleNS
@@ -39,13 +39,33 @@ local improve={
 -- spell_detail.family_mask. Flat Rage costs are stored in tenths in the client.
 local focused=talent("focused","Focused Rage",132345,3,"-1 Rage per point",boost("costFlat",-1))
 local voice=talent("voice","Booming Voice",136075,5,"-5% Rage, +10% area",boost("costPct",-5))
+-- Piercing Howl matches Booming Voice's cost mask, but not its area mask.
+local howlVoice=talent("voice","Booming Voice",136075,5,"-5% Rage per point",boost("costPct",-5))
 local offense={}
-for _,id in ipairs({72,78,676,694,772,845,1160,1161,1680,1715,5246,5308,6343,6552,6572,7384,7405,20616,21551,23892,23923,1240193}) do offense[id]=true end
+for _,id in ipairs({72,78,676,694,772,845,1160,1161,1680,1715,5246,5308,6343,6552,6572,7384,7405,12292,12323,12328,12809,20616,21551,23892,23923,1240193}) do offense[id]=true end
 local shouts={[1160]=true,[1161]=true,[5246]=true,[6673]=true}
 local physical={}
-for _,id in ipairs({72,78,694,772,845,1680,1715,5308,6343,6552,6572,7384,20616,21551,23892,23923,402927,1240193}) do physical[id]=true end
+for _,id in ipairs({72,78,694,772,845,1680,1715,5308,6343,6552,6572,7384,20616,21551,23892,23923,402927,1240193,1310222}) do physical[id]=true end
 local wish=talent("deathWish","Death Wish",136146,1,"+20% Physical damage while active",boost("amountPct",20))
+-- Trait 12317. Select an active proc, without averaging its chance into a hit.
+-- EV-0304 records a single aura, so the critical and normal versions never add.
+local enrage=talent("enrage","Enrage",136224,5,"Active after damage, +2% per point",function(m,n)
+  m.enrage=n
+  boost("amountPct",2)(m,n)
+end)
+local enrageCrit=talent("enrageCrit","Critical hit taken",136224,1,"Use +5% per active Enrage point instead",function(m,n)
+  if n>0 and m.enrage then boost("amountPct",5-2)(m,m.enrage) end
+end)
 local stacks=talent("sunderStacks","Existing stacks",132363,4,"Stacks already on this target",boost("stacks",1))
+local spearTarget=talent("spearTarget","Bonus target",135124,1,"Giant, Dragonkin, mounted or Physical absorb",boost("spearTarget",1))
+-- Item 278258, effect 1306686 index 2 intersects the melee range families
+-- below. Index 3 instead expands Whirlwind's radius. Set 2103, effect 1301722
+-- index 0 reduces Last Stand's cooldown by 60,000 ms.
+local melee={}
+for _,id in ipairs({72,78,676,694,772,845,1715,5308,6552,6572,7384,7405,12809,21551,23892,23923,402927,1240193,1310222}) do melee[id]=true end
+local helm=talent("colossus","Greathelm of the Colossus",133069,1,"+1 yd melee range",boost("rangeYd",1))
+local whirlHelm=talent("colossus","Greathelm of the Colossus",133069,1,"+1 yd radius",boost("whirlRadius",1))
+local glory=talent("glory","Battleplate of Glory",7699248,1,"5 pieces, -60 s cooldown",boost("cooldownSec",-60))
 local hints={
   [72]={"Shield Bash","Interrupts spellcasting. Silence chance is a separate talent.",132357},
   [100]={"Charge","Out of combat only. Stuns for 1 s.",132337},
@@ -62,14 +82,22 @@ local hints={
   [6552]={"Pummel","Interrupts casting and locks the interrupted school."},
   [6572]={"Revenge","Requires a block, dodge or parry. Select Defensive Stance for its lower AP coefficient."},
   [7384]={"Overpower","After a dodge. Normal hit shown.",135275},
+  [12292]={"Extra attacks","Each charge needs a melee attack and a second opponent nearby. No fixed amount of damage is assumed."},
+  [12323]={"Daze","Booming Voice reduces the Rage cost. The radius stays at 10 yards."},
+  [12328]={"Death Wish","While active, the damage bonus applies only to Physical attacks. You take more damage from all schools."},
+  [12809]={"Concussion Blow","A single-target stun. The spell has no direct damage effect."},
+  [12975]={"Temporary health","Enter your maximum health before Last Stand. The extra health is lost when the effect expires."},
   [18499]={"Berserker Rage","Immune to Fear and Incapacitate. Grants extra Rage when hit."},
   [20230]={"Retaliation","Up to 30 counterattacks. Attacks from behind excluded."},
   [21551]={"Mortal Strike","150% weapon damage plus the rank bonus. Reduces healing received by 50%."},
   [23923]={"Shield Slam","Also has a 50% chance to dispel one magic effect."},
   [402927]={"Victory Rush","Available for 20 s after killing a non-trivial enemy."},
-  [1240193]={"Improved Slam","Also shortens the global cooldown and preserves melee swings.",132340}
+  [1240193]={"Improved Slam","Also shortens the global cooldown and preserves melee swings.",132340},
+  [1310222]={"Spearing Strike","Dismounts mounted targets. The bonus applies once per eligible target. The preview excludes critical strikes."},
+  [1329555]={"Reckless Swings","Consumes base health. Extra Rage requires melee attacks before the effect expires."}
 }
-local extras={[5308]={"rage"},[6572]={"ap"},[23892]={"ap"},[402927]={"ap"},[23923]={"block"}}
+local extras={[5308]={"rage"},[6572]={"ap"},[23892]={"ap"},[402927]={"ap","maxHealth"},[23923]={"block"},
+  [12975]={"maxHealth"},[1329555]={"baseHealth"},[2687]={"baseHealth"}}
 local function effect(rank,index)
   for _,e in ipairs(rank.effects or {}) do if e.index==index then return e end end
 end
@@ -80,6 +108,15 @@ local function result(o,kind,base,total,summary)
   o.numeric=true
   for i=#o.notes,1,-1 do
     if o.notes[i]:find("^No supported amount") then table.remove(o.notes,i) end
+  end
+end
+local function healthCost(o,input,r)
+  -- Power type -2 uses base health for cost_pct. Maximum health includes
+  -- gear and Stamina and is a separate input for Last Stand.
+  local c=r.costs and r.costs[1]
+  if c and c.power_type==-2 and (c.cost_pct or 0)>0 and (input.baseHealth or 0)>0 then
+    o.cost=math.floor(input.baseHealth*c.cost_pct/100+.5)
+    o.baseCost=o.cost
   end
 end
 local function adjust(base,o,input,m,r)
@@ -94,6 +131,9 @@ local function adjust(base,o,input,m,r)
     o.summary=o.summary..". "..m.immobilize.."% chance to immobilize for 5 s."
   elseif base==7384 and m.critical then
     o.summary=o.summary..". +"..m.critical.."% critical chance."
+  elseif base==1680 and (e.radius or e.radius_2) then
+    local radius=(e.radius or e.radius_2)+(m.whirlRadius or 0)
+    o.summary=o.summary.." within "..radius.." yd. Closest target shown."
   elseif base==6572 then
     -- dbc-game-71542/SpellDescriptionVariables.csv 1024 references stance
     -- 71 and Improved Revenge 12797. The latter is already in amountPct.
@@ -105,15 +145,65 @@ local function adjust(base,o,input,m,r)
     o.coeff=pct.."% AP"
     o.summary=o.summary.." after a block, dodge or parry."
   elseif base==21551 then
-    -- 71542 SpellEffect 1378984/5/6/8: effect 31, index 2. Supply the
-    -- missing row without changing the cached spell or doubling future data.
-    if not effect(r,2) then
-      local rank={}
-      for k,v in pairs(r) do rank[k]=v end
-      rank.effects={e,second,{index=2,effect=31,base_points=150}}
-      for k,v in pairs(NS.CompendiumEngine.estimate(rank,input,m)) do o[k]=v end
+    -- The engine already applies the weapon multiplier at effect index 2.
+    local weapon=effect(r,2)
+    if weapon and weapon.effect==31 then o.coeff=weapon.base_points.."% weapon" end
+  elseif base==1310222 then
+    -- Spearing Strike adds $s2*$s3 percent of weapon damage once. Applying
+    -- the factor before the engine rounds keeps fractional swings intact.
+    local bonus,gain=effect(r,2),effect(r,3)
+    if not (b and bonus and gain) then return end
+    local scale=1+(m.spearTarget or 0)*bonus.base_points
+    if scale~=1 then
+      local mods={}
+      for k,v in pairs(m) do mods[k]=v end
+      mods.damagePct=(100+(m.damagePct or 0))*scale-100
+      for k,v in pairs(NS.CompendiumEngine.estimate(r,input,mods)) do o[k]=v end
     end
-    o.coeff="150% weapon"
+    o.coeff=b*scale.."% weapon"
+    if o.numeric then o.summary="Damage "..o.total.." and +"..gain.base_points/10 .." Rage."
+    else o.summary="+"..gain.base_points/10 .." Rage. Enter weapon damage to estimate this hit." end
+    if scale~=1 then o.notes[#o.notes+1]="Eligible target adds "..b*bonus.base_points.."% weapon damage." end
+  elseif base==12292 and (r.proc_charges or 0)>0 then
+    o.kind,o.base,o.total="Charges",tostring(r.proc_charges),tostring(r.proc_charges)
+    o.summary="Your next "..o.total.." melee attacks also strike a nearby enemy."
+  elseif base==12323 and o.duration then
+    local radius=e.radius_2 or e.radius
+    local where=radius and " within "..radius.." yd" or ""
+    o.summary="Dazes enemies"..where..", reducing speed by "..math.abs(a).."% for "..o.duration.." s."
+  elseif base==12328 then
+    local taken=effect(r,2)
+    if taken then
+      o.summary="+"..a.."% Physical damage, Fear immunity and +"..taken.base_points.."% damage taken."
+    end
+  elseif base==12809 and o.duration then
+    o.kind,o.summary="Stun","Stuns the target for "..o.duration.." s."
+  elseif base==12975 then
+    -- The button (12975) is a dummy effect. Its tooltip points to aura
+    -- 12976 for both percentage and duration.
+    local child=NS.CompendiumSpellData.get(12976)
+    local aura=child and effect(child,0)
+    if not (aura and child.duration_ms) then return end
+    local pct=aura.base_points
+    o.duration=child.duration_ms/1000
+    local summary="Gain "..pct.."% of maximum health for "..o.duration.." s, then lose it."
+    if (input.maxHealth or 0)>0 then
+      local hp=math.floor(input.maxHealth*pct/100+.5)
+      result(o,"Health",hp,hp,"Gain "..hp.." health for "..o.duration.." s, then lose it.")
+    else
+      o.kind,o.base,o.total,o.summary="Health","+"..pct.."%","+"..pct.."%",summary
+      o.notes={}
+    end
+    o.coeff=pct.."% max health"
+  elseif base==1329555 then
+    healthCost(o,input,r)
+    local child=e.trigger_spell and NS.CompendiumSpellData.get(e.trigger_spell)
+    local gain=child and effect(child,0)
+    local divisor=child and effect(child,1)
+    if not (gain and divisor and divisor.base_points>0 and (r.proc_charges or 0)>0) then return end
+    local each=gain.base_points/10/divisor.base_points
+    local maximum=each*r.proc_charges
+    result(o,"Max Rage",maximum,maximum,"+"..each.." Rage per melee attack, up to "..maximum.." from "..r.proc_charges.." attacks.")
   elseif base==5308 then
     -- Execute's $*10;F1 references effect 0's chain_amplitude in tenths of Rage.
     if not e.chain_amplitude or not o.cost then return end
@@ -139,8 +229,14 @@ local function adjust(base,o,input,m,r)
     if not ratio then return end
     o.coeff=ratio.."% AP"
     local ap=(input.ap or 0)*(1+(m.powerPct or 0)/100)
-    result(o,"Damage",a,(a+ap*ratio/100)*mult,
-      base==23892 and "Also increases movement speed by 10%." or "Also heals for 10% of maximum health.")
+    local extra
+    if base==23892 then
+      extra="+"..effect(r,2).base_points.."% movement speed."
+    elseif (input.maxHealth or 0)>0 then
+      extra="Heals for "..math.floor(input.maxHealth*b/100+.5).." health."
+    else extra="Heals for "..b.."% of maximum health." end
+    result(o,"Damage",a,(a+ap*ratio/100)*mult,extra)
+    o.summary="Damage "..o.total..". "..extra
   elseif base==1719 then
     o.kind,o.base,o.total="Crit",a.."%",a.."%"
     o.summary="+"..a.."% critical chance. Immune to Fear. +"..b.."% damage taken."
@@ -154,6 +250,7 @@ local function adjust(base,o,input,m,r)
     result(o,"Rage",a,a+(m.rageGain or 0),"Maximum Rage retained when changing stance.")
   elseif base==2687 then
     -- Trigger 29131 generates another 10 tenths of Rage per second for 10 s.
+    healthCost(o,input,r)
     local gain=1+(m.bloodPct or 0)/100
     o.duration=10
     result(o,"Rage",a/10+10,(a/10+10)*gain,a/10*gain.." Rage immediately and "..10*gain.." more over 10 s.")
@@ -176,14 +273,29 @@ NS.CompendiumRules[1]=function(base,id,race,raw)
   if improve[base] then t.talents[1]=improve[base] end
   if offense[base] then t.talents[#t.talents+1]=focused end
   if shouts[base] then t.talents[#t.talents+1]=voice end
-  if physical[base] then t.modifiers[1]=wish end
+  if base==12323 then t.talents[#t.talents+1]=howlVoice end
+  if base==1310222 then t.modifiers[1]=spearTarget end
+  if base==12975 then t.modifiers[1]=glory end
+  if physical[base] then t.modifiers[#t.modifiers+1]=wish end
   if base==6572 then
     t.modifiers[#t.modifiers+1]=talent("defensive","Defensive Stance",132341,1,
       "22.5% AP instead of 25%",function(m,n) m.defensive=n>0 end)
   end
   if base==7405 then t.modifiers[1]=stacks end
+  if melee[base] then t.modifiers[#t.modifiers+1]=helm end
+  if base==1680 then t.modifiers[#t.modifiers+1]=whirlHelm end
   local h=hints[base]
   if h then t.other[1]={label=h[1],effect=h[2],icon=h[3] or raw and raw.icon} end
+  if physical[base] then
+    t.modifiers[#t.modifiers+1]=enrage
+    t.modifiers[#t.modifiers+1]=enrageCrit
+    t.other[#t.other+1]={label="Enrage triggers",icon=136224,
+      effect="The tooltip lists a 30% chance after damage. Select the active effect. A critical hit grants the stronger version."}
+  end
+  if base==1680 then
+    t.other[#t.other+1]={label="Dual Wield Specialization",icon=132147,
+      effect="Each point adds 5% off-hand damage and 10% off-hand Rage. Include the damage bonus in the combined weapon input."}
+  end
   t.adjust=function(o,input,m,r) adjust(base,o,input,m,r) end
   return t
 end

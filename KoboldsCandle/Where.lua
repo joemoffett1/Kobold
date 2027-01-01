@@ -14,6 +14,8 @@
 --     after those with one), then by the number of known spots, then by id; places by home, spots, map.
 --     DB.questChances resolves a rate before any ranking. A source with no usable rate keeps its places.
 --   Where.vendorItem(itemId, env) -> the item id if sold, nil otherwise (for objective rows).
+--   Where.auctionItem(itemId) -> the item id if players can trade it (auction house), nil otherwise.
+--   Where.buyItem(itemId, env) -> the item id if sold by a vendor or tradable, nil otherwise.
 --   Where.vendor(itemId, env) -> { id, name, side, zone, at, price, count, sale } or nil (on demand).
 --   Where.drops(item) -> { { id, chance, from }, ... }   an item record's droppers, the highest chance first, those
 --     without a chance last in the data's order
@@ -119,6 +121,21 @@ end
 function Where.vendorItem(item, env)
   if sellers(item, env and env.side, function() return true end) then return item end
   return nil
+end
+
+-- An item players can sell each other: the Items part's record is unbound (0) or binds only when equipped (2) or
+-- used (3). The owner, 2026-12-27: "buyable would be tradable on ah". nil without the Items part: no guess.
+function Where.auctionItem(item)
+  if type(item) ~= "number" or item <= 0 or read(NS.Wiki, "hidden", "item", item) then return nil end
+  local it = read(rawget(_G, "KoboldDB"), "item", item)
+  local b = type(it) == "table" and tonumber(it.bonding) or nil
+  if b == 0 or b == 2 or b == 3 then return item end
+  return nil
+end
+
+-- Sold by a vendor or tradable on the auction house: the objective rows' coin and the quest's "Buyable".
+function Where.buyItem(item, env)
+  return Where.vendorItem(item, env) or Where.auctionItem(item)
 end
 
 -- Compare positions in yards, including a closer vendor over a zone boundary. When
@@ -310,6 +327,28 @@ function Where.targets(q, side)
   end
   for _, id in ipairs(list(q.needItems)) do extra(id, "need") end
   if q.sourceItem then extra(q.sourceItem, "given") end
+  -- An item objective with no source of its own (the player makes it, "Fetch 'n' Fletch": seen in game 2026-12-22)
+  -- is found through the items the quest needs: their sources stand in, each naming its item (`through`).
+  local lent = nil
+  for _, t in ipairs(out) do
+    -- (never the item the giver hands over: that one is carried, not looked for)
+    if t.role == "objective" and t.kind == "item" and #t.sources == 0 and t.id ~= tonumber(q.sourceItem) then
+      if not lent then
+        lent = {}
+        for _, n in ipairs(out) do
+          if n.role == "need" then
+            for _, s in ipairs(n.sources) do
+              local c = {}
+              for k, v in pairs(s) do c[k] = v end
+              c.through, c.throughId = n.name, n.id
+              lent[#lent + 1] = c
+            end
+          end
+        end
+      end
+      if #lent > 0 then t.sources, t.lent = sortSources(lent), true end
+    end
+  end
   return out
 end
 
